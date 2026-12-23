@@ -23,7 +23,7 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
   const raio = largura / 2 + 16;
   const fonte = Math.max(15, Math.min(30, largura / 5));
   const visivel = token.visible;
-  const sig = (extra: string) => [token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  const sig = (extra: string) => ["v2", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const marcar = (construtor: Construtor, papel: string, assinatura: string): Item =>
     construtor
@@ -46,10 +46,12 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
   itens.push(arco("pm-trilha", 180, 0, "#3a2a55", 7, sig("pm-trilha")));
   if (r.pm > 0) itens.push(arco("pm-arco", 180, 180 - 180 * fracao(r.pm, r.pmMax), "#3e8bff", 7, sig(`pm${r.pm}/${r.pmMax}`)));
 
+  // Posição de item é pelo centro; texto precisa de textType PLAIN para usar plainText
+  // (o padrão RICH ignora plainText e renderiza vazio).
   const numero = (papel: string, texto: string, y: number, cor: string) =>
-    marcar(buildText().plainText(texto).fontSize(fonte).fontWeight(700).fillColor(cor)
+    marcar(buildText().plainText(texto).textType("PLAIN").fontSize(fonte).fontWeight(700).fillColor(cor)
       .strokeColor("#120b22").strokeWidth(4).textAlign("CENTER").textAlignVertical("MIDDLE")
-      .position({ x: cx - 60, y: y - fonte }).width(120).height(fonte * 2), papel, sig(texto + y));
+      .position({ x: cx, y }).width(120).height(fonte * 2), papel, sig(texto + y));
   itens.push(numero("pv-numero", `${r.pv}/${r.pvMax}`, cy - raio - fonte * 0.7, "#ff9a9a"));
   itens.push(numero("pm-numero", `${r.pm}/${r.pmMax}`, cy + raio + fonte * 0.7, "#9ac6ff"));
 
@@ -67,11 +69,11 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
   // PV 0: token escurecido com caveira sobreposta, imagem ainda visível.
   if (r.pv === 0) {
     itens.push(marcar(buildShape().shapeType("CIRCLE").width(largura).height(largura)
-      .position({ x: cx - largura / 2, y: cy - largura / 2 })
+      .position({ x: cx, y: cy })
       .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte")));
-    itens.push(marcar(buildText().plainText("☠").fontSize(largura * 0.55).fillColor("#ffffff")
+    itens.push(marcar(buildText().plainText("☠").textType("PLAIN").fontSize(largura * 0.55).fillColor("#ffffff")
       .strokeColor("#000000").strokeWidth(3).textAlign("CENTER").textAlignVertical("MIDDLE")
-      .position({ x: cx - largura / 2, y: cy - largura / 2 }).width(largura).height(largura),
+      .position({ x: cx, y: cy }).width(largura).height(largura),
       "morte-caveira", sig("caveira")));
   }
   return itens;
@@ -127,6 +129,41 @@ async function reconciliar() {
   }
 }
 
+// O embed do menu de contexto só aparece no clique direito / menu "…";
+// selecionar com clique simples não o abre. Para o editor abrir colado no
+// token ao selecionar, ouvimos a seleção e abrimos um popover ancorado
+// na posição de tela do token.
+const POPOVER_EDITOR = `${ID}/editor-popover`;
+let ultimaSelecao = "";
+async function aoMudarSelecao(selecao: string[] | undefined) {
+  const chave = (selecao ?? []).join(",");
+  if (chave === ultimaSelecao) return;
+  ultimaSelecao = chave;
+  if (!selecao || selecao.length !== 1 || !(await OBR.scene.isReady())) {
+    await OBR.popover.close(POPOVER_EDITOR).catch(() => undefined);
+    return;
+  }
+  const [token] = await OBR.scene.items.getItems<Item>([selecao[0]]);
+  if (!token || token.layer !== "CHARACTER" || !token.metadata[CHAVE_RECURSOS]) {
+    await OBR.popover.close(POPOVER_EDITOR).catch(() => undefined);
+    return;
+  }
+  const limites = await OBR.scene.items.getItemBounds([token.id]);
+  const topoCentro = { x: (limites.min.x + limites.max.x) / 2, y: limites.min.y };
+  const tela = await OBR.viewport.transformPoint(topoCentro);
+  await OBR.popover.open({
+    id: POPOVER_EDITOR,
+    url: "/Degraus-de-Dados/editor.html",
+    width: 300,
+    height: 320,
+    anchorReference: "POSITION",
+    anchorPosition: { left: tela.x, top: tela.y },
+    anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
+    transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+    marginThreshold: 8,
+  });
+}
+
 OBR.onReady(async () => {
   await OBR.contextMenu.create({
     id: `${ID}/editor`,
@@ -137,6 +174,7 @@ OBR.onReady(async () => {
     }],
     embed: { url: "/Degraus-de-Dados/editor.html", height: 320 },
   });
+  OBR.player.onChange((jogador) => { aoMudarSelecao(jogador.selection); });
   await reconciliar();
   OBR.scene.items.onChange(() => { reconciliar(); });
   OBR.scene.onReadyChange((pronta) => { if (pronta) reconciliar(); });
