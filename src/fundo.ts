@@ -1,5 +1,6 @@
 import OBR, { buildCurve, buildImage, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
 import { CHAVE_INDICADOR, CHAVE_RECURSOS, ID } from "./constantes";
+import { CAVEIRA_PNG_DATA_URL } from "./caveira-imagem";
 import { CAVEIRA_LADO, caixaTextoCentrado, calculoCaveira, fracao, normalizar, type Recursos } from "./recursos";
 
 interface Marca { tokenId: string; papel: string; assinatura: string; }
@@ -72,18 +73,25 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
     itens.push(marcar(buildShape().shapeType("CIRCLE").width(largura).height(largura)
       .position({ x: cx, y: cy })
       .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte")));
-    // Caveira como imagem SVG própria: texto não centra de forma confiável
+    // Caveira como imagem PNG própria: texto não centra de forma confiável
     // sobre o token (doc do SDK não define a âncora de position do texto;
     // o glifo caía na borda inferior-direita). Imagem tem âncora no centro
     // com offset = metade do lado, como no exemplo oficial do ImageBuilder.
+    // PNG, não SVG: na v0.1.3 o caveira.svg (só viewBox, sem width/height
+    // intrínsecos; fills explícitos, sem currentColor) renderizou como
+    // quadrado preto sólido centrado — posição/tamanho certos, textura não.
+    // O tipo ImageContent do SDK só exemplifica mime raster (image/jpeg) e
+    // a doc de imagens do Owlbear não promete SVG como item de cena; o
+    // renderizador WebGL trata o SVG sem dimensões intrínsecas como textura
+    // inválida/preta. PNG 256×256 transparente é o formato de token usual.
     const dpiCena = await OBR.scene.grid.getDpi();
     const cav = calculoCaveira(cx, cy, largura, dpiCena);
     itens.push(marcar(buildImage(
-      { width: CAVEIRA_LADO, height: CAVEIRA_LADO, mime: "image/svg+xml",
-        url: "https://ilsanfer.github.io/Degraus-de-Dados/caveira.svg" },
+      { width: CAVEIRA_LADO, height: CAVEIRA_LADO, mime: "image/png",
+        url: CAVEIRA_PNG_DATA_URL },
       { dpi: cav.dpiImagem, offset: cav.offset })
       .position(cav.posicao).scale({ x: cav.escala, y: cav.escala }),
-      "morte-caveira", sig(`caveira-img-${Math.round(cav.tamanho)}-${dpiCena}`)));
+      "morte-caveira", sig(`caveira-png-${Math.round(cav.tamanho)}-${dpiCena}`)));
   }
   return itens;
 }
