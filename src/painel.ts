@@ -14,7 +14,7 @@ async function desenhar(mensagem = "") {
     <p>Selecione um token: três barrinhas abrem junto a ele — PV acima, PM abaixo e PA/PAr à direita. Clique no número
        (ex.: <strong>15/15</strong>), digite <strong>-3</strong> ou <strong>+2</strong>
        e aperte Enter — o cálculo é automático e o arco muda na hora.</p>
-    <p>Arco vermelho em cima é PV, azul embaixo é PM, pips ao lado são PA e PAr. O botão + na barrinha da direita abre só o seletor de dono compacto.
+    <p>Arco vermelho em cima é PV, azul embaixo é PM, pips ao lado são PA e PAr. O botão ☰ na barrinha da direita abre só o seletor de dono compacto.
        PV em 0 escurece o token.</p>
     ${papel === "GM" ? `
     <div class="linha">

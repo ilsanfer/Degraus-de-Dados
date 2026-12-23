@@ -115,3 +115,13 @@ export function layoutEditorTela(
     acoes: { x: centro.x + r + 8 * escala, y: centro.y },
   };
 }
+
+/**
+ * Enquanto o número está sendo editado, eventos do Owlbear (jogador/itens)
+ * não podem redesenhar a barrinha: substituir o innerHTML destrói o
+ * <input> focado e o clique/digitação se perde. O redesenho volta a
+ * acontecer ao confirmar (Enter/blur), quando `editando` é liberado.
+ */
+export function deveIgnorarRedesenho(editando: boolean, tagElementoAtivo: string | undefined): boolean {
+  return editando || tagElementoAtivo === "INPUT" || tagElementoAtivo === "SELECT";
+}

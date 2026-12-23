@@ -71,3 +71,14 @@ describe("layoutEditorTela", () => {
     expect(pos.acoes).toEqual({ x: 400 + 48 + 8, y: 300 }); // coluna de pips
   });
 });
+
+import { deveIgnorarRedesenho } from "./recursos";
+describe("foco do campo numérico", () => {
+  it("não redesenha enquanto digita, para não destruir o input focado", () => {
+    expect(deveIgnorarRedesenho(true, undefined)).toBe(true);
+    expect(deveIgnorarRedesenho(false, "INPUT")).toBe(true);
+    expect(deveIgnorarRedesenho(false, "SELECT")).toBe(true);
+    expect(deveIgnorarRedesenho(false, "BUTTON")).toBe(false);
+    expect(deveIgnorarRedesenho(false, undefined)).toBe(false);
+  });
+});

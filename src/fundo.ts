@@ -167,7 +167,7 @@ async function reconciliarUmaVez() {
 // token ao selecionar, ouvimos a seleção e abrimos TRÊS popovers
 // ancorados nas posições de tela do token, conversando com o desenho dos
 // indicadores: PV acima (arco vermelho), PM abaixo (arco azul) e PA/PAr
-// à direita (pips), com o botão + pequeno na barrinha da direita.
+// à direita (pips), com o botão ☰ pequeno na barrinha da direita.
 // hidePaper: só as barrinhas aparecem sobre o mapa, sem cartão do Owlbear.
 // disableClickAway: clicar numa barrinha não fecha as outras; quem fecha
 // é desselecionar o token.

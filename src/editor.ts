@@ -5,15 +5,15 @@ import {
   LARGURA_BARRA_ACOES, LARGURA_BARRA_ACOES_ABERTA, POPOVER_ACOES,
 } from "./constantes";
 import {
-  PADRAO, ajustar, aplicarEntrada, clicarPip, fracao, normalizar, podeEditar,
-  type Recursos, type Recurso,
+  PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
+  normalizar, podeEditar, type Recursos, type Recurso,
 } from "./recursos";
 
 /**
  * Editor dividido em três barrinhas, uma por popover (?parte=...):
  *  pv    -> barrinha acima do token, junto ao arco vermelho
  *  pm    -> barrinha abaixo do token, junto ao arco azul
- *  acoes -> PA/PAr à direita, junto aos pips, com o botão + que troca a
+ *  acoes -> PA/PAr à direita, junto aos pips, com o botão ☰ que troca a
  *           coluna por uma pílula baixa só com o seletor de dono.
  * Cada popover é um iframe próprio; todos leem o mesmo token selecionado
  * e salvam nos mesmos metadados, então qualquer edição reflete nas três.
@@ -28,6 +28,15 @@ document.body.classList.add("editor-flutuante");
 let tokenId: string | null = null;
 let salvando = false;
 let expandido = false;
+// Verdadeiro do pointerdown/focus no número até confirmar/cancelar.
+// Enquanto isso, nenhum redesenho substitui o DOM: trocar o innerHTML
+// destruía o <input> no meio do clique e o campo nunca focava para
+// digitar -3 (os botões funcionavam porque não dependem de foco).
+let editando = false;
+let geracaoDesenho = 0;
+
+const ignorarRedesenho = () =>
+  deveIgnorarRedesenho(editando, document.activeElement?.tagName);
 
 async function salvar(r: Recursos) {
   if (!tokenId) return;
@@ -57,7 +66,7 @@ function barrinha(rotulo: string, recurso: "pv" | "pm", r: Recursos, editavel: b
       aria-label="tirar 1 de ${rotulo}">−</button>
     <div class="trilha">
       <div class="preenchimento ${recurso}" style="width:${fracao(r[recurso], max) * 100}%"></div>
-      <input class="valor-mini" data-valor="${recurso}" value="${r[recurso]}/${max}" ${desabilitado}
+      <input type="text" tabindex="0" class="valor-mini" data-valor="${recurso}" value="${r[recurso]}/${max}" ${desabilitado}
         inputmode="text" autocomplete="off" spellcheck="false"
         aria-label="${rotulo} ${r[recurso]} de ${max}. Digite -3, +2 ou um valor e aperte Enter" />
     </div>
@@ -85,7 +94,12 @@ async function ajustarAlturaAcoes() {
 }
 
 async function desenhar() {
+  if (ignorarRedesenho()) return;
+  const minhaGeracao = ++geracaoDesenho;
   const selecao = await OBR.player.getSelection();
+  // Um redesenho mais novo começou, ou o usuário clicou no número
+  // enquanto buscávamos dados: não substituir o DOM agora.
+  if (minhaGeracao !== geracaoDesenho || ignorarRedesenho()) return;
   const novoTokenId = selecao?.[0] ?? null;
   if (novoTokenId !== tokenId) expandido = false;
   tokenId = novoTokenId;
@@ -100,6 +114,7 @@ async function desenhar() {
   }
 
   const eu = { id: await OBR.player.getId(), papel: await OBR.player.getRole() };
+  if (minhaGeracao !== geracaoDesenho || ignorarRedesenho()) return;
   const bruto = token.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined;
   const r = normalizar(bruto);
   const editavel = podeEditar(r, eu);
@@ -111,7 +126,7 @@ async function desenhar() {
   if (parte === "pv" || parte === "pm") {
     app.innerHTML = `<div class="barrinhas">${barrinha(parte.toUpperCase(), parte, r, editavel)}</div>`;
   } else {
-    // O + não abre um cartão: ele substitui temporariamente a coluna de
+    // O ☰ não abre um cartão: ele substitui temporariamente a coluna de
     // pips por uma única pílula baixa com o seletor de dono e o botão de
     // fechar. Sem nome do token, pips repetidos ou textos explicativos.
     if (expandido && eu.papel === "GM") {
@@ -124,7 +139,7 @@ async function desenhar() {
         <section class="secundarios">
           <select id="dono" aria-label="Dono do token">${opcoes}</select>
           <button class="expandir" id="expandir" aria-expanded="true"
-            aria-label="Fechar seletor de dono">−</button>
+            aria-label="Fechar seletor de dono">☰</button>
         </section>
       </div>`;
     } else {
@@ -134,7 +149,7 @@ async function desenhar() {
         ${barrinhaPips("PA", "pa", r, editavel)}
         ${barrinhaPips("PAr", "par", r, editavel)}
         ${eu.papel === "GM" ? `<button class="expandir" id="expandir" aria-expanded="false"
-          aria-label="Abrir seletor de dono">+</button>` : ""}
+          aria-label="Abrir mais opções">☰</button>` : ""}
       </div>`;
     }
     await ajustarAlturaAcoes();
@@ -146,8 +161,26 @@ async function desenhar() {
   });
 
   app.querySelectorAll<HTMLInputElement>("input.valor-mini").forEach((input) => {
-    input.addEventListener("focus", () => input.select());
+    let confirmado = false;
+    const focarESelecionar = () => {
+      editando = true;
+      if (document.activeElement !== input) input.focus({ preventScroll: true });
+      input.select();
+    };
+    // Foco explícito já no pointerdown: dentro do popover do Owlbear o
+    // clique nem sempre virava foco por conta própria, e qualquer evento
+    // de redesenho no meio do clique trocava o input antes de focar.
+    // preventDefault evita o navegador desfazer a seleção em seguida;
+    // o foco é aplicado manualmente logo abaixo.
+    input.addEventListener("pointerdown", (e) => {
+      if (input.disabled) return;
+      e.preventDefault();
+      focarESelecionar();
+    });
+    input.addEventListener("click", () => { if (!input.disabled) focarESelecionar(); });
+    input.addEventListener("focus", () => { editando = true; input.select(); });
     const confirmar = async () => {
+      if (confirmado) return;
       const recurso = input.dataset.valor as Recurso;
       const max = recurso === "pv" ? r.pvMax : r.pmMax;
       const novo = aplicarEntrada(r, recurso, input.value);
@@ -155,17 +188,33 @@ async function desenhar() {
         input.classList.add("invalido");
         input.title = "Use -3, +2, um valor ou 10/20.";
         input.value = `${r[recurso]}/${max}`;
-        input.select();
+        focarESelecionar();
         return;
       }
+      confirmado = true;
+      editando = false;
+      input.blur();
       await salvar(novo);
       desenhar();
     };
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") confirmar(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); confirmar(); }
+      if (e.key === "Escape") {
+        const recurso = input.dataset.valor as Recurso;
+        const max = recurso === "pv" ? r.pvMax : r.pmMax;
+        confirmado = true;
+        editando = false;
+        input.value = `${r[recurso]}/${max}`;
+        input.blur();
+        desenhar();
+      }
+    });
     input.addEventListener("blur", () => {
+      if (confirmado) return;
       const recurso = input.dataset.valor as Recurso;
       const max = recurso === "pv" ? r.pvMax : r.pmMax;
       if (input.value !== `${r[recurso]}/${max}`) confirmar();
+      else editando = false;
     });
   });
   app.querySelectorAll<HTMLButtonElement>("button.passo-mini").forEach((b) =>
@@ -189,10 +238,10 @@ async function desenhar() {
 
 OBR.onReady(async () => {
   await desenhar();
-  OBR.player.onChange(() => { if (!salvando) desenhar(); });
+  // Os dois eventos respeitam a edição em andamento: redesenhar aqui
+  // substituía o <input> focado e roubava o clique/digitação.
+  OBR.player.onChange(() => { if (!salvando && !ignorarRedesenho()) desenhar(); });
   OBR.scene.items.onChange(() => {
-    if (salvando) return;
-    if (document.activeElement?.tagName === "INPUT") return; // não roubar o foco de quem digita
-    desenhar();
+    if (!salvando && !ignorarRedesenho()) desenhar();
   });
 });

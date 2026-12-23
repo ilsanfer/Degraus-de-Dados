@@ -28,7 +28,7 @@ por enquanto ficam nos metadados do token.
 ## Estrutura
 
 - `src/recursos.ts` — lógica pura (cálculo, pips, permissão) + testes.
-- `src/editor.ts` — três barrinhas (PV/PM/ações via `?parte=`) + expansão no botão +.
+- `src/editor.ts` — três barrinhas (PV/PM/ações via `?parte=`) + expansão no botão ☰.
 - `src/fundo.ts` — registra o editor e desenha os indicadores no mapa
   (só o cliente do mestre desenha, para não duplicar).
 - `src/painel.ts` — painel da ação: instruções, ativar/remover no token.
