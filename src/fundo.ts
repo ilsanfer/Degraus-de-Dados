@@ -249,7 +249,7 @@ OBR.onReady(async () => {
   await OBR.contextMenu.create({
     id: `${ID}/editor`,
     icons: [{
-      icon: "/Degraus-de-Dados/icon.svg",
+      icon: `/Degraus-de-Dados/icon.svg?v=${VERSAO}`,
       label: "Recursos (PV/PM/PA/PAr)",
       filter: { every: [{ key: "layer", value: "CHARACTER" }] },
     }],

@@ -107,9 +107,9 @@ export function ancorasEditor(limites: LimitesToken) {
   const largura = limites.max.x - limites.min.x;
   const raio = largura / 2 + 16; // mesmo raio dos arcos desenhados no mapa
   return {
-    pv: { x: cx, y: cy - raio },
-    pm: { x: cx, y: cy + raio },
-    acoes: { x: cx + raio + 8, y: cy }, // centro da coluna de pips desenhada
+    pv: { x: cx, y: cy - raio - 14 },
+    pm: { x: cx, y: cy + raio + 14 },
+    acoes: { x: cx + raio + 24, y: cy }, // centro da coluna de pips desenhada
   };
 }
 
@@ -120,7 +120,7 @@ export function ancorasEditor(limites: LimitesToken) {
  * o bastante para a base dela terminar antes do menu nativo começar, sem
  * ficar atrás dele nem longe do limite inferior do token.
  */
-export const AFASTAMENTO_PM_TELA = -18;
+export const AFASTAMENTO_PM_TELA = -30;
 
 export function ancoraPmNaTela(ponto: { x: number; y: number }) {
   return { x: ponto.x, y: ponto.y + AFASTAMENTO_PM_TELA };

@@ -65,17 +65,17 @@ describe("ancorasEditor (três barrinhas)", () => {
   const limites = { min: { x: 100, y: 100 }, max: { x: 300, y: 300 } }; // centro 200,200
   it("PV/PM exatamente sobre os arcos no limite do token", () => {
     const a = ancorasEditor(limites); // raio = 100 + 16
-    expect(a.pv).toEqual({ x: 200, y: 200 - 116 });
-    expect(a.pm).toEqual({ x: 200, y: 200 + 116 });
+    expect(a.pv).toEqual({ x: 200, y: 200 - 130 });
+    expect(a.pm).toEqual({ x: 200, y: 200 + 130 });
   });
   it("pips exatamente sobre a coluna de pips desenhada", () => {
     const a = ancorasEditor(limites);
-    expect(a.acoes).toEqual({ x: 200 + 116 + 8, y: 200 });
+    expect(a.acoes).toEqual({ x: 200 + 116 + 24, y: 200 });
   });
   it("PM sobe em pixels de tela para ficar acima da toolbar nativa", () => {
     const pmTela = ancoraPmNaTela({ x: 480, y: 360 });
     expect(AFASTAMENTO_PM_TELA).toBeLessThan(0);
-    expect(AFASTAMENTO_PM_TELA).toBeGreaterThanOrEqual(-24);
+    expect(AFASTAMENTO_PM_TELA).toBeGreaterThanOrEqual(-36);
     expect(pmTela).toEqual({ x: 480, y: 360 + AFASTAMENTO_PM_TELA });
   });
 });
