@@ -20,7 +20,7 @@ button.passo { width: 30px; height: 30px; font-size: 17px; font-weight: 700; cur
 button.passo:hover:not(:disabled) { background: #3a2566; }
 button.passo:disabled { opacity: .4; cursor: default; }
 .pips { display: flex; gap: 6px; flex: 1; }
-button.pip { width: 22px; height: 22px; border-radius: 50%; cursor: pointer; padding: 0;
+button.pip { width: 22px; height: 18px; border-radius: 50%; cursor: pointer; padding: 0;
   border: 2px solid #4a3673; background: rgba(255, 255, 255, .07); }
 button.pip.aceso.pa { background: #ffd97a; border-color: #ffd97a; }
 button.pip.aceso.par { background: #7affd4; border-color: #7affd4; }
@@ -29,43 +29,43 @@ select { flex: 1; padding: 6px; background: #120b22; color: #fff; border: 1px so
 .dica { font-size: 11.5px; color: #9d8cc7; }
 .erro { font-size: 12px; color: #ff9a9a; min-height: 14px; }
 
-/* Editor minimalista v0.3.1: sem descrições/rótulos, sobre o limite do
-   token. PV/PM = pílula de 96x22 sobre o arco; PA/PAr = só pips-botões
+/* Editor minimalista v0.3.2: sem descrições/rótulos, sobre o limite do
+   token. PV/PM = pílula fina de 88x18 sobre o arco; PA/PAr = só pips-botões
    em coluna à direita + botão + mínimo. */
 body.editor-flutuante { background: transparent; overflow: hidden; }
-.barrinhas { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 1px; }
+.barrinhas { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 1px; }
 .barrinha {
-  display: flex; align-items: center; gap: 2px; width: 94px; height: 20px; padding: 1px;
+  display: flex; align-items: center; gap: 2px; width: 86px; height: 16px; padding: 1px;
   background: rgba(31, 35, 43, .88); border: 1px solid rgba(255, 255, 255, .13);
-  border-radius: 10px; box-shadow: 0 1px 4px rgba(0, 0, 0, .28);
+  border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, .28);
 }
 .barrinha.aviso { justify-content: center; font-size: 11px; color: #cfc3ee; }
 .somente-leitura { opacity: .78; }
 button.passo-mini {
-  flex: 0 0 16px; width: 16px; height: 16px; padding: 0; cursor: pointer;
+  flex: 0 0 14px; width: 14px; height: 14px; padding: 0; cursor: pointer;
   font-size: 12px; font-weight: 800; line-height: 1; color: #fff;
   background: rgba(255, 255, 255, .08); border: 0; border-radius: 50%;
 }
 button.passo-mini:hover:not(:disabled) { background: rgba(255, 255, 255, .18); }
 button.passo-mini:disabled { opacity: .35; cursor: default; }
 .trilha {
-  position: relative; flex: 1; min-width: 0; height: 16px; overflow: hidden;
-  background: rgba(0, 0, 0, .38); border-radius: 8px;
+  position: relative; flex: 1; min-width: 0; height: 14px; overflow: hidden;
+  background: rgba(0, 0, 0, .38); border-radius: 7px;
 }
 .trilha .preenchimento { position: absolute; inset: 0 auto 0 0; transition: width .15s ease; }
 .trilha .preenchimento.pv { background: linear-gradient(90deg, #b4232b, #e5484d); }
 .trilha .preenchimento.pm { background: linear-gradient(90deg, #2563c9, #3e8bff); }
 input.valor-mini {
-  position: relative; width: 100%; height: 16px; padding: 0 1px;
-  font-size: 11px; font-weight: 800; text-align: center; color: #fff;
+  position: relative; width: 100%; height: 14px; padding: 0 1px;
+  font-size: 10.5px; font-weight: 800; text-align: center; color: #fff;
   background: transparent; border: 0; text-shadow: 0 1px 3px rgba(0, 0, 0, .8);
 }
 input.valor-mini:focus { outline: 2px solid rgba(255, 255, 255, .75); outline-offset: -2px; background: rgba(0, 0, 0, .45); }
 input.valor-mini.invalido { outline: 2px solid #ff7a7a; outline-offset: -2px; }
 input.valor-mini:disabled { opacity: .85; }
-.pips-mini { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.pips-mini { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 button.pip-mini {
-  width: 16px; height: 16px; padding: 0; cursor: pointer; border-radius: 50%;
+  width: 14px; height: 14px; padding: 0; cursor: pointer; border-radius: 50%;
   border: 1.5px solid rgba(255, 255, 255, .35); background: rgba(20, 16, 36, .75);
   box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
 }
@@ -73,13 +73,21 @@ button.pip-mini.aceso.pa { background: #ffd97a; border-color: #ffd97a; }
 button.pip-mini.aceso.par { background: #7affd4; border-color: #7affd4; }
 button.pip-mini:disabled { cursor: default; }
 button.expandir {
-  width: 16px; height: 16px; padding: 0; cursor: pointer;
+  width: 14px; height: 14px; padding: 0; cursor: pointer;
   font-size: 12px; font-weight: 800; line-height: 1; color: #fff;
   background: rgba(31, 35, 43, .88); border: 1px solid rgba(255, 255, 255, .16); border-radius: 50%;
 }
 button.expandir:hover { background: rgba(60, 66, 80, .92); }
+.barrinhas.acoes.expandida { width: 110px; height: 24px; padding: 1px; }
 .secundarios {
-  width: 132px; padding: 4px; background: rgba(31, 35, 43, .94);
-  border: 1px solid rgba(255, 255, 255, .13); border-radius: 8px;
+  display: flex; align-items: center; gap: 4px;
+  width: 110px; height: 24px; padding: 2px;
+  background: rgba(31, 35, 43, .9);
+  border: 1px solid rgba(255, 255, 255, .13); border-radius: 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .28);
 }
-.secundarios select { width: 100%; min-width: 0; padding: 3px; font-size: 11px; }
+.secundarios select {
+  flex: 1; width: auto; min-width: 0; height: 22px;
+  padding: 1px 4px; font-size: 11px; border-radius: 9px;
+}
+.secundarios button.expandir { flex: 0 0 14px; }

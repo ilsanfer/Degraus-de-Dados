@@ -98,8 +98,8 @@ export interface LimitesToken {
  * Âncoras (cena) das barrinhas minimalistas, exatamente sobre o limite do
  * token onde ficam as representações visuais: PV sobre o arco do topo,
  * PM sobre o arco da base e pips sobre os pips desenhados à direita.
- * O fundo ancora cada popover pelo centro dessa âncora (PM ainda desce
- * em pixels de tela para sair de trás da toolbar nativa).
+ * O fundo ancora cada popover pelo centro dessa âncora (PM ainda sobe
+ * em pixels de tela para ficar acima da toolbar nativa).
  */
 export function ancorasEditor(limites: LimitesToken) {
   const cx = (limites.min.x + limites.max.x) / 2;
@@ -115,12 +115,12 @@ export function ancorasEditor(limites: LimitesToken) {
 
 /**
  * A barra nativa do Owlbear aparece sob o token selecionado em pixels de
- * tela, independentemente do zoom. Por isso o afastamento extra da
- * barrinha de PM também é em pixels de tela, aplicado depois de converter
- * a âncora da cena: ela continua abaixo do arco azul, mas desce o bastante
- * para não ficar parcialmente atrás da toolbar nativa.
+ * tela, independentemente do zoom. A barrinha de PM fica ACIMA desse menu,
+ * entre o token e a toolbar: sobe em pixels de tela a partir do arco azul,
+ * o bastante para a base dela terminar antes do menu nativo começar, sem
+ * ficar atrás dele nem longe do limite inferior do token.
  */
-export const AFASTAMENTO_PM_TELA = 64;
+export const AFASTAMENTO_PM_TELA = -18;
 
 export function ancoraPmNaTela(ponto: { x: number; y: number }) {
   return { x: ponto.x, y: ponto.y + AFASTAMENTO_PM_TELA };

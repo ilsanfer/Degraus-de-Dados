@@ -13,8 +13,8 @@ import {
  * Editor dividido em três barrinhas, uma por popover (?parte=...):
  *  pv    -> barrinha acima do token, junto ao arco vermelho
  *  pm    -> barrinha abaixo do token, junto ao arco azul
- *  acoes -> PA/PAr à direita, junto aos pips, com o botão + que expande
- *           dono e, nas próximas etapas, ficha e outras ferramentas.
+ *  acoes -> PA/PAr à direita, junto aos pips, com o botão + que troca a
+ *           coluna por uma pílula baixa só com o seletor de dono.
  * Cada popover é um iframe próprio; todos leem o mesmo token selecionado
  * e salvam nos mesmos metadados, então qualquer edição reflete nas três.
  */
@@ -111,25 +111,32 @@ async function desenhar() {
   if (parte === "pv" || parte === "pm") {
     app.innerHTML = `<div class="barrinhas">${barrinha(parte.toUpperCase(), parte, r, editavel)}</div>`;
   } else {
-    // Área secundária do botão +: dono agora; ficha e outras ferramentas
-    // entram aqui nas próximas etapas, sem poluir as barrinhas.
-    let secundarios = "";
+    // O + não abre um cartão: ele substitui temporariamente a coluna de
+    // pips por uma única pílula baixa com o seletor de dono e o botão de
+    // fechar. Sem nome do token, pips repetidos ou textos explicativos.
     if (expandido && eu.papel === "GM") {
       const jogadores = await OBR.party.getPlayers();
-      const opcoes = [`<option value="" ${r.donoId === null ? "selected" : ""}>Mestre (padrão)</option>`]
+      const opcoes = [`<option value="" ${r.donoId === null ? "selected" : ""}>Mestre</option>`]
         .concat(jogadores.filter((j) => j.role === "PLAYER").map((j) =>
           `<option value="${j.id}" ${r.donoId === j.id ? "selected" : ""}>${escapar(j.name)}</option>`)).join("");
-      secundarios = `<section class="secundarios"><select id="dono" aria-label="Dono do token">${opcoes}</select></section>`;
+      app.innerHTML = `
+      <div class="barrinhas acoes expandida">
+        <section class="secundarios">
+          <select id="dono" aria-label="Dono do token">${opcoes}</select>
+          <button class="expandir" id="expandir" aria-expanded="true"
+            aria-label="Fechar seletor de dono">−</button>
+        </section>
+      </div>`;
+    } else {
+      expandido = false;
+      app.innerHTML = `
+      <div class="barrinhas acoes">
+        ${barrinhaPips("PA", "pa", r, editavel)}
+        ${barrinhaPips("PAr", "par", r, editavel)}
+        ${eu.papel === "GM" ? `<button class="expandir" id="expandir" aria-expanded="false"
+          aria-label="Abrir seletor de dono">+</button>` : ""}
+      </div>`;
     }
-
-    app.innerHTML = `
-    <div class="barrinhas acoes">
-      ${barrinhaPips("PA", "pa", r, editavel)}
-      ${barrinhaPips("PAr", "par", r, editavel)}
-      <button class="expandir" id="expandir" aria-expanded="${expandido}"
-        aria-label="${expandido ? "Fechar opções do token" : "Abrir opções do token"}">${expandido ? "−" : "+"}</button>
-      ${secundarios}
-    </div>`;
     await ajustarAlturaAcoes();
   }
 

@@ -186,8 +186,8 @@ async function abrirEditor(token: Item) {
     OBR.viewport.transformPoint(ancoras.pm),
     OBR.viewport.transformPoint(ancoras.acoes),
   ]);
-  // PM desce em pixels de tela para sair de trás da toolbar nativa que o
-  // Owlbear mostra sob o token selecionado, sem perder o arco azul de vista.
+  // PM sobe em pixels de tela para ficar acima da toolbar nativa que o
+  // Owlbear mostra sob o token, entre o token e esse menu, sem ficar atrás.
   const pm = ancoraPmNaTela(pmCena);
   const base = {
     anchorReference: "POSITION" as const,

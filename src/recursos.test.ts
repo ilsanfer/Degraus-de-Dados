@@ -72,9 +72,10 @@ describe("ancorasEditor (três barrinhas)", () => {
     const a = ancorasEditor(limites);
     expect(a.acoes).toEqual({ x: 200 + 116 + 8, y: 200 });
   });
-  it("PM desce em pixels de tela para não ficar atrás da toolbar nativa", () => {
+  it("PM sobe em pixels de tela para ficar acima da toolbar nativa", () => {
     const pmTela = ancoraPmNaTela({ x: 480, y: 360 });
-    expect(AFASTAMENTO_PM_TELA).toBeGreaterThanOrEqual(56);
+    expect(AFASTAMENTO_PM_TELA).toBeLessThan(0);
+    expect(AFASTAMENTO_PM_TELA).toBeGreaterThanOrEqual(-24);
     expect(pmTela).toEqual({ x: 480, y: 360 + AFASTAMENTO_PM_TELA });
   });
 });
