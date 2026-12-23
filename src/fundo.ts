@@ -1,6 +1,6 @@
 import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
 import { CHAVE_INDICADOR, CHAVE_RECURSOS, ID } from "./constantes";
-import { fracao, normalizar, type Recursos } from "./recursos";
+import { caixaTextoCentrado, fracao, normalizar, type Recursos } from "./recursos";
 
 interface Marca { tokenId: string; papel: string; assinatura: string; }
 
@@ -23,7 +23,7 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
   const raio = largura / 2 + 16;
   const fonte = Math.max(15, Math.min(30, largura / 5));
   const visivel = token.visible;
-  const sig = (extra: string) => ["v2", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  const sig = (extra: string) => ["v3", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const marcar = (construtor: Construtor, papel: string, assinatura: string): Item =>
     construtor
@@ -46,12 +46,13 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
   itens.push(arco("pm-trilha", 180, 0, "#3a2a55", 7, sig("pm-trilha")));
   if (r.pm > 0) itens.push(arco("pm-arco", 180, 180 - 180 * fracao(r.pm, r.pmMax), "#3e8bff", 7, sig(`pm${r.pm}/${r.pmMax}`)));
 
-  // Posição de item é pelo centro; texto precisa de textType PLAIN para usar plainText
+  // Texto precisa de textType PLAIN para usar plainText; a posição do texto é o
+  // canto superior-esquerdo da caixa, por isso caixaTextoCentrado recua metade.
   // (o padrão RICH ignora plainText e renderiza vazio).
   const numero = (papel: string, texto: string, y: number, cor: string) =>
     marcar(buildText().plainText(texto).textType("PLAIN").fontSize(fonte).fontWeight(700).fillColor(cor)
       .strokeColor("#120b22").strokeWidth(4).textAlign("CENTER").textAlignVertical("MIDDLE")
-      .position({ x: cx, y }).width(120).height(fonte * 2), papel, sig(texto + y));
+      .position(caixaTextoCentrado(cx, y, 120, fonte * 2)).width(120).height(fonte * 2), papel, sig(texto + y));
   itens.push(numero("pv-numero", `${r.pv}/${r.pvMax}`, cy - raio - fonte * 0.7, "#ff9a9a"));
   itens.push(numero("pm-numero", `${r.pm}/${r.pmMax}`, cy + raio + fonte * 0.7, "#9ac6ff"));
 
@@ -73,60 +74,78 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
       .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte")));
     itens.push(marcar(buildText().plainText("☠").textType("PLAIN").fontSize(largura * 0.55).fillColor("#ffffff")
       .strokeColor("#000000").strokeWidth(3).textAlign("CENTER").textAlignVertical("MIDDLE")
-      .position({ x: cx, y: cy }).width(largura).height(largura),
+      .position(caixaTextoCentrado(cx, cy, largura, largura)).width(largura).height(largura),
       "morte-caveira", sig("caveira")));
   }
   return itens;
 }
 
+// Fila de reconciliação: mudança que chega durante uma passagem NÃO é
+// descartada — marca pendente e roda outra passagem com o estado mais novo.
+// (Antes, o retorno antecipado perdia a edição e o overlay só atualizava
+// no próximo evento ou ao recarregar.) A trava é marcada de forma síncrona,
+// antes de qualquer await, para duas passagens nunca rodarem juntas.
 let reconciliando = false;
+let reconciliacaoPendente = false;
 async function reconciliar() {
-  if (reconciliando) return;
-  if (!(await OBR.scene.isReady())) return;
-  if ((await OBR.player.getRole()) !== "GM") return; // só o mestre desenha, para não duplicar
+  if (reconciliando) { reconciliacaoPendente = true; return; }
   reconciliando = true;
   try {
-    const todos = await OBR.scene.items.getItems<Item>();
-    const tokens = todos.filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_RECURSOS]);
-    const existentes = todos.filter((i) => i.metadata[CHAVE_INDICADOR]);
-    const desejados: Item[] = [];
-    for (const token of tokens) {
-      desejados.push(...await indicadoresDoToken(token, normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>)));
-    }
-    const chave = (i: Item) => {
-      const m = i.metadata[CHAVE_INDICADOR] as Marca;
-      return `${m.tokenId}:${m.papel}:${i.name}`;
-    };
-    // Pips repetem o papel; diferencia pela posição na lista desejada.
-    const contagem = new Map<string, number>();
-    const chaveUnica = (i: Item) => {
-      const k = chave(i); const n = contagem.get(k) ?? 0; contagem.set(k, n + 1); return `${k}#${n}`;
-    };
-    const mapaDesejados = new Map(desejados.map((i) => [chaveUnica(i), i]));
-    contagem.clear();
-    const mapaExistentes = new Map(existentes.map((i) => [chaveUnica(i), i]));
-
-    const apagar = [...mapaExistentes.entries()].filter(([k]) => !mapaDesejados.has(k)).map(([, i]) => i.id);
-    const adicionar: Item[] = [];
-    for (const [k, novo] of mapaDesejados) {
-      const atual = mapaExistentes.get(k);
-      if (!atual) { adicionar.push(novo); continue; }
-      const assinaturaNova = (novo.metadata[CHAVE_INDICADOR] as Marca).assinatura;
-      const assinaturaAtual = (atual.metadata[CHAVE_INDICADOR] as Marca).assinatura;
-      if (assinaturaNova !== assinaturaAtual) {
-        await OBR.scene.items.updateItems([atual.id], (rascunhos) => {
-          for (const rascunho of rascunhos) {
-            const { id, createdUserId, lastModified, lastModifiedUserId, ...resto } = novo as Item & Record<string, unknown>;
-            Object.assign(rascunho, resto);
-          }
-        });
-      }
-    }
-    if (apagar.length) await OBR.scene.items.deleteItems(apagar);
-    if (adicionar.length) await OBR.scene.items.addItems(adicionar);
+    do {
+      reconciliacaoPendente = false;
+      await reconciliarUmaVez();
+    } while (reconciliacaoPendente);
   } finally {
     reconciliando = false;
   }
+}
+
+async function reconciliarUmaVez() {
+  if (!(await OBR.scene.isReady())) return;
+  if ((await OBR.player.getRole()) !== "GM") return; // só o mestre desenha, para não duplicar
+  const todos = await OBR.scene.items.getItems<Item>();
+  const tokens = todos.filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_RECURSOS]);
+  const existentes = todos.filter((i) => i.metadata[CHAVE_INDICADOR]);
+  const desejados: Item[] = [];
+  for (const token of tokens) {
+    desejados.push(...await indicadoresDoToken(token, normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>)));
+  }
+  const chave = (i: Item) => {
+    const m = i.metadata[CHAVE_INDICADOR] as Marca;
+    return `${m.tokenId}:${m.papel}`;
+  };
+  // Pips repetem o papel; diferencia pela posição na lista desejada.
+  const contagem = new Map<string, number>();
+  const chaveUnica = (i: Item) => {
+    const k = chave(i); const n = contagem.get(k) ?? 0; contagem.set(k, n + 1); return `${k}#${n}`;
+  };
+  const mapaDesejados = new Map(desejados.map((i) => [chaveUnica(i), i]));
+  contagem.clear();
+  const mapaExistentes = new Map(existentes.map((i) => [chaveUnica(i), i]));
+
+  const apagar = [...mapaExistentes.entries()].filter(([k]) => !mapaDesejados.has(k)).map(([, i]) => i.id);
+  const adicionar: Item[] = [];
+  const atualizar = new Map<string, Item>();
+  for (const [k, novo] of mapaDesejados) {
+    const atual = mapaExistentes.get(k);
+    if (!atual) { adicionar.push(novo); continue; }
+    const assinaturaNova = (novo.metadata[CHAVE_INDICADOR] as Marca).assinatura;
+    const assinaturaAtual = (atual.metadata[CHAVE_INDICADOR] as Marca).assinatura;
+    if (assinaturaNova !== assinaturaAtual) atualizar.set(atual.id, novo);
+  }
+  // Uma escrita por tipo, em lote: menos eventos intermediários e a
+  // passagem seguinte (se houver pendente) já lê o estado final.
+  if (atualizar.size) {
+    await OBR.scene.items.updateItems([...atualizar.keys()], (rascunhos) => {
+      for (const rascunho of rascunhos) {
+        const novo = atualizar.get(rascunho.id)!;
+        const { id, createdUserId, lastModified, lastModifiedUserId, ...resto } = novo as Item & Record<string, unknown>;
+        Object.assign(rascunho, resto);
+      }
+    });
+  }
+  if (apagar.length) await OBR.scene.items.deleteItems(apagar);
+  if (adicionar.length) await OBR.scene.items.addItems(adicionar);
 }
 
 // O embed do menu de contexto só aparece no clique direito / menu "…";

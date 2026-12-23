@@ -50,3 +50,11 @@ describe("permissão de edição", () => {
     expect(podeEditar(r, beto)).toBe(false);
   });
 });
+
+import { caixaTextoCentrado } from "./recursos";
+describe("caixaTextoCentrado", () => {
+  it("recua metade da caixa para centrar o texto no token", () => {
+    expect(caixaTextoCentrado(100, 100, 150, 150)).toEqual({ x: 25, y: 25 });
+    expect(caixaTextoCentrado(100, 50, 120, 40)).toEqual({ x: 40, y: 30 });
+  });
+});

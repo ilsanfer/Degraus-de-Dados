@@ -77,3 +77,13 @@ export function podeEditar(r: Recursos, quem: QuemEdita): boolean {
 }
 
 export const fracao = (atual: number, max: number) => (max <= 0 ? 0 : Math.max(0, Math.min(1, atual / max)));
+
+/**
+ * Posição de item de texto no Owlbear é o canto superior-esquerdo da caixa
+ * (largura/altura), não o centro como nas formas. Para o texto ficar centrado
+ * em (cx, cy) com textAlign CENTER / textAlignVertical MIDDLE, a posição
+ * precisa recuar metade da caixa.
+ */
+export function caixaTextoCentrado(cx: number, cy: number, largura: number, altura: number) {
+  return { x: cx - largura / 2, y: cy - altura / 2 };
+}
