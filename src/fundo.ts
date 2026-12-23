@@ -1,6 +1,6 @@
-import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildCurve, buildImage, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
 import { CHAVE_INDICADOR, CHAVE_RECURSOS, ID } from "./constantes";
-import { caixaTextoCentrado, fracao, normalizar, type Recursos } from "./recursos";
+import { CAVEIRA_LADO, caixaTextoCentrado, calculoCaveira, fracao, normalizar, type Recursos } from "./recursos";
 
 interface Marca { tokenId: string; papel: string; assinatura: string; }
 
@@ -23,7 +23,7 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
   const raio = largura / 2 + 16;
   const fonte = Math.max(15, Math.min(30, largura / 5));
   const visivel = token.visible;
-  const sig = (extra: string) => ["v3", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  const sig = (extra: string) => ["v4", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const marcar = (construtor: Construtor, papel: string, assinatura: string): Item =>
     construtor
@@ -72,10 +72,18 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
     itens.push(marcar(buildShape().shapeType("CIRCLE").width(largura).height(largura)
       .position({ x: cx, y: cy })
       .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte")));
-    itens.push(marcar(buildText().plainText("☠").textType("PLAIN").fontSize(largura * 0.55).fillColor("#ffffff")
-      .strokeColor("#000000").strokeWidth(3).textAlign("CENTER").textAlignVertical("MIDDLE")
-      .position(caixaTextoCentrado(cx, cy, largura, largura)).width(largura).height(largura),
-      "morte-caveira", sig("caveira")));
+    // Caveira como imagem SVG própria: texto não centra de forma confiável
+    // sobre o token (doc do SDK não define a âncora de position do texto;
+    // o glifo caía na borda inferior-direita). Imagem tem âncora no centro
+    // com offset = metade do lado, como no exemplo oficial do ImageBuilder.
+    const dpiCena = await OBR.scene.grid.getDpi();
+    const cav = calculoCaveira(cx, cy, largura, dpiCena);
+    itens.push(marcar(buildImage(
+      { width: CAVEIRA_LADO, height: CAVEIRA_LADO, mime: "image/svg+xml",
+        url: "https://ilsanfer.github.io/Degraus-de-Dados/caveira.svg" },
+      { dpi: cav.dpiImagem, offset: cav.offset })
+      .position(cav.posicao).scale({ x: cav.escala, y: cav.escala }),
+      "morte-caveira", sig(`caveira-img-${Math.round(cav.tamanho)}-${dpiCena}`)));
   }
   return itens;
 }
@@ -129,6 +137,7 @@ async function reconciliarUmaVez() {
   for (const [k, novo] of mapaDesejados) {
     const atual = mapaExistentes.get(k);
     if (!atual) { adicionar.push(novo); continue; }
+    if (atual.type !== novo.type) { apagar.push(atual.id); adicionar.push(novo); continue; }
     const assinaturaNova = (novo.metadata[CHAVE_INDICADOR] as Marca).assinatura;
     const assinaturaAtual = (atual.metadata[CHAVE_INDICADOR] as Marca).assinatura;
     if (assinaturaNova !== assinaturaAtual) atualizar.set(atual.id, novo);
