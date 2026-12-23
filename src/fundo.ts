@@ -5,7 +5,7 @@ import {
   POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
 import {
-  ancorasEditor, caixaTextoCentrado, fracao, normalizar, type Recursos,
+  ancoraPmNaTela, ancorasEditor, caixaTextoCentrado, fracao, normalizar, type Recursos,
 } from "./recursos";
 import { marcaObsoleta, type MarcaIndicador as Marca } from "./reconciliacao";
 
@@ -181,11 +181,14 @@ async function fecharEditor() {
 async function abrirEditor(token: Item) {
   const limites = await OBR.scene.items.getItemBounds([token.id]);
   const ancoras = ancorasEditor(limites);
-  const [pv, pm, acoes] = await Promise.all([
+  const [pv, pmCena, acoes] = await Promise.all([
     OBR.viewport.transformPoint(ancoras.pv),
     OBR.viewport.transformPoint(ancoras.pm),
     OBR.viewport.transformPoint(ancoras.acoes),
   ]);
+  // PM desce em pixels de tela para sair de trás da toolbar nativa que o
+  // Owlbear mostra sob o token selecionado, sem perder o arco azul de vista.
+  const pm = ancoraPmNaTela(pmCena);
   const base = {
     anchorReference: "POSITION" as const,
     hidePaper: true,
@@ -200,8 +203,8 @@ async function abrirEditor(token: Item) {
       width: LARGURA_BARRA_RECURSO,
       height: ALTURA_BARRA_RECURSO,
       anchorPosition: { left: pv.x, top: pv.y },
-      anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
-      transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+      anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" },
+      transformOrigin: { horizontal: "CENTER", vertical: "CENTER" },
     }),
     OBR.popover.open({
       ...base,
@@ -210,8 +213,8 @@ async function abrirEditor(token: Item) {
       width: LARGURA_BARRA_RECURSO,
       height: ALTURA_BARRA_RECURSO,
       anchorPosition: { left: pm.x, top: pm.y },
-      anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
-      transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
+      anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" },
+      transformOrigin: { horizontal: "CENTER", vertical: "CENTER" },
     }),
     OBR.popover.open({
       ...base,
@@ -220,8 +223,8 @@ async function abrirEditor(token: Item) {
       width: LARGURA_BARRA_ACOES,
       height: ALTURA_BARRA_ACOES_FECHADA,
       anchorPosition: { left: acoes.x, top: acoes.y },
-      anchorOrigin: { horizontal: "LEFT", vertical: "CENTER" },
-      transformOrigin: { horizontal: "LEFT", vertical: "CENTER" },
+      anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" },
+      transformOrigin: { horizontal: "CENTER", vertical: "CENTER" },
     }),
   ]);
 }

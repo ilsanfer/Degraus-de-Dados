@@ -6,11 +6,11 @@ Esta etapa é só a **Variante A** de edição de recursos. A Variante B
 
 ## O que faz
 
-- Selecionar um token abre três barrinhas separadas junto a ele, conversando
-  com o desenho dos indicadores: **PV acima** (arco vermelho), **PM abaixo**
-  (arco azul) e **PA/PAr à direita** (pips), sem menu grande sobre o mapa.
-  O botão **+** pequeno na barrinha da direita expande dono e, nas próximas
-  etapas, ficha e outras ferramentas. Desselecionar fecha as três.
+- Selecionar um token abre controles minimalistas sem descrições/rótulos,
+  sobrepondo exatamente o limite do token onde estão as representações
+  visuais: pílula de **PV sobre o arco do topo**, **PM sobre o arco da
+  base** (afastada da toolbar nativa) e **PA/PAr só como pips clicáveis**
+  à direita, com **+** mínimo expandindo dono/futuros. Desselecionar fecha.
 - Campos **15/15 PV** e **8/8 PM**: clicar no número, digitar `-3`, `+2`,
   um valor ou `10/20`, Enter calcula e atualiza número e arco.
 - Pips de **PA (2)** e **PAr (1)** clicáveis.

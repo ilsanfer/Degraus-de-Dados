@@ -95,22 +95,33 @@ export interface LimitesToken {
 }
 
 /**
- * Âncoras (em coordenadas de cena) das três barrinhas do editor, alinhadas
- * ao desenho dos indicadores: PV acima do arco/número vermelho, PM abaixo
- * do arco/número azul e PA/PAr à direita dos pips. O fundo converte cada
- * âncora para a tela e ancora o popover correspondente nela:
- * PV pela base-centro, PM pelo topo-centro, ações pela esquerda-centro.
+ * Âncoras (cena) das barrinhas minimalistas, exatamente sobre o limite do
+ * token onde ficam as representações visuais: PV sobre o arco do topo,
+ * PM sobre o arco da base e pips sobre os pips desenhados à direita.
+ * O fundo ancora cada popover pelo centro dessa âncora (PM ainda desce
+ * em pixels de tela para sair de trás da toolbar nativa).
  */
 export function ancorasEditor(limites: LimitesToken) {
   const cx = (limites.min.x + limites.max.x) / 2;
   const cy = (limites.min.y + limites.max.y) / 2;
   const largura = limites.max.x - limites.min.x;
   const raio = largura / 2 + 16; // mesmo raio dos arcos desenhados no mapa
-  const fonte = Math.max(15, Math.min(30, largura / 5)); // mesma fonte dos números
-  const pip = Math.max(14, largura / 7); // mesmo diâmetro dos pips
   return {
-    pv: { x: cx, y: cy - raio - fonte * 1.6 },
-    pm: { x: cx, y: cy + raio + fonte * 1.6 },
-    acoes: { x: cx + raio + 8 + pip / 2 + 10, y: cy },
+    pv: { x: cx, y: cy - raio },
+    pm: { x: cx, y: cy + raio },
+    acoes: { x: cx + raio + 8, y: cy }, // centro da coluna de pips desenhada
   };
+}
+
+/**
+ * A barra nativa do Owlbear aparece sob o token selecionado em pixels de
+ * tela, independentemente do zoom. Por isso o afastamento extra da
+ * barrinha de PM também é em pixels de tela, aplicado depois de converter
+ * a âncora da cena: ela continua abaixo do arco azul, mas desce o bastante
+ * para não ficar parcialmente atrás da toolbar nativa.
+ */
+export const AFASTAMENTO_PM_TELA = 64;
+
+export function ancoraPmNaTela(ponto: { x: number; y: number }) {
+  return { x: ponto.x, y: ponto.y + AFASTAMENTO_PM_TELA };
 }

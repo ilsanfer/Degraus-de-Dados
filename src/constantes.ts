@@ -2,25 +2,25 @@ export const ID = "com.degraus-de-dados.recursos";
 export const CHAVE_RECURSOS = `${ID}/recursos`;
 export const CHAVE_INDICADOR = `${ID}/indicador`;
 
-export const VERSAO = "0.3.0";
+export const VERSAO = "0.3.1";
 
 /**
- * Editor dividido em três barrinhas (v0.3.0), conversando com o desenho
- * dos indicadores no mapa: PV acima do token (arco vermelho), PM abaixo
- * (arco azul) e PA/PAr à direita (pips), com o botão + pequeno na
- * barrinha da direita expandindo dono e futuros elementos.
- * Escala do menu nativo do Owlbear: discreta, sem cartão grande.
+ * Editor minimalista (v0.3.1): sem descrições/rótulos, sobrepondo o limite
+ * do token onde estão as representações visuais — PV no arco do topo,
+ * PM no arco da base (afastada da toolbar nativa) e PA/PAr só como
+ * pips clicáveis à direita, com + mínimo expandindo dono/futuros.
  */
 export const POPOVER_PV = `${ID}/editor-pv`;
 export const POPOVER_PM = `${ID}/editor-pm`;
 export const POPOVER_ACOES = `${ID}/editor-acoes`;
 export const POPOVERS_EDITOR = [POPOVER_PV, POPOVER_PM, POPOVER_ACOES] as const;
 
-/** Barrinha horizontal de PV/PM: selo, −, trilha com número editável, +. */
-export const LARGURA_BARRA_RECURSO = 150;
-export const ALTURA_BARRA_RECURSO = 26;
+/** Pílula mínima de PV/PM sobre o arco: −, número editável, +. Sem rótulo. */
+export const LARGURA_BARRA_RECURSO = 96;
+export const ALTURA_BARRA_RECURSO = 22;
 
-/** Barrinha da direita: PA, PAr e rodapé com nome + botão expansível. */
-export const LARGURA_BARRA_ACOES = 132;
-export const ALTURA_BARRA_ACOES_FECHADA = 72;
-export const ALTURA_BARRA_ACOES_ABERTA = 144;
+/** Direita: só pips clicáveis em coluna e + mínimo; expande p/ dono/futuros. */
+export const LARGURA_BARRA_ACOES = 30;
+export const LARGURA_BARRA_ACOES_ABERTA = 140;
+export const ALTURA_BARRA_ACOES_FECHADA = 92;
+export const ALTURA_BARRA_ACOES_ABERTA = 128;
