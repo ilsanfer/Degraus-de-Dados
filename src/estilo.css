@@ -21,10 +21,91 @@ button.passo:hover:not(:disabled) { background: #3a2566; }
 button.passo:disabled { opacity: .4; cursor: default; }
 .pips { display: flex; gap: 6px; flex: 1; }
 button.pip { width: 22px; height: 22px; border-radius: 50%; cursor: pointer; padding: 0;
-  border: 2px solid #4a3673; background: #241640; }
+  border: 2px solid #4a3673; background: rgba(255, 255, 255, .07); }
 button.pip.aceso.pa { background: #ffd97a; border-color: #ffd97a; }
 button.pip.aceso.par { background: #7affd4; border-color: #7affd4; }
 button.pip:disabled { cursor: default; opacity: .7; }
 select { flex: 1; padding: 6px; background: #120b22; color: #fff; border: 1px solid #4a3673; border-radius: 8px; }
 .dica { font-size: 11.5px; color: #9d8cc7; }
 .erro { font-size: 12px; color: #ff9a9a; min-height: 14px; }
+
+/* Editor flutuante v0.2.0: barrinhas ao lado do token, sem cartão grande.
+   Linguagem do menu nativo do Owlbear ao clicar no token: discretas,
+   coladas, fundo escuro neutro translúcido e sem moldura pesada.
+   O popover usa hidePaper, então o fundo da página fica transparente e
+   só as barrinhas aparecem sobre o mapa. */
+body.editor-flutuante { background: transparent; overflow: hidden; }
+.barrinhas { display: flex; flex-direction: column; gap: 4px; padding: 2px; }
+.barrinha {
+  display: flex; align-items: center; gap: 5px; height: 30px; padding: 2px 4px;
+  background: rgba(31, 35, 43, .92); border: 1px solid rgba(255, 255, 255, .13);
+  border-radius: 9px; box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+}
+.barrinha.aviso { justify-content: center; font-size: 12.5px; color: #cfc3ee; }
+.barrinha.somente-leitura { opacity: .78; }
+.selo {
+  flex: 0 0 30px; text-align: center; font-size: 11px; font-weight: 800;
+  letter-spacing: .05em; padding: 4px 0; border-radius: 6px; background: rgba(255, 255, 255, .07);
+}
+.selo.pv { color: #ff8a8a; } .selo.pm { color: #8ac2ff; }
+.selo.pa { color: #ffd97a; } .selo.par { color: #7affd4; }
+button.passo-mini {
+  flex: 0 0 26px; width: 26px; height: 26px; padding: 0; cursor: pointer;
+  font-size: 16px; font-weight: 800; line-height: 1; color: #fff;
+  background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 7px;
+}
+button.passo-mini:hover:not(:disabled) { background: rgba(255, 255, 255, .16); }
+button.passo-mini:disabled { opacity: .35; cursor: default; }
+.trilha {
+  position: relative; flex: 1; height: 22px; overflow: hidden;
+  background: rgba(0, 0, 0, .38); border-radius: 7px;
+}
+.trilha .preenchimento {
+  position: absolute; inset: 0 auto 0 0; border-radius: 7px;
+  transition: width .15s ease;
+}
+.trilha .preenchimento.pv { background: linear-gradient(90deg, #b4232b, #e5484d); }
+.trilha .preenchimento.pm { background: linear-gradient(90deg, #2563c9, #3e8bff); }
+input.valor-mini {
+  position: relative; width: 100%; height: 22px; padding: 0 4px;
+  font-size: 13.5px; font-weight: 800; text-align: center; color: #fff;
+  background: transparent; border: 0; border-radius: 7px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .8);
+}
+input.valor-mini:focus { outline: 2px solid rgba(255, 255, 255, .75); outline-offset: -2px; background: rgba(0, 0, 0, .45); }
+input.valor-mini.invalido { outline: 2px solid #ff7a7a; outline-offset: -2px; }
+input.valor-mini:disabled { opacity: .85; }
+.pips-mini { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; }
+button.pip-mini {
+  width: 19px; height: 19px; padding: 0; cursor: pointer; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .28); background: rgba(0, 0, 0, .35);
+}
+button.pip-mini.aceso.pa { background: #ffd97a; border-color: #ffd97a; box-shadow: 0 0 7px rgba(255, 217, 122, .65); }
+button.pip-mini.aceso.par { background: #7affd4; border-color: #7affd4; box-shadow: 0 0 7px rgba(122, 255, 212, .65); }
+button.pip-mini:disabled { cursor: default; }
+.contagem { flex: 0 0 34px; text-align: center; font-size: 12.5px; font-weight: 800; color: #e8defc; }
+.rodape-mini {
+  display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 2px 0 9px;
+  background: rgba(31, 35, 43, .88); border: 1px solid rgba(255, 255, 255, .11);
+  border-radius: 8px;
+}
+.nome-token {
+  flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 11.5px; font-weight: 700; color: #cfc3ee;
+}
+.nome-token.erro-mini { color: #ff9a9a; }
+button.expandir {
+  flex: 0 0 22px; width: 22px; height: 22px; padding: 0; cursor: pointer;
+  font-size: 16px; font-weight: 800; line-height: 1; color: #fff;
+  background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .14); border-radius: 6px;
+}
+button.expandir:hover { background: rgba(255, 255, 255, .17); }
+.secundarios {
+  display: flex; flex-direction: column; gap: 7px; padding: 9px 11px;
+  background: rgba(31, 35, 43, .94); border: 1px solid rgba(255, 255, 255, .13);
+  border-radius: 10px; box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+}
+.secundario-linha { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; }
+.secundario-linha select { min-width: 0; }
+.secundario-texto { font-size: 11.5px; line-height: 1.4; color: #b7a6e3; }

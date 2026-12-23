@@ -1,5 +1,8 @@
 import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
-import { CHAVE_INDICADOR, CHAVE_RECURSOS, ID } from "./constantes";
+import {
+  ALTURA_EDITOR_FECHADO, CHAVE_INDICADOR, CHAVE_RECURSOS, ID,
+  LARGURA_EDITOR, POPOVER_EDITOR,
+} from "./constantes";
 import { caixaTextoCentrado, fracao, normalizar, type Recursos } from "./recursos";
 import { marcaObsoleta, type MarcaIndicador as Marca } from "./reconciliacao";
 
@@ -157,11 +160,31 @@ async function reconciliarUmaVez() {
 }
 
 // O embed do menu de contexto só aparece no clique direito / menu "…";
-// selecionar com clique simples não o abre. Para o editor abrir colado no
-// token ao selecionar, ouvimos a seleção e abrimos um popover ancorado
-// na posição de tela do token.
-const POPOVER_EDITOR = `${ID}/editor-popover`;
+// selecionar com clique simples não o abre. Para as barrinhas abrirem
+// ao lado do token ao selecionar, ouvimos a seleção e abrimos um popover
+// ancorado na lateral esquerda do token, sem o papel/cartão do Owlbear
+// (hidePaper): só as barrinhas compactas aparecem sobre o mapa.
 let ultimaSelecao = "";
+
+async function abrirEditor(token: Item) {
+  const limites = await OBR.scene.items.getItemBounds([token.id]);
+  const lateral = { x: limites.min.x, y: (limites.min.y + limites.max.y) / 2 };
+  const tela = await OBR.viewport.transformPoint(lateral);
+  await OBR.popover.open({
+    id: POPOVER_EDITOR,
+    url: "/Degraus-de-Dados/editor.html?v=0.2.0",
+    width: LARGURA_EDITOR,
+    height: ALTURA_EDITOR_FECHADO,
+    anchorReference: "POSITION",
+    // 30px de respiro para não cobrir o arco/número da esquerda do token.
+    anchorPosition: { left: tela.x - 30, top: tela.y },
+    anchorOrigin: { horizontal: "RIGHT", vertical: "CENTER" },
+    transformOrigin: { horizontal: "RIGHT", vertical: "CENTER" },
+    hidePaper: true,
+    marginThreshold: 8,
+  });
+}
+
 async function aoMudarSelecao(selecao: string[] | undefined) {
   const chave = (selecao ?? []).join(",");
   if (chave === ultimaSelecao) return;
@@ -175,20 +198,7 @@ async function aoMudarSelecao(selecao: string[] | undefined) {
     await OBR.popover.close(POPOVER_EDITOR).catch(() => undefined);
     return;
   }
-  const limites = await OBR.scene.items.getItemBounds([token.id]);
-  const topoCentro = { x: (limites.min.x + limites.max.x) / 2, y: limites.min.y };
-  const tela = await OBR.viewport.transformPoint(topoCentro);
-  await OBR.popover.open({
-    id: POPOVER_EDITOR,
-    url: "/Degraus-de-Dados/editor.html?v=0.1.5",
-    width: 300,
-    height: 320,
-    anchorReference: "POSITION",
-    anchorPosition: { left: tela.x, top: tela.y },
-    anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
-    transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
-    marginThreshold: 8,
-  });
+  await abrirEditor(token);
 }
 
 OBR.onReady(async () => {
@@ -199,7 +209,11 @@ OBR.onReady(async () => {
       label: "Recursos (PV/PM/PA/PAr)",
       filter: { every: [{ key: "layer", value: "CHARACTER" }] },
     }],
-    embed: { url: "/Degraus-de-Dados/editor.html?v=0.1.5", height: 320 },
+    // Sem embed: clicar no item abre as mesmas barrinhas ao lado do token.
+    onClick: async (contexto) => {
+      const token = contexto.items.find((i) => i.layer === "CHARACTER");
+      if (token) await abrirEditor(token);
+    },
   });
   OBR.player.onChange((jogador) => { aoMudarSelecao(jogador.selection); });
   await reconciliar();
