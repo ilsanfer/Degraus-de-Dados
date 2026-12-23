@@ -2,16 +2,16 @@
   "action": {
     "height": 320,
     "icon": "/Degraus-de-Dados/icon.svg",
-    "popover": "/Degraus-de-Dados/index.html?v=0.2.0",
+    "popover": "/Degraus-de-Dados/index.html?v=0.3.0",
     "title": "Degraus de Dados — Recursos",
     "width": 340
   },
   "author": "Degraus de Dados",
-  "background_url": "/Degraus-de-Dados/background.html?v=0.2.0",
+  "background_url": "/Degraus-de-Dados/background.html?v=0.3.0",
   "description": "PV, PM, PA e PAr editáveis direto no token. Etapa 1.",
   "homepage_url": "https://github.com/ilsanfer/Degraus-de-Dados",
   "icon": "/Degraus-de-Dados/icon.svg",
   "manifest_version": 1,
   "name": "Degraus de Dados — Recursos",
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

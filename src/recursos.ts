@@ -88,3 +88,29 @@ export function caixaTextoCentrado(cx: number, cy: number, largura: number, altu
   return { x: cx - largura / 2, y: cy - altura / 2 };
 }
 
+
+export interface LimitesToken {
+  min: { x: number; y: number };
+  max: { x: number; y: number };
+}
+
+/**
+ * Âncoras (em coordenadas de cena) das três barrinhas do editor, alinhadas
+ * ao desenho dos indicadores: PV acima do arco/número vermelho, PM abaixo
+ * do arco/número azul e PA/PAr à direita dos pips. O fundo converte cada
+ * âncora para a tela e ancora o popover correspondente nela:
+ * PV pela base-centro, PM pelo topo-centro, ações pela esquerda-centro.
+ */
+export function ancorasEditor(limites: LimitesToken) {
+  const cx = (limites.min.x + limites.max.x) / 2;
+  const cy = (limites.min.y + limites.max.y) / 2;
+  const largura = limites.max.x - limites.min.x;
+  const raio = largura / 2 + 16; // mesmo raio dos arcos desenhados no mapa
+  const fonte = Math.max(15, Math.min(30, largura / 5)); // mesma fonte dos números
+  const pip = Math.max(14, largura / 7); // mesmo diâmetro dos pips
+  return {
+    pv: { x: cx, y: cy - raio - fonte * 1.6 },
+    pm: { x: cx, y: cy + raio + fonte * 1.6 },
+    acoes: { x: cx + raio + 8 + pip / 2 + 10, y: cy },
+  };
+}

@@ -6,9 +6,11 @@ Esta etapa é só a **Variante A** de edição de recursos. A Variante B
 
 ## O que faz
 
-- Selecionar um token abre barrinhas compactas ao lado dele (PV, PM, PA,
-  PAr), sem menu grande sobre o mapa. O botão **+** expande dono e, nas
-  próximas etapas, ficha e outras ferramentas.
+- Selecionar um token abre três barrinhas separadas junto a ele, conversando
+  com o desenho dos indicadores: **PV acima** (arco vermelho), **PM abaixo**
+  (arco azul) e **PA/PAr à direita** (pips), sem menu grande sobre o mapa.
+  O botão **+** pequeno na barrinha da direita expande dono e, nas próximas
+  etapas, ficha e outras ferramentas. Desselecionar fecha as três.
 - Campos **15/15 PV** e **8/8 PM**: clicar no número, digitar `-3`, `+2`,
   um valor ou `10/20`, Enter calcula e atualiza número e arco.
 - Pips de **PA (2)** e **PAr (1)** clicáveis.
@@ -25,7 +27,7 @@ por enquanto ficam nos metadados do token.
 ## Estrutura
 
 - `src/recursos.ts` — lógica pura (cálculo, pips, permissão) + testes.
-- `src/editor.ts` — barrinhas compactas ao lado do token + expansão no botão +.
+- `src/editor.ts` — três barrinhas (PV/PM/ações via `?parte=`) + expansão no botão +.
 - `src/fundo.ts` — registra o editor e desenha os indicadores no mapa
   (só o cliente do mestre desenha, para não duplicar).
 - `src/painel.ts` — painel da ação: instruções, ativar/remover no token.

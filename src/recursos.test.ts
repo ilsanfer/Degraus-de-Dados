@@ -59,3 +59,21 @@ describe("caixaTextoCentrado", () => {
   });
 });
 
+
+import { ancorasEditor } from "./recursos";
+describe("ancorasEditor (três barrinhas)", () => {
+  const limites = { min: { x: 100, y: 100 }, max: { x: 300, y: 300 } }; // centro 200,200
+  it("PV acima e PM abaixo, centrados no token", () => {
+    const a = ancorasEditor(limites);
+    expect(a.pv.x).toBe(200);
+    expect(a.pm.x).toBe(200);
+    expect(a.pv.y).toBeLessThan(100);
+    expect(a.pm.y).toBeGreaterThan(300);
+    expect(200 - a.pv.y).toBeCloseTo(a.pm.y - 200);
+  });
+  it("PA/PAr à direita dos pips, na altura do centro", () => {
+    const a = ancorasEditor(limites);
+    expect(a.acoes.y).toBe(200);
+    expect(a.acoes.x).toBeGreaterThan(300);
+  });
+});

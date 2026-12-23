@@ -1,9 +1,12 @@
 import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
 import {
-  ALTURA_EDITOR_FECHADO, CHAVE_INDICADOR, CHAVE_RECURSOS, ID,
-  LARGURA_EDITOR, POPOVER_EDITOR,
+  ALTURA_BARRA_ACOES_FECHADA, ALTURA_BARRA_RECURSO, CHAVE_INDICADOR,
+  CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES, LARGURA_BARRA_RECURSO,
+  POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
-import { caixaTextoCentrado, fracao, normalizar, type Recursos } from "./recursos";
+import {
+  ancorasEditor, caixaTextoCentrado, fracao, normalizar, type Recursos,
+} from "./recursos";
 import { marcaObsoleta, type MarcaIndicador as Marca } from "./reconciliacao";
 
 const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: number) => {
@@ -160,29 +163,67 @@ async function reconciliarUmaVez() {
 }
 
 // O embed do menu de contexto só aparece no clique direito / menu "…";
-// selecionar com clique simples não o abre. Para as barrinhas abrirem
-// ao lado do token ao selecionar, ouvimos a seleção e abrimos um popover
-// ancorado na lateral esquerda do token, sem o papel/cartão do Owlbear
-// (hidePaper): só as barrinhas compactas aparecem sobre o mapa.
+// selecionar com clique simples não o abre. Para o editor abrir junto ao
+// token ao selecionar, ouvimos a seleção e abrimos TRÊS popovers
+// ancorados nas posições de tela do token, conversando com o desenho dos
+// indicadores: PV acima (arco vermelho), PM abaixo (arco azul) e PA/PAr
+// à direita (pips), com o botão + pequeno na barrinha da direita.
+// hidePaper: só as barrinhas aparecem sobre o mapa, sem cartão do Owlbear.
+// disableClickAway: clicar numa barrinha não fecha as outras; quem fecha
+// é desselecionar o token.
 let ultimaSelecao = "";
+
+async function fecharEditor() {
+  await Promise.all(POPOVERS_EDITOR.map((id) =>
+    OBR.popover.close(id).catch(() => undefined)));
+}
 
 async function abrirEditor(token: Item) {
   const limites = await OBR.scene.items.getItemBounds([token.id]);
-  const lateral = { x: limites.min.x, y: (limites.min.y + limites.max.y) / 2 };
-  const tela = await OBR.viewport.transformPoint(lateral);
-  await OBR.popover.open({
-    id: POPOVER_EDITOR,
-    url: "/Degraus-de-Dados/editor.html?v=0.2.0",
-    width: LARGURA_EDITOR,
-    height: ALTURA_EDITOR_FECHADO,
-    anchorReference: "POSITION",
-    // 30px de respiro para não cobrir o arco/número da esquerda do token.
-    anchorPosition: { left: tela.x - 30, top: tela.y },
-    anchorOrigin: { horizontal: "RIGHT", vertical: "CENTER" },
-    transformOrigin: { horizontal: "RIGHT", vertical: "CENTER" },
+  const ancoras = ancorasEditor(limites);
+  const [pv, pm, acoes] = await Promise.all([
+    OBR.viewport.transformPoint(ancoras.pv),
+    OBR.viewport.transformPoint(ancoras.pm),
+    OBR.viewport.transformPoint(ancoras.acoes),
+  ]);
+  const base = {
+    anchorReference: "POSITION" as const,
     hidePaper: true,
+    disableClickAway: true,
     marginThreshold: 8,
-  });
+  };
+  await Promise.all([
+    OBR.popover.open({
+      ...base,
+      id: POPOVER_PV,
+      url: `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=pv`,
+      width: LARGURA_BARRA_RECURSO,
+      height: ALTURA_BARRA_RECURSO,
+      anchorPosition: { left: pv.x, top: pv.y },
+      anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+      transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+    }),
+    OBR.popover.open({
+      ...base,
+      id: POPOVER_PM,
+      url: `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=pm`,
+      width: LARGURA_BARRA_RECURSO,
+      height: ALTURA_BARRA_RECURSO,
+      anchorPosition: { left: pm.x, top: pm.y },
+      anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
+      transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
+    }),
+    OBR.popover.open({
+      ...base,
+      id: POPOVER_ACOES,
+      url: `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=acoes`,
+      width: LARGURA_BARRA_ACOES,
+      height: ALTURA_BARRA_ACOES_FECHADA,
+      anchorPosition: { left: acoes.x, top: acoes.y },
+      anchorOrigin: { horizontal: "LEFT", vertical: "CENTER" },
+      transformOrigin: { horizontal: "LEFT", vertical: "CENTER" },
+    }),
+  ]);
 }
 
 async function aoMudarSelecao(selecao: string[] | undefined) {
@@ -190,12 +231,12 @@ async function aoMudarSelecao(selecao: string[] | undefined) {
   if (chave === ultimaSelecao) return;
   ultimaSelecao = chave;
   if (!selecao || selecao.length !== 1 || !(await OBR.scene.isReady())) {
-    await OBR.popover.close(POPOVER_EDITOR).catch(() => undefined);
+    await fecharEditor();
     return;
   }
   const [token] = await OBR.scene.items.getItems<Item>([selecao[0]]);
   if (!token || token.layer !== "CHARACTER" || !token.metadata[CHAVE_RECURSOS]) {
-    await OBR.popover.close(POPOVER_EDITOR).catch(() => undefined);
+    await fecharEditor();
     return;
   }
   await abrirEditor(token);
@@ -209,7 +250,7 @@ OBR.onReady(async () => {
       label: "Recursos (PV/PM/PA/PAr)",
       filter: { every: [{ key: "layer", value: "CHARACTER" }] },
     }],
-    // Sem embed: clicar no item abre as mesmas barrinhas ao lado do token.
+    // Sem embed: clicar no item abre as mesmas três barrinhas junto ao token.
     onClick: async (contexto) => {
       const token = contexto.items.find((i) => i.layer === "CHARACTER");
       if (token) await abrirEditor(token);
