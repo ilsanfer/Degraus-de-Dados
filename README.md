@@ -12,7 +12,7 @@ Esta etapa é só a **Variante A** de edição de recursos. A Variante B
 - Pips de **PA (2)** e **PAr (1)** clicáveis.
 - No mapa: arco vermelho de PV no topo, arco azul de PM na base, pips à
   direita, números visíveis para todos.
-- PV em 0: caveira sobreposta e token escurecido, imagem ainda visível.
+- PV em 0: token escurecido, imagem ainda visível.
 - Permissão: mestre edita todos; jogador edita só o token do qual é dono
   (dono padrão é o mestre; o mestre atribui o dono no editor).
 - Ícone próprio simples monocromático (degraus) em `public/icon.svg`.

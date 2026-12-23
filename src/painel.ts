@@ -15,7 +15,7 @@ async function desenhar(mensagem = "") {
        (ex.: <strong>15/15</strong>), digite <strong>-3</strong> ou <strong>+2</strong>
        e aperte Enter — o cálculo é automático e o arco muda na hora.</p>
     <p>Arco vermelho em cima é PV, azul embaixo é PM, pips ao lado são PA e PAr.
-       PV em 0 mostra a caveira sobre o token escurecido.</p>
+       PV em 0 escurece o token.</p>
     ${papel === "GM" ? `
     <div class="linha">
       <button class="passo" id="ativar" style="width:auto;padding:0 14px">Ativar no token selecionado</button>

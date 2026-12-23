@@ -88,30 +88,3 @@ export function caixaTextoCentrado(cx: number, cy: number, largura: number, altu
   return { x: cx - largura / 2, y: cy - altura / 2 };
 }
 
-/**
- * Caveira do PV 0 como IMAGEM anexada, não texto.
- *
- * Evidência (2026-12-23): a documentação oficial do SDK lista width/height/
- * textAlign/textAlignVertical do TextBuilder, mas NÃO define qual é a âncora
- * de `position` para item de texto; na prática, com caixa do tamanho do token
- * e alinhamento CENTER/MIDDLE, o glifo ☠ renderizou na borda inferior-direita
- * do token. Texto, portanto, não centra de forma confiável sobre o token.
- *
- * Já o exemplo oficial do ImageBuilder (300×300, grid offset 150,150) mostra
- * a âncora de imagem: `position` é o centro, e o offset do grid é metade da
- * imagem. O tamanho exibido em unidades de cena é
- * (larguraImagem / dpiImagem) * dpiCena * escala.
- * Com imagem 256×256 e dpiImagem 256, escala = tamanho / dpiCena exibe a
- * caveira com `tamanho` unidades de cena, centrada em (cx, cy).
- */
-export const CAVEIRA_LADO = 256;
-export function calculoCaveira(cx: number, cy: number, larguraToken: number, dpiCena: number) {
-  const tamanho = larguraToken * 0.62;
-  return {
-    posicao: { x: cx, y: cy },
-    tamanho,
-    escala: tamanho / dpiCena,
-    offset: { x: CAVEIRA_LADO / 2, y: CAVEIRA_LADO / 2 },
-    dpiImagem: CAVEIRA_LADO,
-  };
-}
