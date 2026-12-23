@@ -1,8 +1,7 @@
 import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
 import { CHAVE_INDICADOR, CHAVE_RECURSOS, ID } from "./constantes";
 import { caixaTextoCentrado, fracao, normalizar, type Recursos } from "./recursos";
-
-interface Marca { tokenId: string; papel: string; assinatura: string; }
+import { marcaObsoleta, type MarcaIndicador as Marca } from "./reconciliacao";
 
 const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: number) => {
   const passos = Math.max(2, Math.round(Math.abs(fim - inicio) / 6));
@@ -23,7 +22,7 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
   const raio = largura / 2 + 16;
   const fonte = Math.max(15, Math.min(30, largura / 5));
   const visivel = token.visible;
-  const sig = (extra: string) => ["v4", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  const sig = (extra: string) => ["v5", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const marcar = (construtor: Construtor, papel: string, assinatura: string): Item =>
     construtor
@@ -118,9 +117,20 @@ async function reconciliarUmaVez() {
   };
   const mapaDesejados = new Map(desejados.map((i) => [chaveUnica(i), i]));
   contagem.clear();
-  const mapaExistentes = new Map(existentes.map((i) => [chaveUnica(i), i]));
-
-  const apagar = [...mapaExistentes.entries()].filter(([k]) => !mapaDesejados.has(k)).map(([, i]) => i.id);
+  // Limpeza explícita: item nosso com papel desconhecido/antigo (ex.:
+  // "morte-caveira" de versões anteriores) ou marca malformada é apagado
+  // direto, sem entrar no mapa — assim nunca escapa da reconciliação.
+  // Duplicados com a mesma chave também são apagados (o Map sobrescreveria
+  // um deles e o extra ficaria órfão na cena).
+  const apagar: string[] = [];
+  const mapaExistentes = new Map<string, Item>();
+  for (const item of existentes) {
+    if (marcaObsoleta(item.metadata[CHAVE_INDICADOR])) { apagar.push(item.id); continue; }
+    const k = chaveUnica(item);
+    if (mapaExistentes.has(k)) { apagar.push(item.id); continue; }
+    mapaExistentes.set(k, item);
+  }
+  apagar.push(...[...mapaExistentes.entries()].filter(([k]) => !mapaDesejados.has(k)).map(([, i]) => i.id));
   const adicionar: Item[] = [];
   const atualizar = new Map<string, Item>();
   for (const [k, novo] of mapaDesejados) {
@@ -170,7 +180,7 @@ async function aoMudarSelecao(selecao: string[] | undefined) {
   const tela = await OBR.viewport.transformPoint(topoCentro);
   await OBR.popover.open({
     id: POPOVER_EDITOR,
-    url: "/Degraus-de-Dados/editor.html",
+    url: "/Degraus-de-Dados/editor.html?v=0.1.5",
     width: 300,
     height: 320,
     anchorReference: "POSITION",
@@ -189,7 +199,7 @@ OBR.onReady(async () => {
       label: "Recursos (PV/PM/PA/PAr)",
       filter: { every: [{ key: "layer", value: "CHARACTER" }] },
     }],
-    embed: { url: "/Degraus-de-Dados/editor.html", height: 320 },
+    embed: { url: "/Degraus-de-Dados/editor.html?v=0.1.5", height: 320 },
   });
   OBR.player.onChange((jogador) => { aoMudarSelecao(jogador.selection); });
   await reconciliar();
