@@ -29,65 +29,37 @@ select { flex: 1; padding: 6px; background: #120b22; color: #fff; border: 1px so
 .dica { font-size: 11.5px; color: #9d8cc7; }
 .erro { font-size: 12px; color: #ff9a9a; min-height: 14px; }
 
-/* Editor minimalista v0.3.3: sem descrições/rótulos, sobre o limite do
-   token. PV/PM = pílula fina de 64x10 sobre o arco; PA/PAr = só pips-botões
-   em coluna à direita + botão + mínimo. */
+/* Editor v0.3.4: fino mas legível, afastado do token. */
 body.editor-flutuante { background: transparent; overflow: hidden; }
-.barrinhas { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0; }
-.barrinha {
-  display: flex; align-items: center; gap: 2px; width: 62px; height: 9px; padding: 0 1px;
-  background: rgba(31, 35, 43, .88); border: 1px solid rgba(255, 255, 255, .13);
-  border-radius: 5px; box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
-}
-.barrinha.aviso { justify-content: center; font-size: 11px; color: #cfc3ee; }
-.somente-leitura { opacity: .78; }
-button.passo-mini {
-  flex: 0 0 8px; width: 8px; height: 8px; padding: 0; cursor: pointer;
-  font-size: 8px; font-weight: 800; line-height: 1; color: #fff;
-  background: rgba(255, 255, 255, .08); border: 0; border-radius: 50%;
-}
-button.passo-mini:hover:not(:disabled) { background: rgba(255, 255, 255, .18); }
-button.passo-mini:disabled { opacity: .35; cursor: default; }
-.trilha {
-  position: relative; flex: 1; min-width: 0; height: 8px; overflow: hidden;
-  background: rgba(0, 0, 0, .38); border-radius: 4px;
-}
-.trilha .preenchimento { position: absolute; inset: 0 auto 0 0; transition: width .15s ease; }
-.trilha .preenchimento.pv { background: linear-gradient(90deg, #b4232b, #e5484d); }
-.trilha .preenchimento.pm { background: linear-gradient(90deg, #2563c9, #3e8bff); }
-input.valor-mini {
-  position: relative; width: 100%; height: 8px; padding: 0;
-  font-size: 7.5px; font-weight: 800; text-align: center; color: #fff;
-  background: transparent; border: 0; text-shadow: 0 1px 3px rgba(0, 0, 0, .8);
-}
-input.valor-mini:focus { outline: 2px solid rgba(255, 255, 255, .75); outline-offset: -2px; background: rgba(0, 0, 0, .45); }
-input.valor-mini.invalido { outline: 2px solid #ff7a7a; outline-offset: -2px; }
-input.valor-mini:disabled { opacity: .85; }
-.pips-mini { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-button.pip-mini {
-  width: 8px; height: 8px; padding: 0; cursor: pointer; border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, .35); background: rgba(20, 16, 36, .75);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
-}
-button.pip-mini.aceso.pa { background: #ffd97a; border-color: #ffd97a; }
-button.pip-mini.aceso.par { background: #7affd4; border-color: #7affd4; }
-button.pip-mini:disabled { cursor: default; }
-button.expandir {
-  width: 10px; height: 10px; padding: 0; cursor: pointer;
-  font-size: 9px; font-weight: 800; line-height: 1; color: #fff;
-  background: rgba(31, 35, 43, .88); border: 1px solid rgba(255, 255, 255, .16); border-radius: 50%;
-}
-button.expandir:hover { background: rgba(60, 66, 80, .92); }
-.barrinhas.acoes.expandida { width: 94px; height: 18px; padding: 1px; }
-.secundarios {
-  display: flex; align-items: center; gap: 4px;
-  width: 94px; height: 18px; padding: 1px;
-  background: rgba(31, 35, 43, .9);
-  border: 1px solid rgba(255, 255, 255, .13); border-radius: 9px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .28);
-}
-.secundarios select {
-  flex: 1; width: auto; min-width: 0; height: 16px;
-  padding: 1px 4px; font-size: 10px; border-radius: 7px;
-}
-.secundarios button.expandir { flex: 0 0 10px; }
+.barrinhas { display:flex; flex-direction:column; align-items:center; gap:4px; padding:0; }
+.barrinha { display:flex; align-items:center; gap:3px; width:74px; height:13px; padding:0 2px;
+ background:rgba(31,35,43,.92); border:1px solid rgba(255,255,255,.18); border-radius:8px;
+ box-shadow:0 1px 4px rgba(0,0,0,.35); }
+.barrinha.aviso { justify-content:center; font-size:11px; color:#cfc3ee; }
+.somente-leitura { opacity:.85; }
+button.passo-mini { flex:0 0 11px; width:11px; height:11px; padding:0; cursor:pointer;
+ font-size:10px; font-weight:800; line-height:1; color:#fff;
+ background:rgba(255,255,255,.10); border:0; border-radius:50%; }
+button.passo-mini:hover:not(:disabled){background:rgba(255,255,255,.22)}
+button.passo-mini:disabled{opacity:.35;cursor:default}
+.trilha{position:relative;flex:1;min-width:0;height:11px;overflow:hidden;background:rgba(0,0,0,.42);border-radius:7px}
+.trilha .preenchimento{position:absolute;inset:0 auto 0 0;transition:width .15s ease}
+.trilha .preenchimento.pv{background:linear-gradient(90deg,#b4232b,#e5484d)}
+.trilha .preenchimento.pm{background:linear-gradient(90deg,#2563c9,#3e8bff)}
+input.valor-mini{position:relative;width:100%;height:11px;padding:0;font-size:9.5px;font-weight:800;
+ text-align:center;color:#fff;background:transparent;border:0;text-shadow:0 1px 3px rgba(0,0,0,.85)}
+input.valor-mini:focus{outline:2px solid rgba(255,255,255,.8);outline-offset:-2px;background:rgba(0,0,0,.5)}
+input.valor-mini.invalido{outline:2px solid #ff7a7a;outline-offset:-2px}
+.pips-mini{display:flex;flex-direction:column;align-items:center;gap:3px}
+button.pip-mini{width:11px;height:11px;padding:0;cursor:pointer;border-radius:50%;
+ border:1.5px solid rgba(255,255,255,.45);background:rgba(20,16,36,.8);box-shadow:0 1px 3px rgba(0,0,0,.4)}
+button.pip-mini.aceso.pa{background:#ffd97a;border-color:#ffd97a}
+button.pip-mini.aceso.par{background:#7affd4;border-color:#7affd4}
+button.expandir{width:14px;height:14px;padding:0;cursor:pointer;font-size:12px;font-weight:800;line-height:1;color:#fff;
+ background:rgba(31,35,43,.94);border:1px solid rgba(255,255,255,.25);border-radius:50%}
+.barrinhas.acoes.expandida{width:108px;height:22px;padding:1px}
+.secundarios{display:flex;align-items:center;gap:4px;width:108px;height:22px;padding:2px 4px;
+ background:rgba(31,35,43,.96);border:1px solid rgba(255,255,255,.22);border-radius:13px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.secundarios select{flex:1;min-width:0;height:18px;padding:0 4px;font-size:11px;font-weight:700;
+ color:#fff;background:#120b22;border:1px solid #6b529e;border-radius:9px}
+.secundarios button.expandir{flex:0 0 14px}

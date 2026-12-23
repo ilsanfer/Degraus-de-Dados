@@ -60,22 +60,14 @@ describe("caixaTextoCentrado", () => {
 });
 
 
-import { AFASTAMENTO_PM_TELA, ancoraPmNaTela, ancorasEditor } from "./recursos";
-describe("ancorasEditor (três barrinhas)", () => {
-  const limites = { min: { x: 100, y: 100 }, max: { x: 300, y: 300 } }; // centro 200,200
-  it("PV/PM exatamente sobre os arcos no limite do token", () => {
-    const a = ancorasEditor(limites); // raio = 100 + 16
-    expect(a.pv).toEqual({ x: 200, y: 200 - 130 });
-    expect(a.pm).toEqual({ x: 200, y: 200 + 130 });
-  });
-  it("pips exatamente sobre a coluna de pips desenhada", () => {
-    const a = ancorasEditor(limites);
-    expect(a.acoes).toEqual({ x: 200 + 116 + 24, y: 200 });
-  });
-  it("PM sobe em pixels de tela para ficar acima da toolbar nativa", () => {
-    const pmTela = ancoraPmNaTela({ x: 480, y: 360 });
-    expect(AFASTAMENTO_PM_TELA).toBeLessThan(0);
-    expect(AFASTAMENTO_PM_TELA).toBeGreaterThanOrEqual(-36);
-    expect(pmTela).toEqual({ x: 480, y: 360 + AFASTAMENTO_PM_TELA });
+import { layoutEditorTela } from "./recursos";
+describe("layoutEditorTela", () => {
+  it("PV/PM exatamente nos números do mapa, PM acima do menu nativo", () => {
+    // raio 48, fonte 20: números em cy ∓ 48 ∓ 14 (mesma fórmula do mapa)
+    const pos = layoutEditorTela({ x: 400, y: 300 }, 48, 20, 1);
+    expect(pos.pv).toEqual({ x: 400, y: 300 - 48 - 14 });
+    expect(pos.pm).toEqual({ x: 400, y: 300 + 48 - 14 });
+    expect(pos.pm.y + 7).toBeLessThan(300 + 48); // base antes do menu nativo
+    expect(pos.acoes).toEqual({ x: 400 + 48 + 8, y: 300 }); // coluna de pips
   });
 });

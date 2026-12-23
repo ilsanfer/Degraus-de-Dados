@@ -95,33 +95,23 @@ export interface LimitesToken {
 }
 
 /**
- * Âncoras (cena) das barrinhas minimalistas, exatamente sobre o limite do
- * token onde ficam as representações visuais: PV sobre o arco do topo,
- * PM sobre o arco da base e pips sobre os pips desenhados à direita.
- * O fundo ancora cada popover pelo centro dessa âncora (PM ainda sobe
- * em pixels de tela para ficar acima da toolbar nativa).
+ * Layout em pixels de TELA das três barrinhas ao redor do token.
+ * PV/PM centradas EXATAMENTE onde estão os números representativos no
+ * mapa (mesma fórmula de fundo.ts: cy ∓ raio ∓ fonte*0.7; o número de
+ * PM fica logo acima do arco da base para não cair atrás do menu
+ * nativo). Ações centradas na coluna de pips (cx + raio + 8).
+ * anchorOrigin/transformOrigin CENTER nos popovers (docs Popover API).
  */
-export function ancorasEditor(limites: LimitesToken) {
-  const cx = (limites.min.x + limites.max.x) / 2;
-  const cy = (limites.min.y + limites.max.y) / 2;
-  const largura = limites.max.x - limites.min.x;
-  const raio = largura / 2 + 16; // mesmo raio dos arcos desenhados no mapa
+export function layoutEditorTela(
+  centro: { x: number; y: number },
+  raioTela: number,
+  fonteTela: number,
+  escala = 1,
+) {
+  const r = Math.max(24, raioTela);
   return {
-    pv: { x: cx, y: cy - raio - 14 },
-    pm: { x: cx, y: cy + raio + 14 },
-    acoes: { x: cx + raio + 24, y: cy }, // centro da coluna de pips desenhada
+    pv: { x: centro.x, y: centro.y - r - fonteTela * 0.7 },
+    pm: { x: centro.x, y: centro.y + r - fonteTela * 0.7 },
+    acoes: { x: centro.x + r + 8 * escala, y: centro.y },
   };
-}
-
-/**
- * A barra nativa do Owlbear aparece sob o token selecionado em pixels de
- * tela, independentemente do zoom. A barrinha de PM fica ACIMA desse menu,
- * entre o token e a toolbar: sobe em pixels de tela a partir do arco azul,
- * o bastante para a base dela terminar antes do menu nativo começar, sem
- * ficar atrás dele nem longe do limite inferior do token.
- */
-export const AFASTAMENTO_PM_TELA = -30;
-
-export function ancoraPmNaTela(ponto: { x: number; y: number }) {
-  return { x: ponto.x, y: ponto.y + AFASTAMENTO_PM_TELA };
 }

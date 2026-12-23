@@ -5,7 +5,7 @@ import {
   POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
 import {
-  ancoraPmNaTela, ancorasEditor, caixaTextoCentrado, fracao, normalizar, type Recursos,
+  layoutEditorTela, caixaTextoCentrado, fracao, normalizar, type Recursos,
 } from "./recursos";
 import { marcaObsoleta, type MarcaIndicador as Marca } from "./reconciliacao";
 
@@ -28,7 +28,7 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
   const raio = largura / 2 + 16;
   const fonte = Math.max(15, Math.min(30, largura / 5));
   const visivel = token.visible;
-  const sig = (extra: string) => ["v5", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  const sig = (extra: string) => ["v6", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const marcar = (construtor: Construtor, papel: string, assinatura: string): Item =>
     construtor
@@ -59,7 +59,7 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
       .strokeColor("#120b22").strokeWidth(4).textAlign("CENTER").textAlignVertical("MIDDLE")
       .position(caixaTextoCentrado(cx, y, 120, fonte * 2)).width(120).height(fonte * 2), papel, sig(texto + y));
   itens.push(numero("pv-numero", `${r.pv}/${r.pvMax}`, cy - raio - fonte * 0.7, "#ff9a9a"));
-  itens.push(numero("pm-numero", `${r.pm}/${r.pmMax}`, cy + raio + fonte * 0.7, "#9ac6ff"));
+  itens.push(numero("pm-numero", `${r.pm}/${r.pmMax}`, cy + raio - fonte * 0.7, "#9ac6ff"));
 
   // Pips de PA (amarelo) e PAr (verde-água) à direita do token.
   const pip = (papel: string, indice: number, aceso: boolean, cor: string, y: number) => {
@@ -180,52 +180,39 @@ async function fecharEditor() {
 
 async function abrirEditor(token: Item) {
   const limites = await OBR.scene.items.getItemBounds([token.id]);
-  const ancoras = ancorasEditor(limites);
-  const [pv, pmCena, acoes] = await Promise.all([
-    OBR.viewport.transformPoint(ancoras.pv),
-    OBR.viewport.transformPoint(ancoras.pm),
-    OBR.viewport.transformPoint(ancoras.acoes),
+  const [minTela, maxTela] = await Promise.all([
+    OBR.viewport.transformPoint(limites.min),
+    OBR.viewport.transformPoint(limites.max),
   ]);
-  // PM sobe em pixels de tela para ficar acima da toolbar nativa que o
-  // Owlbear mostra sob o token, entre o token e esse menu, sem ficar atrás.
-  const pm = ancoraPmNaTela(pmCena);
+  const centro = { x: (minTela.x + maxTela.x) / 2, y: (minTela.y + maxTela.y) / 2 };
+  // Mesma geometria dos indicadores no mapa, convertida para tela, para
+  // as barrinhas caírem exatamente sobre os números representativos.
+  const larguraCena = limites.max.x - limites.min.x;
+  const escala = larguraCena > 0 ? Math.abs(maxTela.x - minTela.x) / larguraCena : 1;
+  const raioTela = (larguraCena / 2 + 16) * escala;
+  const fonteTela = Math.max(15, Math.min(30, larguraCena / 5)) * escala;
+  const pos = layoutEditorTela(centro, raioTela, fonteTela, escala);
   const base = {
     anchorReference: "POSITION" as const,
     hidePaper: true,
     disableClickAway: true,
-    marginThreshold: 8,
+    marginThreshold: 0,
+    anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" } as const,
+    transformOrigin: { horizontal: "CENTER", vertical: "CENTER" } as const,
   };
   await Promise.all([
-    OBR.popover.open({
-      ...base,
-      id: POPOVER_PV,
+    OBR.popover.open({ ...base, id: POPOVER_PV,
       url: `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=pv`,
-      width: LARGURA_BARRA_RECURSO,
-      height: ALTURA_BARRA_RECURSO,
-      anchorPosition: { left: pv.x, top: pv.y },
-      anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" },
-      transformOrigin: { horizontal: "CENTER", vertical: "CENTER" },
-    }),
-    OBR.popover.open({
-      ...base,
-      id: POPOVER_PM,
+      width: LARGURA_BARRA_RECURSO, height: ALTURA_BARRA_RECURSO,
+      anchorPosition: { left: pos.pv.x, top: pos.pv.y } }),
+    OBR.popover.open({ ...base, id: POPOVER_PM,
       url: `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=pm`,
-      width: LARGURA_BARRA_RECURSO,
-      height: ALTURA_BARRA_RECURSO,
-      anchorPosition: { left: pm.x, top: pm.y },
-      anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" },
-      transformOrigin: { horizontal: "CENTER", vertical: "CENTER" },
-    }),
-    OBR.popover.open({
-      ...base,
-      id: POPOVER_ACOES,
+      width: LARGURA_BARRA_RECURSO, height: ALTURA_BARRA_RECURSO,
+      anchorPosition: { left: pos.pm.x, top: pos.pm.y } }),
+    OBR.popover.open({ ...base, id: POPOVER_ACOES,
       url: `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=acoes`,
-      width: LARGURA_BARRA_ACOES,
-      height: ALTURA_BARRA_ACOES_FECHADA,
-      anchorPosition: { left: acoes.x, top: acoes.y },
-      anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" },
-      transformOrigin: { horizontal: "CENTER", vertical: "CENTER" },
-    }),
+      width: LARGURA_BARRA_ACOES, height: ALTURA_BARRA_ACOES_FECHADA,
+      anchorPosition: { left: pos.acoes.x, top: pos.acoes.y } }),
   ]);
 }
 
@@ -249,7 +236,7 @@ OBR.onReady(async () => {
   await OBR.contextMenu.create({
     id: `${ID}/editor`,
     icons: [{
-      icon: `/Degraus-de-Dados/icon.svg?v=${VERSAO}`,
+      icon: "/Degraus-de-Dados/icon.svg",
       label: "Recursos (PV/PM/PA/PAr)",
       filter: { every: [{ key: "layer", value: "CHARACTER" }] },
     }],
