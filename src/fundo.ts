@@ -1,0 +1,143 @@
+import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
+import { CHAVE_INDICADOR, CHAVE_RECURSOS, ID } from "./constantes";
+import { fracao, normalizar, type Recursos } from "./recursos";
+
+interface Marca { tokenId: string; papel: string; assinatura: string; }
+
+const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: number) => {
+  const passos = Math.max(2, Math.round(Math.abs(fim - inicio) / 6));
+  return Array.from({ length: passos + 1 }, (_, i) => {
+    const ang = ((inicio + ((fim - inicio) * i) / passos) * Math.PI) / 180;
+    return { x: cx + raio * Math.cos(ang), y: cy + raio * Math.sin(ang) };
+  });
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Construtor = any;
+
+async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
+  const limites = await OBR.scene.items.getItemBounds([token.id]);
+  const cx = (limites.min.x + limites.max.x) / 2;
+  const cy = (limites.min.y + limites.max.y) / 2;
+  const largura = limites.max.x - limites.min.x;
+  const raio = largura / 2 + 16;
+  const fonte = Math.max(15, Math.min(30, largura / 5));
+  const visivel = token.visible;
+  const sig = (extra: string) => [token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  const itens: Item[] = [];
+  const marcar = (construtor: Construtor, papel: string, assinatura: string): Item =>
+    construtor
+      .layer("ATTACHMENT")
+      .attachedTo(token.id)
+      .locked(true)
+      .disableHit(true)
+      .disableAttachmentBehavior(["POSITION", "SCALE", "ROTATION", "COPY"])
+      .visible(visivel)
+      .metadata({ [CHAVE_INDICADOR]: { tokenId: token.id, papel, assinatura } satisfies Marca })
+      .build();
+
+  const arco = (papel: string, inicio: number, fim: number, cor: string, larguraLinha: number, assinatura: string) =>
+    marcar(buildCurve().points(pontosArco(cx, cy, raio, inicio, fim))
+      .fillOpacity(0).strokeColor(cor).strokeOpacity(0.95).strokeWidth(larguraLinha).tension(0), papel, assinatura);
+
+  // Trilhas + arcos de valor: PV por cima (vermelho), PM por baixo (azul).
+  itens.push(arco("pv-trilha", 180, 360, "#3a2a55", 7, sig("pv-trilha")));
+  if (r.pv > 0) itens.push(arco("pv-arco", 180, 180 + 180 * fracao(r.pv, r.pvMax), "#e5484d", 7, sig(`pv${r.pv}/${r.pvMax}`)));
+  itens.push(arco("pm-trilha", 180, 0, "#3a2a55", 7, sig("pm-trilha")));
+  if (r.pm > 0) itens.push(arco("pm-arco", 180, 180 - 180 * fracao(r.pm, r.pmMax), "#3e8bff", 7, sig(`pm${r.pm}/${r.pmMax}`)));
+
+  const numero = (papel: string, texto: string, y: number, cor: string) =>
+    marcar(buildText().plainText(texto).fontSize(fonte).fontWeight(700).fillColor(cor)
+      .strokeColor("#120b22").strokeWidth(4).textAlign("CENTER").textAlignVertical("MIDDLE")
+      .position({ x: cx - 60, y: y - fonte }).width(120).height(fonte * 2), papel, sig(texto + y));
+  itens.push(numero("pv-numero", `${r.pv}/${r.pvMax}`, cy - raio - fonte * 0.7, "#ff9a9a"));
+  itens.push(numero("pm-numero", `${r.pm}/${r.pmMax}`, cy + raio + fonte * 0.7, "#9ac6ff"));
+
+  // Pips de PA (amarelo) e PAr (verde-água) à direita do token.
+  const pip = (papel: string, indice: number, aceso: boolean, cor: string, y: number) => {
+    const d = Math.max(14, largura / 7);
+    return marcar(buildShape().shapeType("CIRCLE").width(d).height(d)
+      .position({ x: cx + raio + 8, y: y + indice * (d + 6) })
+      .fillColor(aceso ? cor : "#241640").fillOpacity(1)
+      .strokeColor(cor).strokeOpacity(0.9).strokeWidth(2), papel, sig(`${papel}${aceso}`));
+  };
+  for (let i = 0; i < r.paMax; i++) itens.push(pip("pa-pip", i, i < r.pa, "#ffd97a", cy - largura / 3));
+  for (let i = 0; i < r.parMax; i++) itens.push(pip("par-pip", i, i < r.par, "#7affd4", cy + largura / 6));
+
+  // PV 0: token escurecido com caveira sobreposta, imagem ainda visível.
+  if (r.pv === 0) {
+    itens.push(marcar(buildShape().shapeType("CIRCLE").width(largura).height(largura)
+      .position({ x: cx - largura / 2, y: cy - largura / 2 })
+      .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte")));
+    itens.push(marcar(buildText().plainText("☠").fontSize(largura * 0.55).fillColor("#ffffff")
+      .strokeColor("#000000").strokeWidth(3).textAlign("CENTER").textAlignVertical("MIDDLE")
+      .position({ x: cx - largura / 2, y: cy - largura / 2 }).width(largura).height(largura),
+      "morte-caveira", sig("caveira")));
+  }
+  return itens;
+}
+
+let reconciliando = false;
+async function reconciliar() {
+  if (reconciliando) return;
+  if (!(await OBR.scene.isReady())) return;
+  if ((await OBR.player.getRole()) !== "GM") return; // só o mestre desenha, para não duplicar
+  reconciliando = true;
+  try {
+    const todos = await OBR.scene.items.getItems<Item>();
+    const tokens = todos.filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_RECURSOS]);
+    const existentes = todos.filter((i) => i.metadata[CHAVE_INDICADOR]);
+    const desejados: Item[] = [];
+    for (const token of tokens) {
+      desejados.push(...await indicadoresDoToken(token, normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>)));
+    }
+    const chave = (i: Item) => {
+      const m = i.metadata[CHAVE_INDICADOR] as Marca;
+      return `${m.tokenId}:${m.papel}:${i.name}`;
+    };
+    // Pips repetem o papel; diferencia pela posição na lista desejada.
+    const contagem = new Map<string, number>();
+    const chaveUnica = (i: Item) => {
+      const k = chave(i); const n = contagem.get(k) ?? 0; contagem.set(k, n + 1); return `${k}#${n}`;
+    };
+    const mapaDesejados = new Map(desejados.map((i) => [chaveUnica(i), i]));
+    contagem.clear();
+    const mapaExistentes = new Map(existentes.map((i) => [chaveUnica(i), i]));
+
+    const apagar = [...mapaExistentes.entries()].filter(([k]) => !mapaDesejados.has(k)).map(([, i]) => i.id);
+    const adicionar: Item[] = [];
+    for (const [k, novo] of mapaDesejados) {
+      const atual = mapaExistentes.get(k);
+      if (!atual) { adicionar.push(novo); continue; }
+      const assinaturaNova = (novo.metadata[CHAVE_INDICADOR] as Marca).assinatura;
+      const assinaturaAtual = (atual.metadata[CHAVE_INDICADOR] as Marca).assinatura;
+      if (assinaturaNova !== assinaturaAtual) {
+        await OBR.scene.items.updateItems([atual.id], (rascunhos) => {
+          for (const rascunho of rascunhos) {
+            const { id, createdUserId, lastModified, lastModifiedUserId, ...resto } = novo as Item & Record<string, unknown>;
+            Object.assign(rascunho, resto);
+          }
+        });
+      }
+    }
+    if (apagar.length) await OBR.scene.items.deleteItems(apagar);
+    if (adicionar.length) await OBR.scene.items.addItems(adicionar);
+  } finally {
+    reconciliando = false;
+  }
+}
+
+OBR.onReady(async () => {
+  await OBR.contextMenu.create({
+    id: `${ID}/editor`,
+    icons: [{
+      icon: "/Degraus-de-Dados/icon.svg",
+      label: "Recursos (PV/PM/PA/PAr)",
+      filter: { every: [{ key: "layer", value: "CHARACTER" }] },
+    }],
+    embed: { url: "/Degraus-de-Dados/editor.html", height: 320 },
+  });
+  await reconciliar();
+  OBR.scene.items.onChange(() => { reconciliar(); });
+  OBR.scene.onReadyChange((pronta) => { if (pronta) reconciliar(); });
+});

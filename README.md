@@ -1,0 +1,46 @@
+# Degraus de Dados — Etapa 1: Recursos no token
+
+Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
+Esta etapa é só a **Variante A** de edição de recursos. A Variante B
+(stepper mínimo disfarçado) só entra se o usuário pedir depois de testar esta.
+
+## O que faz
+
+- Selecionar um token abre o editor embutido no menu do token, colado nele.
+- Campos **15/15 PV** e **8/8 PM**: clicar no número, digitar `-3`, `+2`,
+  um valor ou `10/20`, Enter calcula e atualiza número e arco.
+- Pips de **PA (2)** e **PAr (1)** clicáveis.
+- No mapa: arco vermelho de PV no topo, arco azul de PM na base, pips à
+  direita, números visíveis para todos.
+- PV em 0: caveira sobreposta e token escurecido, imagem ainda visível.
+- Permissão: mestre edita todos; jogador edita só o token do qual é dono
+  (dono padrão é o mestre; o mestre atribui o dono no editor).
+- Ícone próprio simples monocromático (degraus) em `public/icon.svg`.
+
+Valores iniciais 15 PV / 8 PM serão vinculados à ficha numa etapa futura;
+por enquanto ficam nos metadados do token.
+
+## Estrutura
+
+- `src/recursos.ts` — lógica pura (cálculo, pips, permissão) + testes.
+- `src/editor.ts` — editor embutido no menu do token (Variante A).
+- `src/fundo.ts` — registra o editor e desenha os indicadores no mapa
+  (só o cliente do mestre desenha, para não duplicar).
+- `src/painel.ts` — painel da ação: instruções, ativar/remover no token.
+
+## Comandos
+
+```bash
+npm install
+npm test     # testes da lógica
+npm run build
+```
+
+## Para instalar/testar (ainda não publicado)
+
+1. Criar repositório novo no GitHub e publicar o build (`dist/`) via GitHub Pages.
+2. Ajustar os caminhos absolutos do `manifest.json` e do editor/ícone
+   (`/icon.svg`, `/editor.html`, `/index.html`, `/background.html`) para o
+   subcaminho do repositório, ex.: `/Nome-Do-Repo/icon.svg`.
+3. No Owlbear: Extras → Extensions → Add Custom → URL do `manifest.json`.
+4. Testar numa sala separada antes da sala de jogo.
