@@ -82,3 +82,21 @@ describe("foco do campo numérico", () => {
     expect(deveIgnorarRedesenho(false, undefined)).toBe(false);
   });
 });
+
+import { MAXIMO_RECURSO } from "./recursos";
+describe("auditoria v0.3.6: metadado corrompido não quebra nem explode", () => {
+  it("máximo absurdo é limitado (não gera milhares de pips)", () => {
+    expect(normalizar({ paMax: 1e9 }).paMax).toBe(MAXIMO_RECURSO);
+    expect(normalizar({ pvMax: Number.POSITIVE_INFINITY }).pvMax).toBeLessThanOrEqual(MAXIMO_RECURSO);
+  });
+  it("NaN e dono vazio viram padrão seguro", () => {
+    const r = normalizar({ pv: Number.NaN, donoId: "" });
+    expect(r.pv).toBe(0);
+    expect(r.donoId).toBeNull();
+  });
+  it("delta sobre estado novo não ressuscita valor velho", () => {
+    // Simula ficha editando entre desenho e clique: -3 sobre 10, não 15.
+    const atual = { ...PADRAO, pv: 10 };
+    expect(aplicarEntrada(atual, "pv", "-3")?.pv).toBe(7);
+  });
+});

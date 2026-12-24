@@ -20,3 +20,10 @@ describe("limpeza de indicadores antigos", () => {
     }
   });
 });
+
+describe("auditoria v0.3.6", () => {
+  it("marca sem assinatura é obsoleta", () => {
+    expect(marcaObsoleta({ tokenId: "t1", papel: "pv-arco" })).toBe(true);
+    expect(marcaObsoleta({ tokenId: "t1", papel: "pv-arco", assinatura: "" })).toBe(true);
+  });
+});

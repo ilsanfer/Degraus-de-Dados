@@ -2,10 +2,10 @@ export const ID = "com.degraus-de-dados.recursos";
 export const CHAVE_RECURSOS = `${ID}/recursos`;
 export const CHAVE_INDICADOR = `${ID}/indicador`;
 
-export const VERSAO = "0.3.5";
+export const VERSAO = "0.3.6";
 
 /**
- * Editor v0.3.5 (ajuste final): barras um pouco maiores que a v0.3.4,
+ * Editor aprovado (v0.3.5, auditoria v0.3.6 sem mudar design):
  * números exatamente sobre os representativos do mapa (sinais −/+ podem
  * passar das bordas), pips sobre os pips do mapa, PM acima do menu
  * nativo e menu de mais opções em 3 traços (☰), sem confundir com o +.

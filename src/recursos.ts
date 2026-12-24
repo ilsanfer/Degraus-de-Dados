@@ -18,16 +18,22 @@ export const PADRAO: Recursos = {
 export type Recurso = "pv" | "pm" | "pa" | "par";
 const MAX: Record<Recurso, keyof Recursos> = { pv: "pvMax", pm: "pmMax", pa: "paMax", par: "parMax" };
 
-const clamp = (v: number, max: number) => Math.max(0, Math.min(max, Math.round(v)));
+const clamp = (v: number, max: number) =>
+  Number.isFinite(v) ? Math.max(0, Math.min(max, Math.round(v))) : 0;
+
+/** Teto defensivo: metadado corrompido/ficha futura não pode gerar
+ *  milhares de pips/itens na reconciliação. Bem acima de qualquer uso real. */
+export const MAXIMO_RECURSO = 999;
 
 export function normalizar(r: Partial<Recursos> | undefined): Recursos {
   const base = { ...PADRAO, ...(r ?? {}) };
   for (const k of ["pv", "pm", "pa", "par"] as Recurso[]) {
     const maxKey = MAX[k];
-    (base[maxKey] as number) = Math.max(1, Math.round(Number(base[maxKey]) || 1));
+    (base[maxKey] as number) = Math.min(MAXIMO_RECURSO,
+      Math.max(1, Math.round(Number(base[maxKey]) || 1)));
     base[k] = clamp(Number(base[k]) || 0, base[maxKey] as number);
   }
-  if (typeof base.donoId !== "string") base.donoId = null;
+  if (typeof base.donoId !== "string" || !base.donoId) base.donoId = null;
   return base;
 }
 
@@ -88,11 +94,6 @@ export function caixaTextoCentrado(cx: number, cy: number, largura: number, altu
   return { x: cx - largura / 2, y: cy - altura / 2 };
 }
 
-
-export interface LimitesToken {
-  min: { x: number; y: number };
-  max: { x: number; y: number };
-}
 
 /**
  * Layout em pixels de TELA das três barrinhas ao redor do token.

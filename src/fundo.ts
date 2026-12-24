@@ -67,7 +67,7 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
     return marcar(buildShape().shapeType("CIRCLE").width(d).height(d)
       .position({ x: cx + raio + 8, y: y + indice * (d + 6) })
       .fillColor(aceso ? cor : "#241640").fillOpacity(1)
-      .strokeColor(cor).strokeOpacity(0.9).strokeWidth(2), papel, sig(`${papel}${aceso}`));
+      .strokeColor(cor).strokeOpacity(0.9).strokeWidth(2), papel, sig(`${papel}${indice}${aceso}`));
   };
   for (let i = 0; i < r.paMax; i++) itens.push(pip("pa-pip", i, i < r.pa, "#ffd97a", cy - largura / 3));
   for (let i = 0; i < r.parMax; i++) itens.push(pip("par-pip", i, i < r.par, "#7affd4", cy + largura / 6));
@@ -97,6 +97,10 @@ async function reconciliar() {
       reconciliacaoPendente = false;
       await reconciliarUmaVez();
     } while (reconciliacaoPendente);
+  } catch (erro) {
+    // Sem catch, uma falha de rede/SDK virava rejeição não tratada e a
+    // fila morria em silêncio; próximo evento tenta de novo.
+    console.error("Degraus: reconciliação falhou, tentará no próximo evento", erro);
   } finally {
     reconciliando = false;
   }

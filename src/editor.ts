@@ -38,12 +38,24 @@ let geracaoDesenho = 0;
 const ignorarRedesenho = () =>
   deveIgnorarRedesenho(editando, document.activeElement?.tagName);
 
-async function salvar(r: Recursos) {
+/**
+ * Salva aplicando a mutação sobre o estado MAIS NOVO do token, relido na
+ * hora da escrita — nunca sobre a cópia capturada no desenho. Sem isso,
+ * duas edições quase juntas (barrinha + ficha futura, ou dois cliques
+ * rápidos) se sobrescreviam com valor velho. Permissão é revalidada
+ * sobre o estado novo: se o dono mudou, a escrita é recusada.
+ */
+async function salvar(mutacao: (atual: Recursos) => Recursos) {
   if (!tokenId) return;
   salvando = true;
   try {
+    const eu = { id: await OBR.player.getId(), papel: await OBR.player.getRole() };
     await OBR.scene.items.updateItems([tokenId], (itens) => {
-      for (const item of itens) item.metadata[CHAVE_RECURSOS] = { ...r };
+      for (const item of itens) {
+        const atual = normalizar(item.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
+        if (!podeEditar(atual, eu)) return;
+        item.metadata[CHAVE_RECURSOS] = { ...normalizar(mutacao(atual)) };
+      }
     });
   } finally {
     salvando = false;
@@ -121,7 +133,7 @@ async function desenhar() {
 
   // Primeira vez no token: grava o padrão (15 PV / 8 PM) se quem abriu pode
   // editar. Só a barrinha de PV faz isso, para as três não gravarem juntas.
-  if (!bruto && editavel && parte === "pv") await salvar({ ...PADRAO });
+  if (!bruto && editavel && parte === "pv") await salvar(() => ({ ...PADRAO }));
 
   if (parte === "pv" || parte === "pm") {
     app.innerHTML = `<div class="barrinhas">${barrinha(parte.toUpperCase(), parte, r, editavel)}</div>`;
@@ -194,7 +206,7 @@ async function desenhar() {
       confirmado = true;
       editando = false;
       input.blur();
-      await salvar(novo);
+      await salvar((atual) => aplicarEntrada(atual, recurso, input.value) ?? atual);
       desenhar();
     };
     input.addEventListener("keydown", (e) => {
@@ -220,18 +232,18 @@ async function desenhar() {
   app.querySelectorAll<HTMLButtonElement>("button.passo-mini").forEach((b) =>
     b.addEventListener("click", async () => {
       const [recurso, delta] = b.dataset.passo!.split(":");
-      await salvar(ajustar(r, recurso as Recurso, Number(delta)));
+      await salvar((atual) => ajustar(atual, recurso as Recurso, Number(delta)));
       desenhar();
     }));
   app.querySelectorAll<HTMLButtonElement>("button.pip-mini").forEach((b) =>
     b.addEventListener("click", async () => {
       const [recurso, indice] = b.dataset.pip!.split(":");
-      await salvar(clicarPip(r, recurso as "pa" | "par", Number(indice)));
+      await salvar((atual) => clicarPip(atual, recurso as "pa" | "par", Number(indice)));
       desenhar();
     }));
   document.getElementById("dono")?.addEventListener("change", async (e) => {
     const valor = (e.target as HTMLSelectElement).value;
-    await salvar({ ...r, donoId: valor === "" ? null : valor });
+    await salvar((atual) => ({ ...atual, donoId: valor === "" ? null : valor }));
     desenhar();
   });
 }

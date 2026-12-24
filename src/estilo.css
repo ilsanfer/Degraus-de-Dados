@@ -5,31 +5,13 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #1d1430; color
 h1 { font-size: 15px; margin: 0; }
 p { margin: 0; font-size: 13px; line-height: 1.45; color: #cfc3ee; }
 .linha { display: flex; align-items: center; gap: 8px; }
-.rotulo { width: 34px; font-weight: 700; font-size: 13px; letter-spacing: .04em; }
-.rotulo.pv { color: #ff7a7a; } .rotulo.pm { color: #7ab8ff; }
-.rotulo.pa { color: #ffd97a; } .rotulo.par { color: #7affd4; }
-input.valor { width: 76px; padding: 6px 8px; font-size: 15px; font-weight: 700; text-align: center;
-  background: #120b22; color: #fff; border: 1px solid #4a3673; border-radius: 8px; }
-input.valor:focus { outline: 2px solid #c9a7ff; border-color: transparent; }
-input.valor:disabled { opacity: .55; }
-.barra { flex: 1; height: 10px; border-radius: 5px; background: #342452; overflow: hidden; }
-.barra > div { height: 100%; border-radius: 5px; transition: width .15s; }
-.barra .pv { background: #e5484d; } .barra .pm { background: #3e8bff; }
 button.passo { width: 30px; height: 30px; font-size: 17px; font-weight: 700; cursor: pointer;
   background: #2a1a4a; color: #fff; border: 1px solid #4a3673; border-radius: 8px; }
 button.passo:hover:not(:disabled) { background: #3a2566; }
 button.passo:disabled { opacity: .4; cursor: default; }
-.pips { display: flex; gap: 6px; flex: 1; }
-button.pip { width: 22px; height: 18px; border-radius: 50%; cursor: pointer; padding: 0;
-  border: 2px solid #4a3673; background: rgba(255, 255, 255, .07); }
-button.pip.aceso.pa { background: #ffd97a; border-color: #ffd97a; }
-button.pip.aceso.par { background: #7affd4; border-color: #7affd4; }
-button.pip:disabled { cursor: default; opacity: .7; }
-select { flex: 1; padding: 6px; background: #120b22; color: #fff; border: 1px solid #4a3673; border-radius: 8px; }
-.dica { font-size: 11.5px; color: #9d8cc7; }
 .erro { font-size: 12px; color: #ff9a9a; min-height: 14px; }
 
-/* Editor v0.3.5 ajuste final: um pouco maior, número sobre o representativo. */
+/* Editor: barrinhas minimalistas sobre os números representativos. */
 body.editor-flutuante { background: transparent; overflow: hidden; }
 .barrinhas { display:flex; flex-direction:column; align-items:center; gap:4px; padding:0; }
 .barrinha { display:flex; align-items:center; gap:3px; width:84px; height:16px; padding:0 2px;

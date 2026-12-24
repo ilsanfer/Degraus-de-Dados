@@ -27,5 +27,6 @@ export function marcaObsoleta(marca: unknown): boolean {
   const m = marca as Partial<MarcaIndicador>;
   if (typeof m.tokenId !== "string" || !m.tokenId) return true;
   if (typeof m.papel !== "string" || !PAPEIS_INDICADOR.has(m.papel)) return true;
+  if (typeof m.assinatura !== "string" || !m.assinatura) return true;
   return false;
 }
