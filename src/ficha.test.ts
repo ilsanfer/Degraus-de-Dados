@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DADOS_RIQUEZA, acoesPorCategoria, atributosCriacaoValidos,
-  atributosParesAte, cdAtributo, fichaDaCriacao, normalizarFicha,
+  atributosParesAte, cdAtributo, fichaDaCriacao,
+  fichasPrecisamTratarCopias, normalizarFicha,
   pmBase, podeAcessarFicha,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   pontosEvolucaoCriacao, pontosPorNivel, pvBase, recursosDaCriacao,
@@ -283,5 +284,29 @@ describe("v0.10.0: notas em lista, RP e descrição persistem", () => {
     })!;
     expect(ficha.rp).toEqual({ ancestralidade: "", origem: "", profissao: "" });
     expect(ficha.equipamentos[0].descricao).toBe("");
+  });
+});
+
+describe("v0.11.3: pré-checagem de cópias sem normalizar", () => {
+  it("ids únicos e presentes = nada a tratar", () => {
+    expect(fichasPrecisamTratarCopias([
+      { tipo: "jogador", id: "f1" }, { tipo: "ameaca", id: "f2" },
+    ])).toBe(false);
+    expect(fichasPrecisamTratarCopias([])).toBe(false);
+  });
+
+  it("ficha válida sem id ou id repetido = tratar", () => {
+    expect(fichasPrecisamTratarCopias([{ tipo: "jogador" }])).toBe(true);
+    expect(fichasPrecisamTratarCopias([{ tipo: "ameaca", id: "" }])).toBe(true);
+    expect(fichasPrecisamTratarCopias([
+      { tipo: "jogador", id: "f1" }, { tipo: "jogador", id: "f1" },
+    ])).toBe(true);
+  });
+
+  it("malformada não conta (normaliza para null, nunca escreve)", () => {
+    expect(fichasPrecisamTratarCopias([
+      { tipo: "outro" }, null, "texto", { tipo: "jogador", id: "f1" },
+      { tipo: "outro", id: "f1" },
+    ])).toBe(false);
   });
 });

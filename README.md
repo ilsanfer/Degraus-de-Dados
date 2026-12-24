@@ -149,6 +149,45 @@ antigos nunca são apagados nos pushes):
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
 
+## v0.11.3 — auditoria e limpeza da etapa de leveza
+
+Fecha a etapa de leveza (v0.11.0–v0.11.2) com os ganhos seguros
+restantes das auditorias e limpeza, sem mudar desenho nem
+comportamento visível. Blur do painel e pulso da luz seguem
+intocados (decisão visual do Mestre). Relatório de aprendizado da
+etapa em `../protocolo-etapas.md`.
+
+- **Foco com saída cedo:** sincronizar o foco da iniciativa só
+  roda quando seleção, luz do combate, foco local ou preservação
+  do painel mudaram (`chaveSincroniaFoco`); repetição não lê
+  combate/token/quem — era a rajada ao clicar no Dice+. Iniciar/
+  virar detentor com token já selecionado muda a luz e roda (o
+  caso do "sempre sincroniza"); dono/papel/cena invalidam a chave.
+- **Jogadores/quem em cache no desenho:** `getPlayers()` e
+  `quemAtual()` (getId+getRole) saíram de cada desenho; os
+  payloads de `party.onChange`/`player.onChange` alimentam o
+  cache. Ação que comanda continua relendo quem na hora
+  (permissão revalidada).
+- **Impressão digital em hash:** sem ordenar nem juntar a lista
+  inteira de partes a cada evento em cada contexto (inclusive a
+  cada pulso); dois hashes combinados sem ordem, mesma semântica
+  de campos.
+- **Reconciliação só quando precisa:** pré-checagem de cópias de
+  ficha sem normalizar todas (só tipo/id crus; trabalho só com
+  ficha sem id ou id repetido) e limites (`getItemBounds`) em
+  cache por token — token intocado não refaz a ida-e-volta quando
+  outro token/log/luz disparou a passagem; mover/escalar/
+  rotacionar/trocar imagem invalida.
+- **Limpeza:** código morto removido (`escapar` do editor, import
+  não usado e parâmetro não usado no painel — `tsc
+  --noUnusedLocals --noUnusedParameters` limpo) e comentário do
+  pulso corrigido (a impressão inclui o indicador, só não a
+  opacidade). O `validar` do cliente Dice+ fica: API testada para
+  as macros futuras, custo zero fora do caminho.
+- Testes novos travam cada ganho (chave de foco, hash sem ordem,
+  chave de limites, pré-checagem de cópias e os caminhos no
+  fundo/painel por leitura de código).
+
 ## v0.11.2 — rolagem sem esperas em fila
 
 Auditoria do caminho confirmar → dado aparecer: três esperas

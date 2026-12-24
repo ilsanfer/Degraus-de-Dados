@@ -371,6 +371,37 @@ export function focoRecenteValido(limpoEm: number | null, agora: number): boolea
   return limpoEm !== null && agora - limpoEm <= JANELA_PRESERVAR_FOCO_MS;
 }
 
+/**
+ * Chave da sincronia de foco (auditoria de leveza v0.11.3): tudo o
+ * que pode mudar o resultado de sincronizarFocoIniciativa sem ler o
+ * SDK — seleção, impressão de luz do combate (fase/detentor/
+ * agindo/participantes), foco local deste cliente e se o painel
+ * está preservando o foco agora. Seleção e impressão iguais às da
+ * última sincronia = nada a fazer: sem ler combate, sem buscar o
+ * token, sem quemAtual — era a rajada ao clicar no Dice+ (desseleção
+ * + eventos repetidos do player) disputando com a bandeja 3D.
+ * O caso que motivou o "sempre sincroniza" continua coberto:
+ * iniciar/virar detentor com o token já selecionado muda a
+ * impressão de luz, a chave difere e a sincronia roda; clicar num
+ * token já selecionado com o foco já posto não precisa de nada.
+ * Mudança de dono/visibilidade do token invalida pelo chamador
+ * (impressão de itens), e a janela de preservação expirando muda
+ * `preservarPainel`, então o foco preservado ainda é limpo depois.
+ */
+export function chaveSincroniaFoco(
+  selecao: readonly string[] | undefined,
+  impressaoLuz: string | null,
+  focoLocal: string | null,
+  preservarPainel: boolean,
+): string {
+  return [
+    (selecao ?? []).join(","),
+    impressaoLuz ?? "",
+    focoLocal ?? "",
+    preservarPainel ? "1" : "0",
+  ].join("|");
+}
+
 export type EstadoParticipante = "agindo" | "pode-agir" | "aguardando" | "ja-agiu" | "preparando";
 
 export function estadoParticipante(c: Combate, tokenId: string): EstadoParticipante {

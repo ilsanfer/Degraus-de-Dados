@@ -426,6 +426,34 @@ export interface CopiaDetectada {
 }
 
 /**
+ * Pré-checagem barata do tratamento de cópias (v0.11.3): olha só
+ * tipo/id crus dos metadados, sem normalizar ficha nenhuma (a
+ * normalização reconstrói talentos/equipamentos/notas de todos os
+ * tokens a cada reconciliação). Só há trabalho quando uma ficha
+ * válida está sem id (ganha id próprio) ou um id se repete entre
+ * fichas válidas (cópia do duplicar nativo) — exatamente os dois
+ * casos em que tratarCopiasFicha escreve. Ficha malformada (tipo
+ * inválido) normaliza para null e nunca escreve: fora da conta.
+ */
+export function fichasPrecisamTratarCopias(
+  fichasBrutas: readonly unknown[],
+): boolean {
+  const ids = new Set<string>();
+  for (const bruto of fichasBrutas) {
+    if (!bruto || typeof bruto !== "object") continue;
+    const f = bruto as Partial<Ficha>;
+    if (f.tipo !== "jogador" && f.tipo !== "ameaca") continue;
+    // Mesmo corte de texto() na normalização, para a pré-checagem
+    // enxergar o id exatamente como detectarCopiasFicha enxerga.
+    const id = typeof f.id === "string" ? f.id.slice(0, 4000) : "";
+    if (!id) return true;
+    if (ids.has(id)) return true;
+    ids.add(id);
+  }
+  return false;
+}
+
+/**
  * Detecta fichas duplicadas pelo duplicar nativo do Owlbear: dois
  * tokens com o MESMO id de ficha. O original é o token onde a
  * ficha nasceu (`tokenId` gravado); sem esse registro, o de

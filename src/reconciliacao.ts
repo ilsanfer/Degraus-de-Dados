@@ -31,6 +31,42 @@ export function marcaObsoleta(marca: unknown): boolean {
 }
 
 /**
+ * Combinador de impressão em hash (auditoria de leveza v0.11.3):
+ * antes as partes eram ordenadas e juntadas numa string longa a
+ * cada evento, em cada contexto aberto (fundo, painel, 3 editores)
+ * — inclusive a cada pulso da luz. Agora cada parte vira dois
+ * hashes de 32 bits (FNV-1a e djb2) combinados sem ordem (soma +
+ * xor + contagem: duplicata conta, ordem não importa), sem guardar
+ * nem ordenar string nenhuma. Igualdade continua significando
+ * "nada relevante mudou" com a mesma semântica de campos; colisão
+ * exigiria bater nos dois hashes e nas duas combinações.
+ */
+export function criarCombinadorImpressao(): {
+  adicionar: (parte: string) => void;
+  resultado: () => string;
+} {
+  let somaA = 0; let xorA = 0; let somaB = 0; let xorB = 0; let n = 0;
+  return {
+    adicionar(parte: string) {
+      let a = 0x811c9dc5;
+      let b = 5381;
+      for (let i = 0; i < parte.length; i++) {
+        const c = parte.charCodeAt(i);
+        a = Math.imul(a ^ c, 0x01000193);
+        b = (Math.imul(b, 33) ^ c) | 0;
+      }
+      somaA = (somaA + a) | 0; xorA ^= a;
+      somaB = (somaB + b) | 0; xorB ^= b;
+      n += 1;
+    },
+    resultado() {
+      return [n, somaA, xorA, somaB, xorB]
+        .map((v) => (v >>> 0).toString(36)).join(".");
+    },
+  };
+}
+
+/**
  * Impressão digital barata dos itens (leveza v0.11.0): só os campos
  * que mudam desenho/decisão, sem JSON.stringify dos metadados
  * inteiros (a ficha com textos de talentos/notas/RP era serializada
@@ -70,13 +106,13 @@ export function impressaoItensSemPulso(
   const base = chaveIndicador.replace(/\/indicador$/, "");
   const chaveRecursos = `${base}/recursos`;
   const chaveFicha = `${base}/ficha`;
-  const partes: string[] = [];
+  const combinador = criarCombinadorImpressao();
   for (const item of itens) {
     const metadados = (item.metadata ?? {}) as Record<string, unknown>;
     const marca = metadados[chaveIndicador] as
       Partial<MarcaIndicador> | undefined;
     if (marca) {
-      partes.push(["i", String(item.id), String(marca.tokenId ?? ""),
+      combinador.adicionar(["i", String(item.id), String(marca.tokenId ?? ""),
         String(marca.papel ?? ""), String(marca.assinatura ?? "")].join("|"));
       continue;
     }
@@ -88,13 +124,13 @@ export function impressaoItensSemPulso(
     const ficha = metadados[chaveFicha] as
       Record<string, unknown> | undefined;
     if (item.layer !== "CHARACTER" && !recursos && !ficha) {
-      partes.push(["x", String(item.id), String(item.layer)].join("|"));
+      combinador.adicionar(["x", String(item.id), String(item.layer)].join("|"));
       continue;
     }
     const escala = item.scale as { x?: number; y?: number } | undefined;
     const imagem = item.image as { url?: string } | undefined;
     const atributos = (ficha?.atributos ?? {}) as Record<string, unknown>;
-    partes.push([
+    combinador.adicionar([
       "t", String(item.id), String(item.layer), String(item.name ?? ""),
       item.visible ? "1" : "0",
       escala ? `${escala.x},${escala.y}` : "",
@@ -120,8 +156,32 @@ export function impressaoItensSemPulso(
         ? JSON.stringify(ficha) : "",
     ].join("|"));
   }
-  partes.sort();
-  return partes.join("\n");
+  return combinador.resultado();
+}
+
+/**
+ * Chave dos limites (getItemBounds) de um token (v0.11.3): tudo o
+ * que pode mudar a caixa — posição, rotação, escala e a imagem
+ * (url/dimensões/grid). Igual à da última busca = limites em cache
+ * continuam exatos (inclusive cx,cy, porque a posição é a mesma) e
+ * a reconciliação não refaz a ida-e-volta de token intocado quando
+ * outro token/log/luz disparou a passagem. Mover o token muda a
+ * chave: na próxima passagem os limites são buscados de novo, então
+ * geometria escrita nunca nasce no lugar antigo.
+ */
+export function chaveLimitesToken(item: Record<string, unknown>): string {
+  const pos = item.position as { x?: number; y?: number } | undefined;
+  const escala = item.scale as { x?: number; y?: number } | undefined;
+  const imagem = item.image as
+    { url?: string; width?: number; height?: number } | undefined;
+  const grid = item.grid as
+    { dpi?: number; offset?: { x?: number; y?: number } } | undefined;
+  return [
+    pos?.x ?? "", pos?.y ?? "", item.rotation ?? 0,
+    escala?.x ?? "", escala?.y ?? "",
+    imagem?.url ?? "", imagem?.width ?? "", imagem?.height ?? "",
+    grid?.dpi ?? "", grid?.offset?.x ?? "", grid?.offset?.y ?? "",
+  ].join("|");
 }
 
 /** Guarda do player.onChange: só seleção/papel/id redesenham. */
@@ -137,9 +197,11 @@ export function impressaoJogador(jogador: {
 export function impressaoGrupo(jogadores: readonly {
   id?: string; name?: string; role?: string;
 }[] | null | undefined): string {
-  return (jogadores ?? [])
-    .map((j) => [j.id ?? "", j.name ?? "", j.role ?? ""].join("|"))
-    .sort().join("\n");
+  const combinador = criarCombinadorImpressao();
+  for (const j of jogadores ?? []) {
+    combinador.adicionar([j.id ?? "", j.name ?? "", j.role ?? ""].join("|"));
+  }
+  return combinador.resultado();
 }
 
 /**

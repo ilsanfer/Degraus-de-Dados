@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  criarDesenhoCoalescido, impressaoGrupo, impressaoItensSemPulso,
+  chaveLimitesToken, criarCombinadorImpressao, criarDesenhoCoalescido,
+  impressaoGrupo, impressaoItensSemPulso,
   impressaoJogador, impressaoLuzCombate, impressaoMetadadosCena,
   marcaObsoleta, segmentoEntradasLog, sincronizarColapsoLista,
   sincronizarEntradasLog, sincronizarOpenDetalhes,
@@ -382,5 +383,56 @@ describe("v0.11.2: log fora do gatilho pesado", () => {
       `class="ficha-atributo sel"\n          data-atributo-rolar="FOR"`);
     expect(trocado.match(/rolagem-atributo/g)).toHaveLength(1);
     expect(sincronizarPerguntaRolagem(trocado, null)).toBe(fechado);
+  });
+});
+
+describe("v0.11.3: impressão em hash, sem ordenar strings", () => {
+  it("ordem não importa; duplicata e conteúdo importam", () => {
+    const a = criarCombinadorImpressao();
+    a.adicionar("t|1"); a.adicionar("i|2"); a.adicionar("x|3");
+    const b = criarCombinadorImpressao();
+    b.adicionar("x|3"); b.adicionar("t|1"); b.adicionar("i|2");
+    expect(b.resultado()).toBe(a.resultado());
+    const c = criarCombinadorImpressao();
+    c.adicionar("t|1"); c.adicionar("i|2");
+    expect(c.resultado()).not.toBe(a.resultado());
+    const d = criarCombinadorImpressao();
+    d.adicionar("t|1"); d.adicionar("t|1"); d.adicionar("i|2");
+    d.adicionar("x|3");
+    expect(d.resultado()).not.toBe(a.resultado());
+    expect(criarCombinadorImpressao().resultado())
+      .toBe(criarCombinadorImpressao().resultado());
+  });
+
+  it("impressão de itens é curta (hash, não a lista inteira)", () => {
+    const muitos = Array.from({ length: 60 }, (_, i) => ({
+      id: `prop-${i}`, layer: "PROP", metadata: {},
+    }));
+    const impressao = impressaoItensSemPulso(
+      muitos as never, "com.degraus-de-dados.recursos/indicador");
+    expect(impressao.length).toBeLessThan(40);
+    // Mesmos itens em outra ordem: mesma impressão.
+    expect(impressaoItensSemPulso(
+      [...muitos].reverse() as never, "com.degraus-de-dados.recursos/indicador")).toBe(impressao);
+  });
+
+  it("chave de limites: mover/escalar/rotacionar/trocar imagem muda", () => {
+    const base = {
+      position: { x: 10, y: 20 }, rotation: 0, scale: { x: 1, y: 1 },
+      image: { url: "a.png", width: 200, height: 200 },
+      grid: { dpi: 150, offset: { x: 0, y: 0 } },
+    };
+    const chave = chaveLimitesToken(base);
+    expect(chaveLimitesToken({ ...base })).toBe(chave);
+    expect(chaveLimitesToken(
+      { ...base, position: { x: 11, y: 20 } })).not.toBe(chave);
+    expect(chaveLimitesToken({ ...base, rotation: 15 })).not.toBe(chave);
+    expect(chaveLimitesToken(
+      { ...base, scale: { x: 2, y: 1 } })).not.toBe(chave);
+    expect(chaveLimitesToken({ ...base,
+      image: { url: "b.png", width: 200, height: 200 } })).not.toBe(chave);
+    // Nome/visível/recursos não mudam limites: fora da chave.
+    expect(chaveLimitesToken(
+      { ...base, name: "Lobo", visible: false })).toBe(chave);
   });
 });

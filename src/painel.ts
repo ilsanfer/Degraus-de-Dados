@@ -29,7 +29,7 @@ import {
 import {
   ANCESTRALIDADES, ATRIBUTOS, ATRIBUTO_RESTRITO, CATEGORIAS_RIQUEZA,
   DADOS_RIQUEZA, KITS_INICIAIS, ORIGENS, PROFISSOES, ROTULO_CATEGORIA,
-  acoesPorCategoria, atributosCriacaoValidos, atributosParesAte,
+  atributosCriacaoValidos, atributosParesAte,
   cdAtributo, fichaDaCriacao, nivelParAoSubir, novoId, podeAcessarFicha,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   pontosEvolucaoCriacao, recursosDaCriacao, somaAtributos, subirNivel,
@@ -281,6 +281,30 @@ const clienteDice = new ClienteDicePlus({
  *  do caminho da rolagem (v0.11.2). Sem cache ainda, dispara a
  *  leitura sem esperar e usa "Jogador" nesta rolagem. */
 let nomeJogadorCache: string | null = null;
+/**
+ * Jogadores e quem comanda em cache (auditoria v0.11.3): desenhar
+ * lia getPlayers() + quemAtual() (getId+getRole em sequência) a
+ * cada desenho, embora nome/papel só mudem em evento — e o evento
+ * já traz o payload. party.onChange alimenta a lista, player.
+ * onChange alimenta quem; leitura do SDK só na primeira vez (ou
+ * se o evento ainda não chegou). Trocar de cena não invalida:
+ * jogadores são da sala, não da cena.
+ */
+type JogadorPainel = { id: string; name: string; role: string };
+let jogadoresCache: JogadorPainel[] | null = null;
+let quemCache: Quem | null = null;
+async function jogadoresAtuais(): Promise<JogadorPainel[]> {
+  if (jogadoresCache) return jogadoresCache;
+  const jogadores = await OBR.party.getPlayers().catch(() => []);
+  jogadoresCache = jogadores.map(
+    (j) => ({ id: j.id, name: j.name, role: j.role }));
+  return jogadoresCache;
+}
+async function quemCacheado(): Promise<Quem> {
+  if (quemCache) return quemCache;
+  quemCache = await quemAtual();
+  return quemCache;
+}
 function nomeJogadorAtual(): string {
   if (nomeJogadorCache) return nomeJogadorCache;
   OBR.player.getName()
@@ -363,7 +387,7 @@ function seletorIdentidade(
         placeholder="Escreva a sua opção" value="${escapar(custom)}" />` : ""}`;
 }
 
-function desenharCriacao(token: Item, quem: Quem) {
+function desenharCriacao(token: Item) {
   if (!criacao || criacao.tokenId !== token.id) criacao = novaCriacao(token.id);
   const c = criacao;
   const passos = c.tipo === "ameaca" && c.nivel > 1 ? 5 : 4;
@@ -671,7 +695,7 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
   } else {
     const ficha = fichaDoToken(token);
     if (!ficha) {
-      corpo = desenharCriacao(token, quem);
+      corpo = desenharCriacao(token);
     } else {
       const recursos = recursosDoToken(token) ?? { ...PADRAO };
       const editavel = podeEditar(recursos, quem)
@@ -1402,8 +1426,8 @@ async function desenharUmaVez() {
   const htmlAntes = [ultimoHtmlPainel, ultimoHtmlFicha, ultimoHtmlBastidores];
   const rolagemAnterior = document.querySelector(".lista-combate")?.scrollTop ?? 0;
   const [combate, tokens, quem, selecao, jogadores] = await Promise.all([
-    lerCombate(), tokensDaCena(), quemAtual(), OBR.player.getSelection(),
-    OBR.party.getPlayers().catch(() => []),
+    lerCombate(), tokensDaCena(), quemCacheado(), OBR.player.getSelection(),
+    jogadoresAtuais(),
   ]);
   if (minhaGeracao !== geracaoDesenho) return;
   // Nome próprio da lista de jogadores já lida: alimenta o cache
@@ -1726,7 +1750,7 @@ async function desenharUmaVez() {
     // Se um desenho começou no meio, ele já gera as entradas.
     const geracao = geracaoDesenho;
     const fresco = await Promise.all([
-      lerCombate(), tokensDaCena(), quemAtual(),
+      lerCombate(), tokensDaCena(), quemCacheado(),
     ]).catch(() => null);
     if (!fresco || geracao !== geracaoDesenho || !logAberto) return;
     const [combateAgora, tokensAgora, quemAgora] = fresco;
@@ -1936,6 +1960,7 @@ OBR.onReady(() => {
   });
   let ultimaImpressaoJogador = "";
   OBR.player.onChange((jogador) => {
+    quemCache = { id: jogador.id, papel: jogador.role };
     const impressao = impressaoJogador(jogador);
     if (impressao === ultimaImpressaoJogador) return;
     ultimaImpressaoJogador = impressao;
@@ -1943,6 +1968,8 @@ OBR.onReady(() => {
   });
   let ultimaImpressaoGrupo = "";
   OBR.party.onChange((jogadores) => {
+    jogadoresCache = jogadores.map(
+      (j) => ({ id: j.id, name: j.name, role: j.role }));
     const impressao = impressaoGrupo(jogadores);
     if (impressao === ultimaImpressaoGrupo) return;
     ultimaImpressaoGrupo = impressao;

@@ -62,12 +62,6 @@ async function salvar(mutacao: (atual: Recursos) => Recursos) {
   }
 }
 
-function escapar(texto: string) {
-  return texto.replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]!));
-}
-
 /** Pílula mínima de PV/PM sobre o arco: −, número editável, +. Sem rótulo. */
 function barrinha(rotulo: string, recurso: "pv" | "pm", r: Recursos, editavel: boolean) {
   const max = recurso === "pv" ? r.pvMax : r.pmMax;

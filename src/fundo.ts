@@ -19,6 +19,7 @@ import {
 } from "./recursos";
 import {
   ALTERNANCIA_LUZ_MS, adicionarParticipantes, agindoEfetivo,
+  chaveSincroniaFoco,
   devePreservarFocoPainel, focoRecenteValido,
   geometriaLuzIniciativa, luzVisivel, normalizarCombate,
   participanteDe, participantesSumidos, podeComandar,
@@ -30,11 +31,13 @@ import {
   atualizarCombate, concluirComFolego, donoIdDoToken, lerCombate, quemAtual,
 } from "./combate";
 import {
-  impressaoItensSemPulso, impressaoLuzCombate, marcaObsoleta,
+  chaveLimitesToken, impressaoItensSemPulso, impressaoLuzCombate,
+  marcaObsoleta,
   type MarcaIndicador as Marca,
 } from "./reconciliacao";
 import {
-  detectarCopiasFicha, normalizarFicha, novoId,
+  detectarCopiasFicha, fichasPrecisamTratarCopias, normalizarFicha,
+  novoId,
 } from "./ficha";
 import {
   camadaInicial, editorAbriu, editorFechou,
@@ -162,8 +165,10 @@ function indicadoresDoToken(
 // dele fica fixa. Só o cliente do mestre alterna (é quem desenha os
 // indicadores) e só enquanto há elegível com luz — sem elegível,
 // nenhum temporizador roda. A escrita não dispara reconciliação/
-// redesenhos: fundo, painel e editor ignoram os itens indicadores
-// na impressão digital (impressaoItensSemPulso).
+// redesenhos: a impressão digital inclui id/token/papel/assinatura
+// do indicador, mas NÃO a opacidade (impressaoItensSemPulso) —
+// alternar a luz não muda a impressão; apagar um indicador na mão
+// muda, e a reconciliação o recria.
 interface CamadaPulso { forte: number; fraca: number }
 let aneisPulso = new Map<string, CamadaPulso>();
 let temporizadorPulso: ReturnType<typeof setInterval> | null = null;
@@ -247,6 +252,12 @@ async function reconciliar() {
  * não dispara de novo (sem loop de renomeação).
  */
 async function tratarCopiasFicha(todos: Item[]): Promise<boolean> {
+  // Pré-checagem sem normalizar (v0.11.3): ids únicos e presentes =
+  // nada a escrever; normalizar todas as fichas a cada passagem
+  // era custo puro na reconciliação.
+  if (!fichasPrecisamTratarCopias(todos
+    .filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_FICHA])
+    .map((i) => i.metadata[CHAVE_FICHA]))) return false;
   const comFicha = todos
     .filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_FICHA])
     .map((i) => ({ item: i, ficha: normalizarFicha(i.metadata[CHAVE_FICHA]) }))
@@ -343,6 +354,10 @@ async function mostrarBalaoTalento(
   }, DURACAO_BALAO_MS));
 }
 
+/** Limites por token em cache (v0.11.3), chave de chaveLimitesToken. */
+const cacheLimitesToken = new Map<
+  string, { chave: string; limites: BoundingBox }>();
+
 async function reconciliarUmaVez() {
   if (!(await OBR.scene.isReady())) { pararPulso(); return; }
   if ((await OBR.player.getRole()) !== "GM") { pararPulso(); return; } // só o mestre desenha/pulsa, para não duplicar
@@ -377,13 +392,28 @@ async function reconciliarUmaVez() {
   const tokens = [...personagens.values()].filter((i) =>
     i.metadata[CHAVE_RECURSOS] || participanteDe(combate, i.id));
   const existentes = todos.filter((i) => i.metadata[CHAVE_INDICADOR]);
-  // Limites de todos os tokens em paralelo (leveza v0.11.0): a API
-  // getItemBounds(ids) devolve UMA caixa combinada de todos os ids,
-  // não uma por token — lote de verdade não existe; o ganho seguro
-  // é não esperar token a token em sequência.
+  // Limites em paralelo, com cache por token (v0.11.0 + v0.11.3):
+  // a API getItemBounds(ids) devolve UMA caixa combinada de todos
+  // os ids, não uma por token — lote de verdade não existe. Token
+  // cujos insumos de limites não mudaram (chaveLimitesToken) reusa
+  // a caixa em cache; só token movido/escalado/rotacionado ou com
+  // imagem nova refaz a ida-e-volta.
   const limitesPorToken = new Map(await Promise.all(tokens.map(
-    async (token) => [token.id,
-      await OBR.scene.items.getItemBounds([token.id])] as const)));
+    async (token) => {
+      const chave = chaveLimitesToken(
+        token as unknown as Record<string, unknown>);
+      const emCache = cacheLimitesToken.get(token.id);
+      if (emCache && emCache.chave === chave) {
+        return [token.id, emCache.limites] as const;
+      }
+      const limites = await OBR.scene.items.getItemBounds([token.id]);
+      cacheLimitesToken.set(token.id, { chave, limites });
+      return [token.id, limites] as const;
+    })));
+  // Cache não guarda token que saiu da cena/dos indicadores.
+  for (const id of cacheLimitesToken.keys()) {
+    if (!limitesPorToken.has(id)) cacheLimitesToken.delete(id);
+  }
   const desejados: Item[] = [];
   for (const token of tokens) {
     const recursos = token.metadata[CHAVE_RECURSOS]
@@ -478,6 +508,11 @@ let ultimaSelecao = "";
 // Foco de iniciativa posto por ESTE cliente ao selecionar um elegível:
 // desselecionar devolve as luzes ao grupo sem marcar "já agiu".
 let focoLocal: string | null = null;
+/** Última chave de sincronia de foco já aplicada (v0.11.3): mesma
+ *  chave = nada a fazer, sem ler combate/token/quem. Invalidada
+ *  quando a impressão de itens muda (dono/visibilidade do token)
+ *  ou o papel do jogador muda. */
+let ultimaChaveSincroniaFoco: string | null = null;
 // Abrir/fechar o painel da barra superior desseleciona no Owlbear e
 // desfazia o agindo (bug do teste v0.4.0). Enquanto o painel está
 // aberto — e numa janela curta após abrir/fechar — seleção vazia NÃO
@@ -512,7 +547,22 @@ let ultimaTransicaoPainelEm: number | null = null;
 let focoRecemLimpo: { tokenId: string; em: number } | null = null;
 
 async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
-  if (!(await OBR.scene.isReady())) return;
+  // Saída cedo (v0.11.3): seleção, luz do combate, foco local e
+  // preservação do painel iguais aos da última sincronia = o
+  // resultado seria o mesmo; não lê combate nem token. Iniciar/
+  // virar detentor com token já selecionado muda a impressão de
+  // luz e roda (o caso do "sempre sincroniza"); a janela de
+  // preservação expirando muda preservarPainel e também roda.
+  const chave = chaveSincroniaFoco(
+    selecao, ultimaImpressaoLuz, focoLocal,
+    devePreservarFocoPainel(
+      camada.painelAberto, ultimaTransicaoPainelEm, Date.now()));
+  if (chave === ultimaChaveSincroniaFoco) return;
+  ultimaChaveSincroniaFoco = chave;
+  if (!(await OBR.scene.isReady())) {
+    ultimaChaveSincroniaFoco = null; // cena pronta depois: sincroniza
+    return;
+  }
   const combate = await lerCombate();
   if (combate.fase !== "combate") { focoLocal = null; focoRecemLimpo = null; return; }
   // Candidato pelo canvas: único elegível na seleção, mesmo com
@@ -751,10 +801,12 @@ async function abrirEditorInterno(token: Item) {
 }
 
 async function aoMudarSelecaoInterno(selecao: string[] | undefined) {
-  // Foco sincroniza SEMPRE, mesmo com a mesma seleção: clicar num
-  // token já selecionado (ou iniciar com ele selecionado) não gera
-  // seleção nova, e era isso que não habilitava Passar pelo canvas.
-  // A deduplicação vale só para não reabrir as barrinhas à toa.
+  // Foco sincroniza a cada evento de seleção, mesmo com a mesma
+  // seleção: iniciar com o token já selecionado não gera seleção
+  // nova, e era isso que não habilitava Passar pelo canvas. Quem
+  // deduplica é a chave dentro de sincronizarFocoIniciativa
+  // (v0.11.3) — iniciar muda a luz do combate e a sincronia roda.
+  // A deduplicação daqui vale só para não reabrir as barrinhas.
   await sincronizarFocoIniciativa(selecao);
   const chave = (selecao ?? []).join(",");
   if (chave === ultimaSelecao) return;
@@ -906,7 +958,14 @@ OBR.onReady(async () => {
       if (token) await abrirEditorInterno(token);
     }),
   });
+  let ultimoPapelJogador: string | null = null;
   OBR.player.onChange((jogador) => {
+    // Papel mudou (GM <-> jogador): quem pode comandar muda sem
+    // seleção/luz mudarem — a próxima sincronia não pode pular.
+    if (jogador.role !== ultimoPapelJogador) {
+      ultimoPapelJogador = jogador.role;
+      ultimaChaveSincroniaFoco = null;
+    }
     enfileirarUI(() => aoMudarSelecaoInterno(jogador.selection)).catch(() => undefined);
   });
   await reconciliar();
@@ -930,6 +989,9 @@ OBR.onReady(async () => {
       itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
     if (impressao === ultimaImpressaoItens) return;
     ultimaImpressaoItens = impressao;
+    // Dono/visibilidade/recursos mudaram: foco pode precisar
+    // reavaliar mesmo com seleção e luz iguais (v0.11.3).
+    ultimaChaveSincroniaFoco = null;
     reconciliar();
   });
   // Iniciativa mudou: redesenha as luzes, mostra a rodada no selo do
@@ -1033,6 +1095,8 @@ OBR.onReady(async () => {
     ultimaImpressaoLuz = null;
     focoLocal = null;
     focoRecemLimpo = null;
+    ultimaChaveSincroniaFoco = null;
+    cacheLimitesToken.clear();
     lerCombate().then(aoMudarCombate).catch(() => undefined);
     reconciliar();
   });

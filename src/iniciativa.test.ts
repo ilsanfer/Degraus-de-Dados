@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   COMBATE_VAZIO, ESTILO_LUZ_INICIATIVA, JANELA_PRESERVAR_FOCO_MS,
   ALTERNANCIA_LUZ_MS, adicionarParticipantes, concluirTurno, contadores,
-  devePreservarFocoPainel, encerrarCombate, filtrarLogParaPapel,
+  chaveSincroniaFoco, devePreservarFocoPainel, encerrarCombate,
+  filtrarLogParaPapel,
   historicoRodadaAtual, registrarLog,
   estadoParticipante, focoRecenteValido, geometriaLuzIniciativa,
   iniciarCombate, luzVisivel, moverParticipante, normalizarCombate,
@@ -497,5 +498,31 @@ describe("v0.7.1: log só desta mesa e desta sessão", () => {
     });
     expect(historicoRodadaAtual(legado)).toEqual([]);
     expect(historicoRodadaAtual(legado, "mesa-a")).toEqual([]);
+  });
+});
+
+describe("v0.11.3: chave da sincronia de foco (saída cedo)", () => {
+  it("mesma seleção/luz/foco/preservação = mesma chave (pula)", () => {
+    const a = chaveSincroniaFoco(["a1"], "combate|aliados||a1:aliados:0", "a1", false);
+    const b = chaveSincroniaFoco(["a1"], "combate|aliados||a1:aliados:0", "a1", false);
+    expect(a).toBe(b);
+  });
+
+  it("iniciar/virar detentor com token já selecionado muda a chave (roda)", () => {
+    // O caso do "sempre sincroniza": seleção igual, luz muda.
+    const antes = chaveSincroniaFoco(["a1"], "preparando|||", null, false);
+    const depois = chaveSincroniaFoco(
+      ["a1"], "combate|aliados||a1:aliados:0", null, false);
+    expect(depois).not.toBe(antes);
+  });
+
+  it("desselecionar, foco local e janela do painel mudam a chave", () => {
+    const base = chaveSincroniaFoco(["a1"], "luz", "a1", false);
+    expect(chaveSincroniaFoco([], "luz", "a1", false)).not.toBe(base);
+    expect(chaveSincroniaFoco(undefined, "luz", "a1", false)).not.toBe(base);
+    expect(chaveSincroniaFoco(["a1"], "luz", null, false)).not.toBe(base);
+    // Preservação expirando: foco preservado volta a ser limpo.
+    expect(chaveSincroniaFoco([], "luz", "a1", true))
+      .not.toBe(chaveSincroniaFoco([], "luz", "a1", false));
   });
 });

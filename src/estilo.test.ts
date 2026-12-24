@@ -352,3 +352,40 @@ describe("v0.11.2: rolagem sem esperas em fila", () => {
     expect(painel).not.toContain('decoding="sync"');
   });
 });
+
+describe("v0.11.3: auditoria de leveza (ganhos restantes)", () => {
+  it("foco com saída cedo e invalidações", () => {
+    expect(fundo).toContain("chaveSincroniaFoco(");
+    expect(fundo).toContain(
+      "if (chave === ultimaChaveSincroniaFoco) return;");
+    // Dono/papel/cena invalidam: sincronia não pula quando deve rodar.
+    expect(fundo).toContain("ultimaChaveSincroniaFoco = null;");
+    expect(fundo).toContain("jogador.role !== ultimoPapelJogador");
+  });
+
+  it("painel desenha com jogadores/quem em cache", () => {
+    expect(painel).toContain("jogadoresAtuais(),");
+    expect(painel).toContain("quemCacheado(),");
+    // Payload dos eventos alimenta o cache (sem leitura nova).
+    expect(painel).toContain("jogadoresCache = jogadores.map(");
+    expect(painel).toContain(
+      "quemCache = { id: jogador.id, papel: jogador.role };");
+    // getPlayers só dentro do cache; ação continua relendo quem.
+    expect(painel.match(/OBR\.party\.getPlayers/g)).toHaveLength(1);
+  });
+
+  it("reconciliação: cópias e limites só quando precisa", () => {
+    expect(fundo).toContain("fichasPrecisamTratarCopias(");
+    expect(fundo).toContain("cacheLimitesToken.get(token.id)");
+    expect(fundo).toContain("chaveLimitesToken(");
+    expect(fundo).toContain("cacheLimitesToken.clear();");
+  });
+
+  it("código morto removido e comentário do pulso corrigido", () => {
+    expect(editor).not.toContain("function escapar");
+    expect(painel).not.toContain("acoesPorCategoria,");
+    expect(fundo).not.toContain(
+      "fundo, painel e editor ignoram os itens indicadores");
+    expect(fundo).toContain("NÃO a opacidade (impressaoItensSemPulso)");
+  });
+});
