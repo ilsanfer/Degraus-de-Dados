@@ -23,10 +23,11 @@ describe("título do painel estreito", () => {
 });
 
 describe("v0.7.0: painel resumido, recursos editáveis e log interno", () => {
-  it("painel semitransparente de verdade (alpha baixo, fundo transparente)", () => {
+  it("painel semitransparente de verdade (fundo transparente atrás)", () => {
     const m = css.match(/\.painel \{[^}]*background:rgba\(18,18,24,([0-9.]+)\)/);
     expect(m).not.toBeNull();
-    expect(Number(m![1])).toBeLessThanOrEqual(0.45);
+    // Alpha .68 = blur leve (opção B, v0.11.4); antes .42.
+    expect(Number(m![1])).toBe(0.68);
     expect(css).toContain("background: transparent !important");
     expect(css).not.toContain("log-flutuante");
   });
@@ -387,5 +388,24 @@ describe("v0.11.3: auditoria de leveza (ganhos restantes)", () => {
     expect(fundo).not.toContain(
       "fundo, painel e editor ignoram os itens indicadores");
     expect(fundo).toContain("NÃO a opacidade (impressaoItensSemPulso)");
+  });
+});
+
+describe("v0.11.4: blur leve (opção B escolhida pelo Mestre)", () => {
+  it("vidro uniforme: fundo .68, blur(4px) saturate(1.1), sombra .6", () => {
+    // Painel da iniciativa e casca das guias (Ficha/Bastidores).
+    for (const seletor of ["\\.painel", "\\.painel-shell"]) {
+      const bloco = css.match(new RegExp(seletor + " \\{[^}]*\\}"))?.[0] ?? "";
+      expect(bloco).toContain("background:rgba(18,18,24,.68)");
+      expect(bloco).toContain("backdrop-filter:blur(4px) saturate(1.1)");
+      expect(bloco).toContain("-webkit-backdrop-filter:blur(4px) saturate(1.1)");
+      expect(bloco).toContain("text-shadow:0 1px 3px rgba(0,0,0,.6)");
+    }
+    // O vidro antigo (caro) não volta em lugar nenhum.
+    expect(css).not.toContain("rgba(18,18,24,.42)");
+    expect(css).not.toContain("backdrop-filter:blur(10px)");
+    expect(css).not.toContain("backdrop-filter:blur(4px) saturate(1.15)");
+    // Barrinhas do editor já eram quase opacas, sem blur: intocadas.
+    expect(css).toContain("background:rgba(31,35,43,.92)");
   });
 });

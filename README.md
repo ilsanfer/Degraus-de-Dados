@@ -149,6 +149,23 @@ antigos nunca são apagados nos pushes):
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
 
+## v0.11.4 — blur leve (opção B)
+
+Escolha do Mestre entre quatro desenhos do vidro do painel
+(atual / blur leve / sem blur / translúcido seco): ficou a
+**opção B, blur leve**. Fundo `rgba(18,18,24,.68)` (antes .42),
+`backdrop-filter: blur(4px) saturate(1.1)` (antes
+`blur(10px) saturate(1.15)`) e sombra do texto
+`0 1px 3px rgba(0,0,0,.6)` (antes .75), uniforme no painel da
+iniciativa e na casca das guias (Ficha/Bastidores). Mantém o ar
+de vidro semitransparente e a leitura, cortando o custo de
+reborrar a área inteira do painel a cada quadro em que o fundo
+muda (ex.: animação da bandeja 3D do Dice+). As barrinhas do
+editor do token já eram quase opacas e sem blur — intocadas.
+Nada mais de desenho ou comportamento mudou; teste em
+`estilo.test.ts` trava os valores novos e impede o vidro antigo
+de voltar.
+
 ## v0.11.3 — auditoria e limpeza da etapa de leveza
 
 Fecha a etapa de leveza (v0.11.0–v0.11.2) com os ganhos seguros

@@ -33,16 +33,18 @@ button.pip-mini.aceso.pa{background:#f59e0b;border-color:#f59e0b}
 button.pip-mini.aceso.par{background:#22c55e;border-color:#22c55e}
 /* Painel de iniciativa: v0.7.1 um terço mais estreito (213 px),
    lista colapsável pela linha divisória, recursos editáveis na linha
-   e log dentro das opções. Semitransparente de verdade como as
-   barras nativas do Owlbear: vidro escuro translúcido (alpha baixo,
-   blur) sobre fundo transparente — alpha alto lia como opaco. */
+   e log dentro das opções. Vidro escuro translúcido sobre fundo
+   transparente. Blur leve (opção B escolhida pelo Mestre na
+   v0.11.4): fundo .68 + blur(4px) — mantém o ar de vidro sem
+   pagar o reborrar da área inteira a cada quadro (antes .42 +
+   blur(10px), caro durante a animação do Dice+). */
 html, body.painel-iniciativa, body.painel-iniciativa #app { background: transparent !important; }
 body.painel-iniciativa { overflow: hidden; }
 .painel { display:flex; flex-direction:column; height:100vh; box-sizing:border-box;
-  background:rgba(18,18,24,.42); border:1px solid rgba(255,255,255,.18);
+  background:rgba(18,18,24,.68); border:1px solid rgba(255,255,255,.18);
   border-radius:12px; box-shadow:0 4px 18px rgba(0,0,0,.30); overflow:hidden;
-  backdrop-filter:blur(10px) saturate(1.15); -webkit-backdrop-filter:blur(10px) saturate(1.15);
-  text-shadow:0 1px 3px rgba(0,0,0,.75); }
+  backdrop-filter:blur(4px) saturate(1.1); -webkit-backdrop-filter:blur(4px) saturate(1.1);
+  text-shadow:0 1px 3px rgba(0,0,0,.6); }
 /* Colapsado: só o topo, sem área vazia enquanto o popover encolhe. */
 .painel.lista-colapsada { height:auto; }
 .topo { flex:0 0 auto; padding:6px 6px 5px; background:rgba(255,255,255,.04); }
@@ -177,10 +179,10 @@ button.mini-pip.aceso.par { background:#22c55e; border-color:#22c55e; }
 /* Etapa 3: guias Ficha | Iniciativa | Bastidores. A iniciativa mantém
    213 px e o layout consolidado; ficha/bastidores expandem o painel. */
 .painel-shell { display:flex; flex-direction:column; height:100vh; box-sizing:border-box;
-  background:rgba(18,18,24,.42); border:1px solid rgba(255,255,255,.18);
+  background:rgba(18,18,24,.68); border:1px solid rgba(255,255,255,.18);
   border-radius:12px; box-shadow:0 4px 18px rgba(0,0,0,.30); overflow:hidden;
-  backdrop-filter:blur(10px) saturate(1.15); -webkit-backdrop-filter:blur(10px) saturate(1.15);
-  text-shadow:0 1px 3px rgba(0,0,0,.75); }
+  backdrop-filter:blur(4px) saturate(1.1); -webkit-backdrop-filter:blur(4px) saturate(1.1);
+  text-shadow:0 1px 3px rgba(0,0,0,.6); }
 .guias { flex:0 0 auto; display:grid; grid-template-columns:1fr 1fr 1.15fr; gap:3px;
   padding:4px; background:rgba(255,255,255,.05); }
 .guias button { min-height:26px; padding:2px 3px; font-size:11.5px; font-weight:700;
