@@ -21,6 +21,11 @@ import {
   atualizarCombate, concluirComFolego, donoIdDoToken, lerCombate, quemAtual,
 } from "./combate";
 import { marcaObsoleta, type MarcaIndicador as Marca } from "./reconciliacao";
+import {
+  camadaInicial, editorAbriu, editorFechou, logAbriu, logFechou,
+  painelAbriuNaFrente, painelFechou, precisaLevantarPainel,
+  precisaReempilharAposLog,
+} from "./camada";
 
 const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: number) => {
   const passos = Math.max(2, Math.round(Math.abs(fim - inicio) / 6));
@@ -236,7 +241,31 @@ let focoLocal: string | null = null;
 // aberto — e numa janela curta após abrir/fechar — seleção vazia NÃO
 // limpa o foco. Se a desseleção chegar antes do evento do painel, o
 // foco recém-limpo é lembrado e restaurado na transição do painel.
-let painelAberto = false;
+// Camada painel × barrinhas (src/camada.ts): a API do Owlbear não tem
+// z-index nem garantia de empilhamento, então o painel é sempre o
+// último popover aberto, como popover novo (id rotativo) e hidePaper,
+// igual às barrinhas. Operações de UI são serializadas numa fila para
+// eventos concorrentes (seleção, ação, menu, broadcast) nunca
+// intercalarem aberturas e deixarem as barrinhas por último.
+let camada = camadaInicial();
+let filaUI: Promise<void> = Promise.resolve();
+function enfileirarUI(tarefa: () => Promise<void>): Promise<void> {
+  const execucao = filaUI.then(tarefa, tarefa);
+  filaUI = execucao.catch(() => undefined);
+  return execucao;
+}
+let temporizadorLevantar: ReturnType<typeof setTimeout> | null = null;
+function agendarLevantarPainel(atrasoMs: number) {
+  if (temporizadorLevantar !== null) clearTimeout(temporizadorLevantar);
+  temporizadorLevantar = setTimeout(() => {
+    temporizadorLevantar = null;
+    // Levantar = abrir o painel de novo, por último e com id novo:
+    // barrinhas continuam abertas, só ficam atrás do painel.
+    enfileirarUI(async () => {
+      if (precisaLevantarPainel(camada)) await abrirPainelInterno();
+    }).catch(() => undefined);
+  }, atrasoMs);
+}
 let ultimaTransicaoPainelEm: number | null = null;
 let focoRecemLimpo: { tokenId: string; em: number } | null = null;
 
@@ -260,7 +289,7 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
   if (focoLocal && combate.agindoId === focoLocal && unico !== focoLocal) {
     const selecaoVazia = !selecao || selecao.length === 0;
     if (selecaoVazia && devePreservarFocoPainel(
-      painelAberto, ultimaTransicaoPainelEm, Date.now())) {
+      camada.painelAberto, ultimaTransicaoPainelEm, Date.now())) {
       return; // painel abriu/fechou: preserva foco/agindo
     }
     const limpo = focoLocal;
@@ -274,22 +303,32 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
 }
 
 /**
- * Painel e log como popovers customizados: a API não tem z-index, a
- * ordem de abertura é a camada. O painel é (re)aberto DEPOIS das
- * barrinhas do token, então elas ficam atrás dele sem recolher
- * (decisão do usuário). Clicar no ícone da ação alterna o painel: o
- * popover da ação abre e é fechado na hora, quem aparece é o nosso.
+ * Painel e log como popovers customizados. Docs oficiais (Popover/
+ * Action) não expõem z-index nem ordem de empilhamento — só abrir,
+ * fechar e redimensionar. Reabrir o painel no mesmo id depois das
+ * barrinhas NÃO bastou (bug visto pelo usuário: barrinhas acima do
+ * painel, inclusive abrindo o menu com zoom sobre token selecionado).
+ * Defesa estrutural: painel hidePaper igual às barrinhas (cartão
+ * próprio no CSS), sempre aberto por último como popover novo com id
+ * rotativo (o antigo fecha depois que o novo abre) e UI serializada.
+ * Clicar no ícone da ação alterna o painel: o popover da ação abre e
+ * é fechado na hora, quem aparece é o nosso, por último.
  */
 let logAberto = false;
+let tokenEditorAtual: Item | null = null;
 let logMinimizado = false;
 let logSuprimidoRodada: number | null = null;
+let sequenciaPainel = 0;
+let idPainelAtual: string | null = null;
 
-async function abrirPainel() {
+async function abrirPainelInterno() {
   const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
-  painelAberto = true;
+  sequenciaPainel += 1;
+  const novoId = `${POPOVER_PAINEL}-${sequenciaPainel}`;
   ultimaTransicaoPainelEm = Date.now();
-  await OBR.popover.open({
-    id: POPOVER_PAINEL,
+  try {
+    await OBR.popover.open({
+    id: novoId,
     url: `/Degraus-de-Dados/index.html?v=${VERSAO}`,
     width: LARGURA_PAINEL,
     height: Math.max(320, Math.min(ALTURA_PAINEL, alturaTela - 72)),
@@ -297,19 +336,34 @@ async function abrirPainel() {
     anchorPosition: { left: 12, top: 56 },
     anchorOrigin: { horizontal: "LEFT", vertical: "TOP" },
     transformOrigin: { horizontal: "LEFT", vertical: "TOP" },
+    hidePaper: true,
     disableClickAway: true,
     marginThreshold: 0,
-  }).catch(() => undefined);
+    });
+  } catch (erro) {
+    // Falha ao abrir não pode marcar o painel como aberto/na frente:
+    // estado continua o anterior e o próximo clique tenta de novo.
+    console.error("Degraus: painel não abriu", erro);
+    return;
+  }
+  const antigo = idPainelAtual;
+  idPainelAtual = novoId;
+  camada = painelAbriuNaFrente(camada);
+  if (antigo && antigo !== novoId) {
+    await OBR.popover.close(antigo).catch(() => undefined);
+  }
 }
 
-async function fecharPainel() {
-  painelAberto = false;
+async function fecharPainelInterno() {
+  camada = painelFechou(camada);
   ultimaTransicaoPainelEm = Date.now();
-  await OBR.popover.close(POPOVER_PAINEL).catch(() => undefined);
+  const id = idPainelAtual;
+  idPainelAtual = null;
+  if (id) await OBR.popover.close(id).catch(() => undefined);
   await aoMudarPainel(false);
 }
 
-async function abrirLog() {
+async function abrirLogInterno() {
   const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
   const altura = logMinimizado ? ALTURA_LOG_MINIMIZADO : ALTURA_LOG;
   logAberto = true;
@@ -326,10 +380,22 @@ async function abrirLog() {
     disableClickAway: true,
     marginThreshold: 0,
   }).catch(() => undefined);
+  camada = logAbriu(camada);
+  // Log é o mais discreto: nunca sobrepõe barrinhas nem painel.
+  // Sem z-index, abrir por último o poria na frente — então, se ele
+  // ficou na frente, reempilha na ordem editor -> painel (painel por
+  // último, como sempre). Minimizar/expandir passa por aqui também.
+  if (precisaReempilharAposLog(camada)) {
+    if (camada.editorAberto && tokenEditorAtual) {
+      await abrirEditorInterno(tokenEditorAtual).catch(() => undefined);
+    }
+    if (camada.painelAberto) await abrirPainelInterno();
+  }
 }
 
-async function fecharLog() {
+async function fecharLogInterno() {
   logAberto = false;
+  camada = logFechou(camada);
   await OBR.popover.close(POPOVER_LOG).catch(() => undefined);
 }
 
@@ -338,13 +404,17 @@ async function fecharLog() {
  * foi fechado), fecha ao encerrar/sair de combate. Fechar manualmente
  * suprime até a próxima rodada; o 📜 do painel reabre na hora.
  */
-async function sincronizarLog(combate: Combate) {
-  if (combate.fase !== "combate") {
-    logSuprimidoRodada = null;
-    if (logAberto) await fecharLog();
-    return;
-  }
-  if (!logAberto && logSuprimidoRodada !== combate.rodada) await abrirLog();
+function sincronizarLog(combate: Combate) {
+  // Enfileirado como toda UI; quem chama não aguarda (pode estar
+  // dentro da própria fila, ex.: fechar painel -> aoMudarCombate).
+  enfileirarUI(async () => {
+    if (combate.fase !== "combate") {
+      logSuprimidoRodada = null;
+      if (logAberto) await fecharLogInterno();
+      return;
+    }
+    if (!logAberto && logSuprimidoRodada !== combate.rodada) await abrirLogInterno();
+  }).catch(() => undefined);
 }
 
 /**
@@ -380,12 +450,15 @@ async function aoMudarPainel(aberto: boolean) {
   }
 }
 
-async function fecharEditor() {
+async function fecharEditorInterno() {
+  camada = editorFechou(camada);
+  tokenEditorAtual = null;
   await Promise.all(POPOVERS_EDITOR.map((id) =>
     OBR.popover.close(id).catch(() => undefined)));
 }
 
-async function abrirEditor(token: Item) {
+async function abrirEditorInterno(token: Item) {
+  tokenEditorAtual = token;
   const limites = await OBR.scene.items.getItemBounds([token.id]);
   const [minTela, maxTela] = await Promise.all([
     OBR.viewport.transformPoint(limites.min),
@@ -421,24 +494,29 @@ async function abrirEditor(token: Item) {
       width: LARGURA_BARRA_ACOES, height: ALTURA_BARRA_ACOES_FECHADA,
       anchorPosition: { left: pos.acoes.x, top: pos.acoes.y } }),
   ]);
+  camada = editorAbriu(camada);
+  // Painel aberto fica atrás das barrinhas recém-abertas: levantar
+  // assim que o editor avisar que carregou (editor-pronto, 80 ms de
+  // coalescência para as três partes) ou, se o aviso se perder, em
+  // 300 ms. Barrinhas não recolhem — só ficam atrás do painel.
+  if (precisaLevantarPainel(camada)) agendarLevantarPainel(300);
 }
 
-async function aoMudarSelecao(selecao: string[] | undefined) {
+async function aoMudarSelecaoInterno(selecao: string[] | undefined) {
   const chave = (selecao ?? []).join(",");
   if (chave === ultimaSelecao) return;
   ultimaSelecao = chave;
   await sincronizarFocoIniciativa(selecao);
   if (!selecao || selecao.length !== 1 || !(await OBR.scene.isReady())) {
-    await fecharEditor();
+    await fecharEditorInterno();
     return;
   }
   const [token] = await OBR.scene.items.getItems<Item>([selecao[0]]);
   if (!token || token.layer !== "CHARACTER" || !token.metadata[CHAVE_RECURSOS]) {
-    await fecharEditor();
+    await fecharEditorInterno();
     return;
   }
-  await abrirEditor(token);
-  if (painelAberto) await abrirPainel();
+  await abrirEditorInterno(token);
 }
 
 async function concluirPeloMenu(token: Item, modo: ModoConcluir) {
@@ -481,7 +559,7 @@ OBR.onReady(async () => {
       label: "Adicionar à iniciativa",
       filter: { roles: ["GM"], every: [{ key: "layer", value: "CHARACTER" }] },
     }],
-    onClick: async (contexto) => {
+    onClick: (contexto) => enfileirarUI(async () => {
       const ids = contexto.items.filter((i) => i.layer === "CHARACTER").map((i) => i.id);
       const antes = await lerCombate();
       const novo = await atualizarCombate((atual) => adicionarParticipantes(atual, ids));
@@ -496,8 +574,8 @@ OBR.onReady(async () => {
       } else {
         await OBR.notification.show("Estes tokens já estão na iniciativa.", "INFO");
       }
-      await abrirPainel();
-    },
+      await abrirPainelInterno();
+    }),
   });
   for (const modo of ["passar", "perder"] as ModoConcluir[]) {
     await OBR.contextMenu.create({
@@ -520,7 +598,7 @@ OBR.onReady(async () => {
       label: "☰ Opções do plugin",
       filter: { every: [{ key: "layer", value: "CHARACTER" }] },
     }],
-    onClick: async () => { await abrirPainel(); },
+    onClick: () => enfileirarUI(abrirPainelInterno),
   });
   await OBR.contextMenu.create({
     id: `${ID}/editor`,
@@ -530,12 +608,14 @@ OBR.onReady(async () => {
       filter: { every: [{ key: "layer", value: "CHARACTER" }] },
     }],
     // Sem embed: clicar no item abre as mesmas três barrinhas junto ao token.
-    onClick: async (contexto) => {
+    onClick: (contexto) => enfileirarUI(async () => {
       const token = contexto.items.find((i) => i.layer === "CHARACTER");
-      if (token) await abrirEditor(token);
-    },
+      if (token) await abrirEditorInterno(token);
+    }),
   });
-  OBR.player.onChange((jogador) => { aoMudarSelecao(jogador.selection); });
+  OBR.player.onChange((jogador) => {
+    enfileirarUI(() => aoMudarSelecaoInterno(jogador.selection)).catch(() => undefined);
+  });
   await reconciliar();
   OBR.scene.items.onChange(() => { reconciliar(); });
   // Iniciativa mudou: redesenha as luzes, mostra a rodada no selo do
@@ -546,23 +626,43 @@ OBR.onReady(async () => {
   OBR.scene.onMetadataChange((metadados) => {
     aoMudarCombate(normalizarCombate(metadados[CHAVE_INICIATIVA]));
   });
-  OBR.action.onOpenChange(async (aberto) => {
+  OBR.action.onOpenChange((aberto) => {
     if (!aberto) return;
-    await OBR.action.close().catch(() => undefined);
-    if (painelAberto) await fecharPainel();
-    else { await abrirPainel(); await aoMudarPainel(true); }
+    // Abrir o menu com zoom sobre token selecionado: fechar o popover
+    // da ação e abrir o nosso por último, na fila, depois de qualquer
+    // abertura de barrinhas já enfileirada — painel na frente.
+    enfileirarUI(async () => {
+      await OBR.action.close().catch(() => undefined);
+      if (camada.painelAberto) await fecharPainelInterno();
+      else { await abrirPainelInterno(); await aoMudarPainel(true); }
+    }).catch(() => undefined);
   });
-  OBR.broadcast.onMessage(CANAL_UI, async (evento) => {
+  OBR.broadcast.onMessage(CANAL_UI, (evento) => {
     const tipo = (evento.data as { tipo?: string } | null)?.tipo;
-    if (tipo === "painel-fechar") await fecharPainel();
-    else if (tipo === "log-alternar") {
-      if (logAberto) { logSuprimidoRodada = ultimaRodada; await fecharLog(); }
-      else { logSuprimidoRodada = null; await abrirLog(); }
-    } else if (tipo === "log-fechar") {
-      logSuprimidoRodada = ultimaRodada;
-      logAberto = false;
-    } else if (tipo === "log-minimizar") { logMinimizado = true; await abrirLog(); }
-    else if (tipo === "log-expandir") { logMinimizado = false; await abrirLog(); }
+    // Editor carregou/redimensionou: setWidth/setHeight tardio da
+    // barrinha de ações pode reempilhá-la acima do painel. Avisos das
+    // três partes são coalescidos num único levantamento.
+    if (tipo === "editor-pronto") {
+      if (precisaLevantarPainel(camada)) agendarLevantarPainel(80);
+      return;
+    }
+    if (tipo === "editor-redimensionou") {
+      camada = editorAbriu(camada);
+      if (precisaLevantarPainel(camada)) agendarLevantarPainel(80);
+      return;
+    }
+    enfileirarUI(async () => {
+      if (tipo === "painel-fechar") await fecharPainelInterno();
+      else if (tipo === "log-alternar") {
+        if (logAberto) { logSuprimidoRodada = ultimaRodada; await fecharLogInterno(); }
+        else { logSuprimidoRodada = null; await abrirLogInterno(); }
+      } else if (tipo === "log-fechar") {
+        logSuprimidoRodada = ultimaRodada;
+        logAberto = false;
+        camada = logFechou(camada);
+      } else if (tipo === "log-minimizar") { logMinimizado = true; await abrirLogInterno(); }
+      else if (tipo === "log-expandir") { logMinimizado = false; await abrirLogInterno(); }
+    }).catch(() => undefined);
   });
   lerCombate().then(aoMudarCombate).catch(() => undefined);
   OBR.scene.onReadyChange((pronta) => {

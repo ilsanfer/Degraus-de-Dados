@@ -1,6 +1,6 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import "./estilo.css";
-import { CANAL_UI, CHAVE_RECURSOS, POPOVER_PAINEL } from "./constantes";
+import { CANAL_UI, CHAVE_RECURSOS } from "./constantes";
 import { PADRAO, fracao, type Recursos } from "./recursos";
 import {
   ROTULO_ESTADO, contadores, encerrarCombate, estadoParticipante,
@@ -15,8 +15,9 @@ import {
 } from "./combate";
 
 /**
- * Painel do plugin (popover customizado aberto pelo fundo, para ficar
- * na frente das barrinhas do token): só combate, compacto — ícones
+ * Painel do plugin (popover customizado hidePaper aberto pelo fundo
+ * por último, com id rotativo, para ficar na frente das barrinhas do
+ * token — a API não tem z-index, ver src/camada.ts): só combate, compacto — ícones
  * onde a ação é intuitiva (▶ ↺ ■ ↩ ⇄ × 📜 ✕), texto onde é
  * específica (Preparar, Passar/Perder iniciativa). O log saiu daqui
  * para o popup do canto inferior esquerdo (src/log.ts).
@@ -25,6 +26,22 @@ import {
 
 const app = document.getElementById("app")!;
 document.body.classList.add("painel-iniciativa");
+
+// Render inicial imediato: sem isto o popover nasce vazio (papel branco/
+// preto do Owlbear) até a primeira leitura responder — e se ela travar
+// ou falhar, ficava assim até fechar e reabrir (bug do teste v0.5.0).
+// O desenho de verdade substitui este esqueleto, sem mudar o design.
+function desenharCarregando() {
+  app.innerHTML = `
+  <div class="painel">
+    <header class="topo">
+      <div class="titulo"><span>Degraus de Dados</span>
+      <span class="estado-combate">Carregando…</span></div>
+    </header>
+    <main class="lista-combate"><p class="vazio grande">Lendo a cena…</p></main>
+  </div>`;
+}
+desenharCarregando();
 
 let detentorInicial: Grupo = "aliados";
 let mensagem = "";
@@ -74,7 +91,7 @@ function recursosHtml(r: Recursos) {
   </span>`;
 }
 
-async function desenhar() {
+async function desenharUmaVez() {
   const minhaGeracao = ++geracaoDesenho;
   const rolagemAnterior = document.querySelector(".lista-combate")?.scrollTop ?? 0;
   const [combate, tokens, quem, selecao] = await Promise.all([
@@ -251,9 +268,10 @@ async function desenhar() {
     OBR.broadcast.sendMessage(CANAL_UI, { tipo: "log-alternar" },
       { destination: "LOCAL" }).catch(() => undefined));
   document.getElementById("fechar")?.addEventListener("click", async () => {
+    // Quem fecha é o fundo: o id do painel é rotativo (camada), então
+    // fechar um id fixo aqui fecharia o popover errado ou nenhum.
     await OBR.broadcast.sendMessage(CANAL_UI, { tipo: "painel-fechar" },
       { destination: "LOCAL" }).catch(() => undefined);
-    await OBR.popover.close(POPOVER_PAINEL).catch(() => undefined);
   });
 
   const concluir = (modo: ModoConcluir) => async () => {
@@ -338,11 +356,40 @@ async function desenhar() {
   });
 }
 
-OBR.onReady(async () => {
-  await desenhar();
+/**
+ * Desenhar nunca pode prender o painel no esqueleto: leitura que falha
+ * ou demora demais (cena ainda não pronta na primeira abertura) agenda
+ * nova tentativa, e os ouvintes são registrados de imediato — antes
+ * eles ficavam atrás do primeiro `await desenhar()`, então uma leitura
+ * travada matava também os eventos que redesenhariam o painel.
+ */
+let tentativasDesenho = 0;
+let redesenhoAgendado: ReturnType<typeof setTimeout> | null = null;
+async function desenhar() {
+  try {
+    await Promise.race([
+      desenharUmaVez(),
+      new Promise((_, rejeitar) =>
+        setTimeout(() => rejeitar(new Error("leitura demorou")), 3000)),
+    ]);
+    tentativasDesenho = 0;
+  } catch (erro) {
+    console.error("Degraus: painel não desenhou, tentará de novo", erro);
+    if (tentativasDesenho < 10 && redesenhoAgendado === null) {
+      tentativasDesenho += 1;
+      redesenhoAgendado = setTimeout(() => {
+        redesenhoAgendado = null;
+        desenhar();
+      }, 600);
+    }
+  }
+}
+
+OBR.onReady(() => {
   OBR.scene.onMetadataChange(() => { desenhar(); });
   OBR.scene.items.onChange(() => { desenhar(); });
   OBR.player.onChange(() => { desenhar(); });
   OBR.party.onChange(() => { desenhar(); });
   OBR.scene.onReadyChange((pronta) => { if (pronta) desenhar(); });
+  desenhar();
 });

@@ -1,7 +1,7 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import "./estilo.css";
 import {
-  ALTURA_BARRA_ACOES_ABERTA, ALTURA_BARRA_ACOES_FECHADA, CHAVE_RECURSOS,
+  ALTURA_BARRA_ACOES_ABERTA, ALTURA_BARRA_ACOES_FECHADA, CANAL_UI, CHAVE_RECURSOS,
   LARGURA_BARRA_ACOES, LARGURA_BARRA_ACOES_ABERTA, POPOVER_ACOES,
 } from "./constantes";
 import {
@@ -170,6 +170,10 @@ async function desenhar() {
   document.getElementById("expandir")?.addEventListener("click", async () => {
     expandido = !expandido;
     await desenhar();
+    // Redimensionar a barrinha pode reempilhá-la acima do painel
+    // (a API não tem z-index): avisa o fundo para levantar o painel.
+    await OBR.broadcast.sendMessage(CANAL_UI, { tipo: "editor-redimensionou" },
+      { destination: "LOCAL" }).catch(() => undefined);
   });
 
   app.querySelectorAll<HTMLInputElement>("input.valor-mini").forEach((input) => {
@@ -250,6 +254,10 @@ async function desenhar() {
 
 OBR.onReady(async () => {
   await desenhar();
+  // Carregou e desenhou (inclusive setWidth/setHeight da parte de
+  // ações): o fundo levanta o painel para a frente das barrinhas.
+  await OBR.broadcast.sendMessage(CANAL_UI, { tipo: "editor-pronto" },
+    { destination: "LOCAL" }).catch(() => undefined);
   // Os dois eventos respeitam a edição em andamento: redesenhar aqui
   // substituía o <input> focado e roubava o clique/digitação.
   OBR.player.onChange(() => { if (!salvando && !ignorarRedesenho()) desenhar(); });

@@ -327,6 +327,19 @@ describe("v0.5.0: preparar, fôlego, log e visibilidade", () => {
     expect(log.some((h) => h.includes("A1 perdeu"))).toBe(false);
   });
 
+  it("log não repete a frase da iniciativa quando falta elegível", () => {
+    let c = emCombate();
+    c = concluirTurno(c, "a1", "passar", "A1")!;
+    c = concluirTurno(c, "a2", "passar", "A2")!; // Aliados sem elegíveis
+    expect(c.detentor).toBe("ameacas");
+    const ultima = historicoRodadaAtual(c).at(-1)!;
+    expect(ultima).toContain("sem elegíveis");
+    expect(ultima.split("iniciativa com")).toHaveLength(2); // uma vez só
+    // Eco já gravado (entrada idêntica seguida) aparece uma vez no log.
+    const comEco = { ...c, historico: [...c.historico, c.historico.at(-1)!] };
+    expect(historicoRodadaAtual(comEco)).toEqual(historicoRodadaAtual(c));
+  });
+
   it("oculto só o mestre vê; recurso de Ameaça jogador não vê", () => {
     expect(podeVerParticipante(false, "PLAYER")).toBe(false);
     expect(podeVerParticipante(false, "GM")).toBe(true);

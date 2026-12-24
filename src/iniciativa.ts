@@ -148,8 +148,11 @@ const fotoDe = (c: FotoCombate): FotoCombate => ({
  */
 export function historicoRodadaAtual(c: Combate): string[] {
   const prefixo = `R${c.rodada} · `;
-  return c.historico.filter((h) => h.startsWith(prefixo))
+  const entradas = c.historico.filter((h) => h.startsWith(prefixo))
     .map((h) => h.slice(prefixo.length));
+  // Entrada idêntica repetida em seguida é eco de escrita/evento, não
+  // dois fatos: o log mostra uma vez (limpa também histórico já gravado).
+  return entradas.filter((h, i) => h !== entradas[i - 1]);
 }
 
 /** Aplica transição registrando foto anterior e motivo no histórico. */
@@ -424,8 +427,12 @@ export function concluirTurno(
 
   foto.detentor = desejado;
   const nota = corrigirDetentor(foto);
+  // Com nota, ela já diz com quem ficou a iniciativa ("sem elegíveis,
+  // iniciativa com X"): repetir a frase aqui duplicava no log.
   return transitar(c, foto,
-    `${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor ?? desejado)}${nota}`,
+    nota
+      ? `${nome} ${verbo}${nota}`
+      : `${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor ?? desejado)}`,
     folegoAntes);
 }
 

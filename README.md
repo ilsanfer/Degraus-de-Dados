@@ -61,11 +61,24 @@ volta-se para ela. Caminho de retorno preservado no repositório
   Ameaças.
 - **Log (v0.5.0):** popup minimizável no canto inferior esquerdo,
   só histórico da rodada atual; abre ao iniciar o combate.
-- **Camada (v0.5.0):** painel e log são popovers customizados; como
-  a API não tem z-index, o painel é reaberto depois das barrinhas do
-  token e fica na frente — barrinhas atrás, sem recolher. Ícone da
-  ação alterna o painel. Interface compacta: ícones onde intuitivo,
-  texto onde específico (Preparar, Passar/Perder iniciativa).
+- **Camada (v0.5.0, corrigida na v0.5.1):** a documentação do
+  Owlbear (Popover/Action) não expõe z-index nem ordem de
+  empilhamento, e reabrir o painel no mesmo id depois das barrinhas
+  não bastou — elas continuavam acima, inclusive abrindo o menu com
+  zoom sobre token selecionado. Agora o painel é hidePaper igual às
+  barrinhas (cartão próprio no CSS), sempre aberto por último como
+  popover novo com id rotativo, com operações de UI serializadas e
+  levantamento repetido quando o editor carrega/redimensiona:
+  painel na frente, barrinhas atrás, sem recolher. Ícone da ação
+  alterna o painel. Interface compacta: ícones onde intuitivo, texto
+  onde específico (Preparar, Passar/Perder iniciativa).
+- **v0.5.1:** log sem frase repetida e painel sem abrir em branco/
+  preto na primeira vez (render inicial imediato + nova tentativa),
+  junto da correção de camada acima. Log menor (252×132) e sempre
+  atrás das barrinhas e do painel — abrir/minimizar/expandir o log
+  reempilha editor e painel depois dele, sem sobrepor menus. Painel
+  mais estreito (320 px) e painel/log semitransparentes como as
+  barras nativas do Owlbear (vidro escuro translúcido com blur).
 - Sem reforço no meio do combate nesta etapa. Estado nos metadados da
   cena como JSON atômico; toda escrita relê e valida o estado mais
   novo. Token apagado sai da iniciativa na reconciliação do mestre.
