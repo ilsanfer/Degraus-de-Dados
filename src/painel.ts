@@ -1,6 +1,7 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import "./estilo.css";
-import { CANAL_UI, CHAVE_RECURSOS } from "./constantes";
+import { CANAL_UI, CHAVE_INDICADOR, CHAVE_RECURSOS } from "./constantes";
+import { impressaoItensSemPulso } from "./reconciliacao";
 import {
   PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
   podeEditar, type Recursos, type Recurso,
@@ -26,7 +27,12 @@ import {
  * específica (Preparar, Passar/Perder iniciativa). v0.7.0: um terço
  * mais estreito, lista colapsável pela linha divisória abaixo do
  * topo, recursos editáveis na própria linha e log de volta aqui
- * dentro, colapsado nas opções do plugin.
+ * dentro, colapsado nas opções do plugin. v0.7.1: layout refeito
+ * em grades proporcionais aos 213 px (controles em 6 colunas que
+ * fecham toda linha, PV/PM em linhas de largura total, nome com o
+ * espaço que sobra) — nada de largura herdada dos 320 px gerando
+ * espaço morto ou texto oculto;
+ * colapsar reabre o popover já encolhido e log só desta mesa/sessão.
  * Token oculto não aparece para jogador; recurso de Ameaça também não.
  */
 
@@ -41,8 +47,8 @@ function desenharCarregando() {
   app.innerHTML = `
   <div class="painel">
     <header class="topo">
-      <div class="titulo"><span class="nome-plugin">Degraus de Dados</span>
-      <span class="estado-combate">Carregando…</span></div>
+      <div class="titulo"><span class="titulo-textos"><span class="nome-plugin">Degraus de Dados</span>
+      <span class="estado-combate">Carregando…</span></span></div>
     </header>
     <main class="lista-combate"><p class="vazio grande">Lendo a cena…</p></main>
   </div>`;
@@ -71,18 +77,26 @@ function pedirAlturaDoConteudo() {
     painel.style.height = alturaAnterior;
     lista.style.flex = flexAnterior;
     lista.style.overflowY = overflowAnterior;
-    if (Math.abs(altura - ultimaAlturaPedida) <= 2) return;
+    const forcarReabrir = forcarReabrirProximaAltura;
+    if (!forcarReabrir && Math.abs(altura - ultimaAlturaPedida) <= 2) return;
+    forcarReabrirProximaAltura = false;
     ultimaAlturaPedida = altura;
     OBR.broadcast.sendMessage(CANAL_UI,
-      { tipo: "painel-altura", altura }, { destination: "LOCAL" })
+      { tipo: "painel-altura", altura, forcarReabrir,
+        colapsado: listaColapsada, opcoes: opcoesAbertas, log: logAberto },
+      { destination: "LOCAL" })
       .catch(() => undefined);
   });
 }
 let mensagem = "";
 let geracaoDesenho = 0;
-let opcoesAbertas = false;
-let listaColapsada = false;
-let logAberto = false;
+// Estado visual vem na URL quando o fundo reabre o popover (colapsar/
+// expandir e levantar camada): reabrir não pode descolapsar a lista.
+const parametrosPainel = new URLSearchParams(location.search);
+let opcoesAbertas = parametrosPainel.get("opcoes") === "1";
+let listaColapsada = parametrosPainel.get("colapsado") === "1";
+let logAberto = parametrosPainel.get("log") === "1";
+let forcarReabrirProximaAltura = false;
 // Editando um número de recurso na linha: redesenho não pode trocar
 // o DOM e destruir o input focado (mesmo cuidado do editor do token).
 let editandoRecurso = false;
@@ -122,6 +136,7 @@ function recursosHtml(tokenId: string, r: Recursos, editavel: boolean) {
   const desabilitado = editavel ? "" : "disabled";
   const barra = (recurso: "pv" | "pm", atual: number, max: number, rotulo: string) => `
     <span class="mini-recurso" title="${rotulo} ${atual}/${max}">
+      <span class="mini-rotulo">${rotulo}</span>
       <button class="mini-passo" data-recurso-passo="${tokenId}:${recurso}:-1" ${desabilitado}
         aria-label="tirar 1 de ${rotulo}">−</button>
       <span class="mini-trilha"><span class="mini-preenchimento ${recurso}"
@@ -143,7 +158,7 @@ function recursosHtml(tokenId: string, r: Recursos, editavel: boolean) {
       ).join("")}</span>`;
   return `<span class="recursos-linha">
     ${barra("pv", r.pv, r.pvMax, "PV")}${barra("pm", r.pm, r.pmMax, "PM")}
-    ${pips("pa", r.pa, r.paMax, "PA")}${pips("par", r.par, r.parMax, "PAr")}
+    <span class="linha-pips">${pips("pa", r.pa, r.paMax, "PA")}${pips("par", r.par, r.parMax, "PAr")}</span>
   </span>`;
 }
 
@@ -193,20 +208,19 @@ async function desenharUmaVez() {
               data-detentor="${g}" ${ehMestre ? "" : "disabled"}
               title="${rotuloGrupo(g)} abrem com a iniciativa">${rotuloGrupo(g)}</button>`).join("")}
         </span>
-        ${botao("iniciar", "▶", ehMestre && combate.participantes.length > 0,
-          ehMestre ? "Iniciar combate com o grupo escolhido" : "Só o mestre inicia o combate", "principal icone")}
+        ${botao("iniciar", "▶ Iniciar", ehMestre && combate.participantes.length > 0,
+          ehMestre ? "Iniciar combate com o grupo escolhido" : "Só o mestre inicia o combate", "principal iniciar")}
       ` : ""}
       ${botao("preparar", "⚙ Preparar", ehMestre,
         combate.fase === "combate"
           ? "Readicionar tokens Character que ficaram fora, sem reiniciar o combate"
-          : "Puxar todos os tokens da cena: mestre → Ameaças, jogadores → Aliados, com recursos")}
+          : "Puxar todos os tokens da cena: mestre → Ameaças, jogadores → Aliados, com recursos", "preparar")}
       ${botao("reiniciar", "↺", ehMestre && combate.participantes.length > 0,
         "Reiniciar: voltar à rodada 1 mantendo participantes e grupos", "icone")}
       ${botao("encerrar", "■", ehMestre && combate.fase !== "encerrado",
         "Encerrar: sair de combate e remover as luzes, sem apagar recursos", "icone")}
       ${botao("voltar-turno", "↩", ehMestre && combate.pilha.length > 0,
         "Voltar turno: desfaz a última transição, inclusive a virada de rodada e o fôlego", "icone")}
-      ${botao("fechar", "✕", true, "Fechar o painel", "icone")}
     </div>
     ${combate.fase === "combate" ? `
     <div class="acoes-turno">
@@ -236,11 +250,11 @@ async function desenharUmaVez() {
         const oculto = token && !token.visible
           ? `<span class="oculto" title="Oculto para os jogadores">👁‍🗨</span>` : "";
         return `
-        <div class="linha-participante estado-${estado} ${selecionados.has(p.tokenId) ? "selecionado" : ""}"
+        <div class="linha-participante estado-${estado} ${comanda ? "" : "sem-acoes"} ${selecionados.has(p.tokenId) ? "selecionado" : ""}"
              data-token="${p.tokenId}" title="${escapar(nome)} — ${ROTULO_ESTADO[estado]}">
           ${retrato(token, nome)}
-          <span class="nome-bloco"><span class="nome">${escapar(nome)} ${oculto}</span></span>
-          <span class="estado">${ROTULO_ESTADO[estado]}</span>
+          <span class="nome-bloco"><span class="nome">${escapar(nome)} ${oculto}</span>
+            <span class="estado">${ROTULO_ESTADO[estado]}</span></span>
           ${comanda ? `<button class="mini" data-mover="${p.tokenId}:${destino}"
               title="Mover para ${rotuloGrupo(destino)} (mantém o já agiu)">⇄</button>
             <button class="mini" data-remover="${p.tokenId}"
@@ -262,13 +276,13 @@ async function desenharUmaVez() {
     .filter((p) => !visivelParaMim(p.tokenId))
     .map((p) => tokens.get(p.tokenId)?.name)
     .filter((n): n is string => !!n);
-  const entradasLog = historicoRodadaAtual(combate)
+  const entradasLog = historicoRodadaAtual(combate, OBR.room.id)
     .filter((h) => !nomesOcultos.some((nome) => h.includes(nome)));
 
   app.innerHTML = `
   <div class="painel">
     <header class="topo">
-      <div class="titulo"><span class="nome-plugin">Degraus de Dados</span><span class="estado-combate">${cabecalhoEstado}</span></div>
+      <div class="titulo"><span class="titulo-textos"><span class="nome-plugin">Degraus de Dados</span><span class="estado-combate">${cabecalhoEstado}</span></span><button class="controle icone fechar" id="fechar" title="Fechar o painel" aria-label="Fechar o painel">✕</button></div>
       ${controles}
       ${mensagem ? `<div class="mensagem">${escapar(mensagem)}</div>` : ""}
     </header>
@@ -300,7 +314,7 @@ async function desenharUmaVez() {
         token é quem detém a ficha. Ao passar/perder o turno, o fôlego de
         combate recupera PA/PAr cheios de quem agiu.</p>
         ${ehMestre ? `
-        <div class="linha">
+        <div class="opcoes-botoes">
           <button class="controle" id="ativar">Ativar recursos no selecionado</button>
           <button class="controle" id="remover-recursos">Remover recursos</button>
         </div>` : `<p>Você comanda o token do qual é dono; o mestre comanda todos.</p>`}
@@ -412,6 +426,10 @@ async function desenharUmaVez() {
 
   document.getElementById("alternar-lista")?.addEventListener("click", () => {
     listaColapsada = !listaColapsada;
+    // setHeight sozinho mantinha a altura vazia no reteste: o fundo
+    // reabre o popover já na altura medida (estado vai na URL).
+    forcarReabrirProximaAltura = true;
+    ultimaAlturaPedida = 0;
     desenhar();
   });
   document.querySelector(".log-interno")?.addEventListener("toggle", (e) => {
@@ -541,7 +559,16 @@ async function desenhar() {
 
 OBR.onReady(() => {
   OBR.scene.onMetadataChange(() => { desenhar(); });
-  OBR.scene.items.onChange(() => { desenhar(); });
+  let ultimaImpressaoItens = "";
+  OBR.scene.items.onChange((itens) => {
+    // Pulso do anel de iniciativa escreve na cena a cada fase:
+    // redesenhar o painel nisso roubaria foco/rolagem em loop.
+    const impressao = impressaoItensSemPulso(
+      itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
+    if (impressao === ultimaImpressaoItens) return;
+    ultimaImpressaoItens = impressao;
+    desenhar();
+  });
   OBR.player.onChange(() => { desenhar(); });
   OBR.party.onChange(() => { desenhar(); });
   OBR.scene.onReadyChange((pronta) => { if (pronta) desenhar(); });

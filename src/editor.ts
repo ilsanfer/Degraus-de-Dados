@@ -1,9 +1,11 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import "./estilo.css";
 import {
-  ALTURA_BARRA_ACOES_ABERTA, ALTURA_BARRA_ACOES_FECHADA, CANAL_UI, CHAVE_RECURSOS,
+  ALTURA_BARRA_ACOES_ABERTA, ALTURA_BARRA_ACOES_FECHADA, CANAL_UI,
+  CHAVE_INDICADOR, CHAVE_RECURSOS,
   LARGURA_BARRA_ACOES, LARGURA_BARRA_ACOES_ABERTA, POPOVER_ACOES,
 } from "./constantes";
+import { impressaoItensSemPulso } from "./reconciliacao";
 import {
   PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
   normalizar, podeEditar, type Recursos, type Recurso,
@@ -261,7 +263,13 @@ OBR.onReady(async () => {
   // Os dois eventos respeitam a edição em andamento: redesenhar aqui
   // substituía o <input> focado e roubava o clique/digitação.
   OBR.player.onChange(() => { if (!salvando && !ignorarRedesenho()) desenhar(); });
-  OBR.scene.items.onChange(() => {
+  let ultimaImpressaoItens = "";
+  OBR.scene.items.onChange((itens) => {
+    // Pulso do anel de iniciativa não redesenha as barrinhas.
+    const impressao = impressaoItensSemPulso(
+      itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
+    if (impressao === ultimaImpressaoItens) return;
+    ultimaImpressaoItens = impressao;
     if (!salvando && !ignorarRedesenho()) desenhar();
   });
 });

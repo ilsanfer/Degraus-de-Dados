@@ -6,9 +6,11 @@ const painel = readFileSync("src/painel.ts", "utf8");
 const fundo = readFileSync("src/fundo.ts", "utf8");
 
 describe("título do painel estreito", () => {
-  it("nome do plugin não encolhe nem quebra; estado da rodada absorve", () => {
+  it("título e estado empilhados em 213 px, sem truncar", () => {
     expect(painel.match(/class="nome-plugin">Degraus de Dados/g)).toHaveLength(2);
-    expect(css).toContain(".nome-plugin { flex:0 0 auto; white-space:nowrap; }");
+    expect(css).toMatch(/\.titulo \{ display:grid; grid-template-columns:minmax\(0,1fr\) 26px;/);
+    expect(css).toMatch(/\.titulo-textos \{[^}]*flex-direction:column;/);
+    expect(css).not.toContain(".nome-plugin { flex:0 0 auto; white-space:nowrap; }");
     expect(css).toMatch(/\.estado-combate \{[^}]*min-width:0;[^}]*overflow-wrap:anywhere;/);
   });
 
@@ -45,9 +47,53 @@ describe("v0.7.0: painel resumido, recursos editáveis e log interno", () => {
 
   it("log dentro das opções, sem popup externo", () => {
     expect(painel).toContain('class="log-interno"');
-    expect(painel).toContain("historicoRodadaAtual(combate)");
+    expect(painel).toContain("historicoRodadaAtual(combate, OBR.room.id)");
     expect(painel).not.toContain("log-alternar");
     expect(fundo).not.toContain("abrirLogInterno");
     expect(fundo).not.toContain("log.html");
+  });
+});
+
+describe("v0.7.1: correções do reteste", () => {
+  it("nomes e caixas PV/PM cabem em 213 px sem truncar", () => {
+    // Nome quebra linha; reticências não voltam.
+    expect(css).toMatch(/\.nome-bloco \.nome \{[^}]*overflow-wrap:anywhere;/);
+    expect(css).not.toMatch(/\.nome-bloco \.nome \{[^}]*text-overflow:ellipsis/);
+    // Linha em grade proporcional: nome fica com tudo que sobra.
+    expect(css).toMatch(/\.linha-participante \{ display:grid; grid-template-columns:20px minmax\(0,1fr\) 20px 20px;/);
+    expect(css).toMatch(/\.linha-participante\.sem-acoes \{ grid-template-columns:20px minmax\(0,1fr\); \}/);
+    expect(css).toMatch(/\.nome-bloco \{[^}]*flex-wrap:wrap;/);
+    // PV/PM em linhas próprias de largura total, com rótulo e trilha larga.
+    expect(css).toMatch(/\.recursos-linha \{[^}]*display:grid; grid-template-columns:minmax\(0,1fr\);/);
+    expect(css).toMatch(/\.mini-recurso \{ display:grid; grid-template-columns:20px 16px minmax\(0,1fr\) 16px;/);
+    expect(painel).toContain('<span class="mini-rotulo">${rotulo}</span>');
+    expect(painel).toContain('class="linha-pips"');
+    expect(css).not.toContain("margin-left:26px");
+  });
+
+  it("botões em grade proporcional aos 213 px, sem espaço morto", () => {
+    // 6 colunas iguais fecham toda linha de controles nas duas fases.
+    expect(css).toMatch(/\.controles \{ display:grid; grid-template-columns:repeat\(6,minmax\(0,1fr\)\);/);
+    expect(css).toMatch(/\.segmentado \{ grid-column:span 4; display:grid;/);
+    expect(css).toMatch(/button\.controle\.iniciar \{ grid-column:span 2;/);
+    expect(css).toMatch(/button\.controle\.preparar \{ grid-column:span 3;/);
+    expect(painel).toContain('"principal iniciar"');
+    expect(painel).toContain('", "preparar")');
+    // Passar/Perder lado a lado, metade cada, texto inteiro.
+    expect(css).toMatch(/\.acoes-turno \{ display:grid; grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);/);
+    expect(css).not.toMatch(/button\.controle\.passar \{[^}]*flex:1 1 100%;/);
+    // Fechar mora no título; opções em grade de 2 colunas.
+    expect(painel).toContain('class="controle icone fechar" id="fechar"');
+    expect(css).toMatch(/\.opcoes-botoes \{ display:grid; grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);/);
+    // Flex-wrap de controles (larguras herdadas) não volta.
+    expect(css).not.toContain(".controles, .acoes-turno { display:flex; flex-wrap:wrap;");
+  });
+
+  it("colapsar reabre o popover encolhido, preservando o estado", () => {
+    expect(painel).toContain("forcarReabrirProximaAltura = true");
+    expect(painel).toContain('parametrosPainel.get("colapsado")');
+    expect(fundo).toContain("forcarReabrir");
+    expect(fundo).toContain("painelColapsadoAtual");
+    expect(fundo).toMatch(/forcarReabrir === true[\s\S]*abrirPainelInterno\(\)/);
   });
 });

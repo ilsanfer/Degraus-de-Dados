@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMBATE_VAZIO, JANELA_PRESERVAR_FOCO_MS, adicionarParticipantes,
-  concluirTurno, contadores, devePreservarFocoPainel, encerrarCombate,
+  COMBATE_VAZIO, ESTILO_LUZ_INICIATIVA, JANELA_PRESERVAR_FOCO_MS,
+  PULSO_LUZ_MS, adicionarParticipantes, concluirTurno, contadores,
+  devePreservarFocoPainel, encerrarCombate, opacidadePulso,
   estadoParticipante, focoRecenteValido, geometriaLuzIniciativa,
   iniciarCombate, luzVisivel, moverParticipante, normalizarCombate,
   podeComandar, reiniciarCombate, removerParticipantes, revisaoAceita,
@@ -263,11 +264,54 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
     }
   });
 
-  it("elegível é luz intermitente tracejada; agindo é contínua", () => {
-    expect(geometriaLuzIniciativa(140, false).traco.length).toBeGreaterThan(0);
+  it("anel contínuo nos dois estados, pulsante no tempo sem tracejado", () => {
+    // Correção do usuário: nada de anel serrilhado/tracejado.
+    expect(geometriaLuzIniciativa(140, false).traco).toEqual([]);
     expect(geometriaLuzIniciativa(140, true).traco).toEqual([]);
     expect(geometriaLuzIniciativa(140, true).opacidadeNucleo)
       .toBeGreaterThan(geometriaLuzIniciativa(140, false).opacidadeNucleo);
+    // Pulso: fase forte e fraca bem distintas; agindo com piso maior.
+    const elegivel = geometriaLuzIniciativa(140, false);
+    const agindo = geometriaLuzIniciativa(140, true);
+    expect(PULSO_LUZ_MS).toBeGreaterThanOrEqual(400);
+    expect(PULSO_LUZ_MS).toBeLessThanOrEqual(1000);
+    expect(opacidadePulso(elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, true))
+      .toBe(elegivel.opacidadeNucleo);
+    expect(opacidadePulso(elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, false))
+      .toBe(elegivel.opacidadeNucleoFraca);
+    expect(elegivel.opacidadeNucleoFraca).toBeLessThan(elegivel.opacidadeNucleo * 0.5);
+    expect(agindo.opacidadeNucleoFraca).toBeGreaterThan(elegivel.opacidadeNucleoFraca);
+    expect(agindo.opacidadeHaloFraca).toBeGreaterThan(elegivel.opacidadeHaloFraca);
+  });
+
+  it("anel amarelo saturado semitransparente, sem confundir com o grid", () => {
+    // Nada do amarelo pálido anterior, que lia como linha do grid.
+    for (const cor of [ESTILO_LUZ_INICIATIVA.halo,
+      ESTILO_LUZ_INICIATIVA.nucleoElegivel, ESTILO_LUZ_INICIATIVA.nucleoAgindo]) {
+      expect(["#ffe9a8", "#fff3c4", "#ffffff"]).not.toContain(cor);
+      // Amarelo saturado: R e G altos, B baixo.
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16));
+      expect(r).toBeGreaterThan(240);
+      expect(g).toBeGreaterThan(190);
+      expect(b).toBeLessThan(90);
+    }
+    const elegivel = geometriaLuzIniciativa(140, false);
+    const agindo = geometriaLuzIniciativa(140, true);
+    // Semitransparente nos dois estados, agindo mais evidente.
+    for (const geo of [elegivel, agindo]) {
+      expect(geo.opacidadeHalo).toBeGreaterThan(0.35);
+      expect(geo.opacidadeHalo).toBeLessThan(0.65);
+      expect(geo.opacidadeNucleo).toBeGreaterThan(0.8);
+      expect(geo.opacidadeNucleo).toBeLessThanOrEqual(0.95);
+      // Sombra de contraste também contida antes dos arcos (+12,5).
+      expect(geo.raio + geo.espessuraSombra / 2).toBeLessThan(70 + 12.5);
+      expect(geo.raio - geo.espessuraSombra / 2).toBeGreaterThan(70);
+    }
+    expect(agindo.espessuraNucleo).toBeGreaterThan(elegivel.espessuraNucleo);
+    expect(agindo.opacidadeHalo).toBeGreaterThan(elegivel.opacidadeHalo);
+    // Halo largo e núcleo grosso: não lê como linha fina do grid.
+    expect(elegivel.espessuraHalo).toBeGreaterThanOrEqual(10);
+    expect(elegivel.espessuraNucleo).toBeGreaterThanOrEqual(4.5);
   });
 });
 
@@ -416,5 +460,35 @@ describe("v0.6.0: clique no canvas e token que volta a Character", () => {
     // a1 virou Prop (existe, fora de Character): não é sumido.
     expect(participantesSumidos(c, new Set(["a1", "a2", "m1", "m2"]))).toEqual([]);
     expect(participantesSumidos(c, new Set(["a2", "m1", "m2"]))).toEqual(["a1"]);
+  });
+});
+
+describe("v0.7.1: log só desta mesa e desta sessão", () => {
+  it("iniciar/reiniciar/preparar limpa entradas da sessão anterior", () => {
+    let c = emCombate();
+    c = concluirTurno(c, "a1", "passar", "A1")!;
+    expect(historicoRodadaAtual(c).some((h) => h.includes("A1 passou"))).toBe(true);
+    const reiniciado = reiniciarCombate(c)!;
+    expect(historicoRodadaAtual(reiniciado)).toEqual(["Combate reiniciado na rodada 1"]);
+    const encerrado = encerrarCombate(c)!;
+    const recomecado = iniciarCombate(encerrado, "aliados")!;
+    expect(historicoRodadaAtual(recomecado))
+      .toEqual(["Combate iniciado — iniciativa com Aliados"]);
+  });
+
+  it("outra mesa e histórico legado não aparecem no log", () => {
+    let c = emCombate();
+    c = { ...c, logMesaId: "mesa-a" };
+    c = concluirTurno(c, "a1", "passar", "A1")!;
+    expect(historicoRodadaAtual(c, "mesa-a").some((h) => h.includes("A1 passou")))
+      .toBe(true);
+    expect(historicoRodadaAtual(c, "mesa-b")).toEqual([]);
+    const legado = normalizarCombate({
+      fase: "combate", rodada: 1, detentor: "aliados",
+      participantes: [{ tokenId: "a1", grupo: "aliados", agiu: false }],
+      historico: ["R1 · entrada de sessão anterior"],
+    });
+    expect(historicoRodadaAtual(legado)).toEqual([]);
+    expect(historicoRodadaAtual(legado, "mesa-a")).toEqual([]);
   });
 });

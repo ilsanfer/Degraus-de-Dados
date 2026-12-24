@@ -3,7 +3,8 @@
 Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
 Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
 Etapa 2 (iniciativa dinâmica) auditada e limpa na v0.5.3, com
-correções e arcos PA/PAr na v0.6.0 e menu resumido na v0.7.0:
+correções e arcos PA/PAr na v0.6.0, menu resumido na v0.7.0 e
+correções do reteste na v0.7.1:
 fôlego de combate, botão Preparar, recursos editáveis na iniciativa,
 ocultos/ameaças protegidos para jogadores e painel compacto
 semitransparente na frente das barrinhas do token.
@@ -39,11 +40,17 @@ volta-se para ela. Caminho de retorno preservado no repositório
   **iniciar** (com escolha do grupo que abre), **reiniciar**,
   **encerrar**, **passar turno** e **voltar turno** (desfaz inclusive
   a virada automática de rodada).
-- **Luz intermitente** (tracejada) entre a borda do token e os
-  arcos PV/PM dos elegíveis do grupo com a iniciativa — contida, sem
-  passar dos arcos nem afetar vizinhos; selecionar um mantém a luz
-  só nele, contínua e mais forte; quem já agiu fica sem luz até a
-  próxima rodada. Abrir/fechar o painel não desfaz o agindo.
+- **Anel de iniciativa amarelo semitransparente, contínuo e
+  pulsante no tempo** (intermitente por opacidade, sem tracejado)
+  entre a borda do token e os arcos PV/PM dos elegíveis do grupo
+  com a iniciativa — amarelo saturado com sombra de contraste para
+  não se confundir com as linhas do grid tático, contido sem passar
+  dos arcos nem afetar vizinhos; selecionar o ativo mantém o anel
+  só nele, mais grosso e com piso de opacidade maior; quem já agiu
+  fica sem anel até a próxima rodada. Abrir/fechar o painel não
+  desfaz o agindo. O pulso é escrito só pelo cliente do mestre e
+  não dispara redesenho de painel/editor (impressão digital que
+  ignora a opacidade do anel).
 - **Passar iniciativa**: o mesmo grupo continua escolhendo.
   **Perder iniciativa**: o outro grupo escolhe. Também pelo menu
   nativo do token. Rodada vira sozinha quando todos agiram; quem abre
@@ -115,6 +122,14 @@ volta-se para ela. Caminho de retorno preservado no repositório
   PA/PAr à direita mantidos como na v0.6.0. Log dentro do menu,
   colapsado nas opções; popup externo removido (o fundo fecha um
   popup de log que versão anterior tenha deixado aberto).
+- **v0.7.1 (correções do reteste da v0.7.0):** em 213 px, título e
+  estado empilhados, nomes quebram linha sem reticências e recursos
+  em grade 2×2 com caixas PV/PM de largura mínima — nada truncado.
+  Colapsar a lista reabre o popover já encolhido na altura do topo
+  (setHeight mantinha a altura vazia), preservando estado visual na
+  URL. Log vinculado à mesa (room) e à sessão/combate: preparar,
+  iniciar ou reiniciar limpa entradas anteriores, estado copiado de
+  outra mesa não mostra log dela e histórico legado fica fora.
 - Estado nos metadados da
   cena como JSON atômico; toda escrita relê e valida o estado mais
   novo. Token apagado sai da iniciativa na reconciliação do mestre.

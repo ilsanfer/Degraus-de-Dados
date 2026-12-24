@@ -30,6 +30,12 @@ export interface FotoCombate {
   agindoId: string | null;
   participantes: Participante[];
   folegoAntes?: FolegoAntes | null;
+  /** Mesa (room) à qual o log pertence; estado copiado de outra mesa
+   *  não mostra entradas da mesa anterior. */
+  logMesaId: string;
+  /** Sessão/combate do log: preparar/iniciar/reiniciar começa outra,
+   *  então entradas de sessões anteriores da mesma mesa somem. */
+  logSessaoId: string;
 }
 
 export interface Combate extends FotoCombate {
@@ -52,12 +58,25 @@ export const COMBATE_VAZIO: Combate = {
   revisao: 0,
   historico: [],
   pilha: [],
+  logMesaId: "",
+  logSessaoId: "",
 };
 
 const MAX_HISTORICO = 40;
 const MAX_PILHA = 24;
 const MAX_PARTICIPANTES = 200;
 const MAX_TEXTO_HISTORICO = 240;
+const MAX_ID_LOG = 80;
+let sequenciaLog = 0;
+
+/** Identidade de uma sessão de log (não é segredo, só separação). */
+export function novoIdLog(): string {
+  sequenciaLog += 1;
+  return `${Date.now().toString(36)}-${sequenciaLog.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const idLogValido = (v: unknown): string =>
+  typeof v === "string" ? v.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, MAX_ID_LOG) : "";
 
 export const outroGrupo = (g: Grupo): Grupo => (g === "aliados" ? "ameacas" : "aliados");
 export const rotuloGrupo = (g: Grupo) => (g === "aliados" ? "Aliados" : "Ameaças");
@@ -111,7 +130,8 @@ function normalizarFoto(bruto: unknown): FotoCombate | null {
       .find((g) => participantes.some((p) => p.grupo === g && !p.agiu)) ?? null
     : detentor;
   return { fase, rodada, detentor: fase === "combate" ? detentorRecuperado : null,
-    agindoId, participantes, folegoAntes };
+    agindoId, participantes, folegoAntes,
+    logMesaId: idLogValido(b.logMesaId), logSessaoId: idLogValido(b.logSessaoId) };
 }
 
 /** Aceita objeto, string JSON (forma gravada) ou lixo: sempre devolve válido. */
@@ -121,7 +141,8 @@ export function normalizarCombate(bruto: unknown): Combate {
     try { valor = JSON.parse(bruto); } catch { valor = null; }
   }
   const foto = normalizarFoto(valor) ?? {
-    fase: "preparando" as FaseCombate, rodada: 1, detentor: null, agindoId: null, participantes: [],
+    fase: "preparando" as FaseCombate, rodada: 1, detentor: null, agindoId: null,
+    participantes: [], logMesaId: "", logSessaoId: "",
   };
   const b = (valor && typeof valor === "object" ? valor : {}) as Partial<Combate>;
   const revisaoBruta = Math.round(Number(b.revisao));
@@ -150,14 +171,23 @@ const fotoDe = (c: FotoCombate): FotoCombate => ({
   agindoId: c.agindoId,
   participantes: c.participantes.map((p) => ({ ...p })),
   folegoAntes: c.folegoAntes ? { ...c.folegoAntes } : null,
+  logMesaId: c.logMesaId ?? "",
+  logSessaoId: c.logSessaoId ?? "",
 });
 
+const prefixoLog = (mesaId: string, sessaoId: string, rodada: number) =>
+  `${mesaId}|${sessaoId}|R${rodada} · `;
+
 /**
- * Histórico carimbado com a rodada ("R2 · ..."): o popup de log mostra
- * só a rodada atual. Entradas antigas sem carimbo ficam fora do log.
+ * Log só da rodada atual, desta mesa e desta sessão/combate.
+ * Entradas legadas (só "R2 · ..."), de outra mesa (estado copiado
+ * para mesa nova) ou de sessão anterior ficam fora — era isso que
+ * fazia o log mostrar sessões anteriores no reteste da v0.7.0.
  */
-export function historicoRodadaAtual(c: Combate): string[] {
-  const prefixo = `R${c.rodada} · `;
+export function historicoRodadaAtual(c: Combate, mesaAtualId = c.logMesaId): string[] {
+  if (!c.logSessaoId) return [];
+  if (c.logMesaId && mesaAtualId !== c.logMesaId) return [];
+  const prefixo = prefixoLog(c.logMesaId, c.logSessaoId, c.rodada);
   const entradas = c.historico.filter((h) => h.startsWith(prefixo))
     .map((h) => h.slice(prefixo.length));
   // Entrada idêntica repetida em seguida é eco de escrita/evento, não
@@ -165,17 +195,30 @@ export function historicoRodadaAtual(c: Combate): string[] {
   return entradas.filter((h, i) => h !== entradas[i - 1]);
 }
 
-/** Aplica transição registrando foto anterior e motivo no histórico. */
+/**
+ * Aplica transição registrando foto anterior e motivo no histórico.
+ * `novaSessaoLog` (preparar/iniciar/reiniciar/recomeçar após encerrar)
+ * limpa o histórico: log é só do combate atual. Estado legado sem
+ * sessão também recomeça limpo na primeira transição.
+ */
 function transitar(
   c: Combate, foto: FotoCombate, motivo: string, folegoAntes?: FolegoAntes | null,
+  novaSessaoLog = false,
 ): Combate {
   const anterior = fotoDe(c);
   anterior.folegoAntes = folegoAntes ?? null;
+  const sessaoId = novaSessaoLog || !c.logSessaoId ? novoIdLog() : c.logSessaoId;
+  const historicoBase = novaSessaoLog || !c.logSessaoId ? [] : c.historico;
+  const novaFoto = fotoDe(foto);
+  novaFoto.logMesaId = c.logMesaId ?? "";
+  novaFoto.logSessaoId = sessaoId;
   return {
     versao: 1,
-    ...fotoDe(foto),
+    ...novaFoto,
     revisao: c.revisao,
-    historico: [...c.historico, `R${foto.rodada} · ${motivo}`.slice(0, MAX_TEXTO_HISTORICO)]
+    historico: [...historicoBase,
+      `${prefixoLog(novaFoto.logMesaId, sessaoId, foto.rodada)}${motivo}`
+        .slice(0, MAX_TEXTO_HISTORICO)]
       .slice(-MAX_HISTORICO),
     pilha: [...c.pilha, anterior].slice(-MAX_PILHA),
   };
@@ -201,18 +244,38 @@ export function luzVisivel(c: Combate, tokenId: string): boolean {
 }
 
 /**
- * Geometria da luz de iniciativa: anel de luz tracejado (intermitente)
- * CONTIDO entre a borda do token e os arcos representativos PV/PM
- * (que ficam a +16 da borda, com 7 de espessura). Nada passa dos arcos,
- * então vizinhos não são afetados — substitui o círculo amarelo grande.
- * Elegível: tracejado. Agindo: contínuo e mais forte (não é só cor).
+ * Estilo da luz de iniciativa (v0.7.1): amarelo saturado e
+ * semitransparente. O amarelo pálido anterior (#ffe9a8/#fff3c4, fino)
+ * se confundia com as linhas do grid tático; saturação + halo largo
+ * + núcleo grosso separam o anel do grid sem sair do espaço contido.
+ * A sombra escura atrás do halo dá contraste sobre mapa claro.
+ */
+export const ESTILO_LUZ_INICIATIVA = {
+  sombra: "#1a1200",
+  halo: "#ffcf1f",
+  nucleoElegivel: "#ffd21f",
+  nucleoAgindo: "#ffe14d",
+} as const;
+
+/** Período de cada fase do pulso do anel (forte ↔ fraca). */
+export const PULSO_LUZ_MS = 650;
+
+/**
+ * Geometria da luz de iniciativa: anel amarelo semitransparente
+ * CONTÍNUO e pulsante no tempo (intermitente por opacidade, sem
+ * tracejado/serrilhado), CONTIDO entre a borda do token e os arcos
+ * representativos PV/PM (que ficam a +16 da borda, com 7 de espessura,
+ * ou seja, começam a +12,5). Nada passa dos arcos, então vizinhos não
+ * são afetados — substitui o círculo amarelo grande.
+ * Elegíveis pulsam entre forte e fraca; agindo (selecionado) mantém
+ * o anel só nele, mais grosso, com piso de opacidade mais alto.
  */
 export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
   const raioToken = Math.max(0, larguraToken) / 2;
   const raioArcos = raioToken + 16;
-  const raio = raioToken + 8;
-  const espessuraHalo = 7;
-  const espessuraNucleo = agindo ? 3.5 : 3;
+  const raio = raioToken + 6.5;
+  const espessuraHalo = 10;
+  const espessuraNucleo = agindo ? 5.5 : 4.5;
   return {
     raio,
     raioInterno: raio - espessuraHalo / 2,
@@ -220,10 +283,23 @@ export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
     raioArcos,
     espessuraHalo,
     espessuraNucleo,
-    traco: agindo ? [] as number[] : [12, 9],
-    opacidadeHalo: agindo ? 0.38 : 0.22,
-    opacidadeNucleo: agindo ? 1 : 0.9,
+    espessuraSombra: espessuraHalo + 1,
+    // Contínuo nos dois estados: nada de tracejado/serrilhado.
+    traco: [] as number[],
+    opacidadeSombra: agindo ? 0.45 : 0.35,
+    opacidadeHalo: agindo ? 0.55 : 0.42,
+    opacidadeNucleo: agindo ? 0.95 : 0.85,
+    // Fase fraca do pulso: elegível apaga mais; agindo mantém piso
+    // alto para continuar evidente como o token da vez.
+    opacidadeSombraFraca: agindo ? 0.28 : 0.14,
+    opacidadeHaloFraca: agindo ? 0.34 : 0.16,
+    opacidadeNucleoFraca: agindo ? 0.62 : 0.34,
   };
+}
+
+/** Opacidade de uma camada do anel na fase atual do pulso. */
+export function opacidadePulso(forte: number, fraca: number, faseForte: boolean): number {
+  return faseForte ? forte : fraca;
 }
 
 /** Selo do ícone superior: rodada em combate; fora dele, sem selo. */
@@ -288,7 +364,8 @@ export function adicionarParticipantes(c: Combate, tokenIds: string[]): Combate 
     .filter((id) => !participanteDe(c, id));
   if (!novos.length) return null;
   const foto = fotoDe(c);
-  if (foto.fase === "encerrado") {
+  const recomecando = foto.fase === "encerrado";
+  if (recomecando) {
     foto.fase = "preparando";
     foto.rodada = 1;
     foto.detentor = null;
@@ -299,7 +376,8 @@ export function adicionarParticipantes(c: Combate, tokenIds: string[]): Combate 
     ...foto.participantes,
     ...novos.map((tokenId) => ({ tokenId, grupo: "ameacas" as Grupo, agiu: false })),
   ].slice(0, MAX_PARTICIPANTES);
-  return transitar(c, foto, `${novos.length} token(s) entraram como Ameaças`);
+  return transitar(c, foto, `${novos.length} token(s) entraram como Ameaças`,
+    undefined, recomecando);
 }
 
 /**
@@ -349,8 +427,10 @@ export function iniciarCombate(c: Combate, detentor: Grupo): Combate | null {
     detentor,
     agindoId: null,
     participantes: c.participantes.map((p) => ({ ...p, agiu: false })),
+    logMesaId: c.logMesaId, logSessaoId: c.logSessaoId,
   };
-  return transitar(c, foto, `Combate iniciado — iniciativa com ${rotuloGrupo(detentor)}`);
+  return transitar(c, foto, `Combate iniciado — iniciativa com ${rotuloGrupo(detentor)}`,
+    undefined, true);
 }
 
 /** Reiniciar mantém participantes/grupos e volta à rodada 1. */
@@ -366,8 +446,9 @@ export function reiniciarCombate(c: Combate): Combate | null {
     detentor,
     agindoId: null,
     participantes: c.participantes.map((p) => ({ ...p, agiu: false })),
+    logMesaId: c.logMesaId, logSessaoId: c.logSessaoId,
   };
-  return transitar(c, foto, "Combate reiniciado na rodada 1");
+  return transitar(c, foto, "Combate reiniciado na rodada 1", undefined, true);
 }
 
 /** Encerrar remove as luzes e sai de combate, sem apagar participantes. */
@@ -379,6 +460,7 @@ export function encerrarCombate(c: Combate): Combate | null {
     detentor: null,
     agindoId: null,
     participantes: c.participantes.map((p) => ({ ...p, agiu: false })),
+    logMesaId: c.logMesaId, logSessaoId: c.logSessaoId,
   };
   return transitar(c, foto, "Combate encerrado");
 }
@@ -486,11 +568,20 @@ export function concluirTurno(
 export function voltarTurno(c: Combate): Combate | null {
   const anterior = c.pilha[c.pilha.length - 1];
   if (!anterior) return null;
+  const foto = fotoDe(anterior);
+  // Foto de outra mesa (estado copiado): não ressuscita log dela.
+  const outraMesa = foto.logMesaId !== c.logMesaId;
+  if (outraMesa) {
+    foto.logMesaId = c.logMesaId;
+    foto.logSessaoId = c.logSessaoId || novoIdLog();
+  }
   return {
     versao: 1,
-    ...fotoDe(anterior),
+    ...foto,
     revisao: c.revisao,
-    historico: [...c.historico, `R${anterior.rodada} · Voltou o turno`].slice(-MAX_HISTORICO),
+    historico: [...(outraMesa ? [] : c.historico),
+      `${prefixoLog(foto.logMesaId, foto.logSessaoId, anterior.rodada)}Voltou o turno`]
+      .slice(-MAX_HISTORICO),
     pilha: c.pilha.slice(0, -1),
   };
 }
@@ -543,9 +634,11 @@ export function prepararParticipantes(
   const aliados = participantes.filter((p) => p.grupo === "aliados").length;
   const foto: FotoCombate = {
     fase: "preparando", rodada: 1, detentor: null, agindoId: null, participantes,
+    logMesaId: c.logMesaId, logSessaoId: c.logSessaoId,
   };
   return transitar(c, foto,
-    `Preparado: ${aliados} Aliado(s), ${participantes.length - aliados} Ameaça(s)`);
+    `Preparado: ${aliados} Aliado(s), ${participantes.length - aliados} Ameaça(s)`,
+    undefined, true);
 }
 
 /**

@@ -1,7 +1,7 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { CHAVE_INICIATIVA, CHAVE_RECURSOS } from "./constantes";
 import {
-  concluirTurno, normalizarCombate, prepararParticipantes, serializarCombate,
+  concluirTurno, normalizarCombate, novoIdLog, prepararParticipantes, serializarCombate,
   voltarTurno, type Combate, type FolegoAntes, type Grupo, type ModoConcluir,
   type QuemComanda,
 } from "./iniciativa";
@@ -20,7 +20,14 @@ import { PADRAO, normalizar, podeEditar, restaurarFolego, type Recursos } from "
 
 export async function lerCombate(): Promise<Combate> {
   const metadados = await OBR.scene.getMetadata();
-  return normalizarCombate(metadados[CHAVE_INICIATIVA]);
+  const combate = normalizarCombate(metadados[CHAVE_INICIATIVA]);
+  // Log é desta mesa: estado herdado/copiado de outra mesa (ou legado
+  // sem mesa) não mostra entradas anteriores. A primeira escrita nesta
+  // mesa grava o vínculo; até lá, a leitura já devolve o log limpo.
+  if (combate.logMesaId !== OBR.room.id) {
+    return { ...combate, logMesaId: OBR.room.id, logSessaoId: novoIdLog(), historico: [] };
+  }
+  return combate;
 }
 
 /**

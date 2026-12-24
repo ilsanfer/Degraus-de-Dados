@@ -14,8 +14,9 @@ import {
 } from "./recursos";
 import {
   adicionarParticipantes, agindoEfetivo, devePreservarFocoPainel,
-  focoRecenteValido, geometriaLuzIniciativa, luzVisivel,
-  normalizarCombate, participanteDe, participantesSumidos, podeComandar,
+  ESTILO_LUZ_INICIATIVA, PULSO_LUZ_MS, focoRecenteValido,
+  geometriaLuzIniciativa, luzVisivel, normalizarCombate, opacidadePulso,
+  participanteDe, participantesSumidos, podeComandar,
   removerParticipantes,
   revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada,
   type Combate, type Grupo, type ModoConcluir,
@@ -23,7 +24,9 @@ import {
 import {
   atualizarCombate, concluirComFolego, donoIdDoToken, lerCombate, quemAtual,
 } from "./combate";
-import { marcaObsoleta, type MarcaIndicador as Marca } from "./reconciliacao";
+import {
+  impressaoItensSemPulso, marcaObsoleta, type MarcaIndicador as Marca,
+} from "./reconciliacao";
 import {
   camadaInicial, editorAbriu, editorFechou,
   painelAbriuNaFrente, painelFechou, precisaLevantarPainel,
@@ -52,9 +55,9 @@ async function indicadoresDoToken(
   const raio = largura / 2 + 16;
   const fonte = Math.max(15, Math.min(30, largura / 5));
   const visivel = token.visible;
-  // v8: força redesenho — pips PA/PAr viraram arcos à direita e os
-  // papéis antigos (pa-pip/par-pip) são obsoletos na reconciliação.
-  const sig = (extra: string) => ["v8", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  // v9: força redesenho — anel de iniciativa amarelo saturado
+  // semitransparente (o pálido se confundia com o grid tático).
+  const sig = (extra: string) => ["v9", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const camadaBase = Date.now();
   const marcar = (construtor: Construtor, papel: string, assinatura: string, camada = 20): Item =>
@@ -120,19 +123,81 @@ async function indicadoresDoToken(
   }
   }
 
-  // Luz de iniciativa (Etapa 2, v0.4.1): sem círculo amarelo grande.
-  // Luz tracejada/intermitente contida entre a borda do token e os
-  // arcos PV/PM representativos — não passa dos arcos nem afeta
-  // vizinhos. Agindo: luz contínua e mais forte, no mesmo espaço.
+  // Luz de iniciativa: anel amarelo semitransparente contínuo e
+  // pulsante no tempo, contido entre a borda do token e os arcos PV/PM
+  // representativos — não passa dos arcos nem afeta vizinhos.
+  // Amarelo saturado + sombra escura atrás para não se confundir
+  // com as linhas do grid tático (v0.7.1). Selecionar o ativo
+  // mantém o anel só nele, contínuo, mais grosso e mais evidente.
   if (luz) {
     const g = geometriaLuzIniciativa(largura, luz.agindo);
-    itens.push(arco("iniciativa-luz", 0, 360, "#ffe9a8", g.espessuraHalo,
-      sig(`iniciativa-luz-halo-${luz.grupo}-${luz.agindo}`), g.raio, g.traco, g.opacidadeHalo, 5));
-    itens.push(arco("iniciativa-luz", 0, 360, luz.agindo ? "#ffffff" : "#fff3c4",
+    itens.push(arco("iniciativa-luz", 0, 360, ESTILO_LUZ_INICIATIVA.sombra,
+      g.espessuraSombra, sig(`iniciativa-luz-sombra-${luz.grupo}-${luz.agindo}`),
+      g.raio, g.traco, g.opacidadeSombra, 4));
+    itens.push(arco("iniciativa-luz", 0, 360, ESTILO_LUZ_INICIATIVA.halo,
+      g.espessuraHalo, sig(`iniciativa-luz-halo-${luz.grupo}-${luz.agindo}`),
+      g.raio, g.traco, g.opacidadeHalo, 5));
+    itens.push(arco("iniciativa-luz", 0, 360,
+      luz.agindo ? ESTILO_LUZ_INICIATIVA.nucleoAgindo : ESTILO_LUZ_INICIATIVA.nucleoElegivel,
       g.espessuraNucleo, sig(`iniciativa-luz-nucleo-${luz.grupo}-${luz.agindo}`),
       g.raio, g.traco, g.opacidadeNucleo, 6));
   }
   return itens;
+}
+
+// Pulso do anel de iniciativa: contínuo, intermitente no tempo por
+// opacidade (forte ↔ fraca a cada PULSO_LUZ_MS), sem tracejado.
+// Só o cliente do mestre pulsa (é quem desenha os indicadores) e só
+// enquanto há anel na cena. A escrita de cada fase NÃO pode disparar
+// reconciliação/redesenhos em loop: fundo, painel e editor ignoram
+// eventos cuja impressão digital só mudou pelo pulso
+// (impressaoItensSemPulso). Selecionado/agindo: o registro só contém
+// as camadas dele, porque luzVisivel já apaga os demais elegíveis.
+interface CamadaPulso { forte: number; fraca: number }
+let aneisPulso = new Map<string, CamadaPulso>();
+let temporizadorPulso: ReturnType<typeof setInterval> | null = null;
+let faseFortePulso = true;
+let pulsando = false;
+
+function pararPulso() {
+  if (temporizadorPulso !== null) clearInterval(temporizadorPulso);
+  temporizadorPulso = null;
+  aneisPulso = new Map();
+  faseFortePulso = true;
+}
+
+async function pulsar() {
+  if (pulsando || aneisPulso.size === 0) return;
+  pulsando = true;
+  faseFortePulso = !faseFortePulso;
+  const fase = faseFortePulso;
+  try {
+    await OBR.scene.items.updateItems([...aneisPulso.keys()], (rascunhos) => {
+      for (const rascunho of rascunhos) {
+        const camada = aneisPulso.get(rascunho.id);
+        if (camada) {
+          (rascunho as { strokeOpacity?: number }).strokeOpacity =
+            opacidadePulso(camada.forte, camada.fraca, fase);
+        }
+      }
+    });
+  } catch (erro) {
+    // Cena trocou/fechou no meio do pulso: para e a próxima
+    // reconciliação registra os anéis da cena nova.
+    console.error("Degraus: pulso do anel parou", erro);
+    pararPulso();
+  } finally {
+    pulsando = false;
+  }
+}
+
+function registrarAneisPulso(novos: Map<string, CamadaPulso>) {
+  aneisPulso = novos;
+  if (aneisPulso.size === 0) { pararPulso(); return; }
+  if (temporizadorPulso === null) {
+    faseFortePulso = true;
+    temporizadorPulso = setInterval(() => { void pulsar(); }, PULSO_LUZ_MS);
+  }
 }
 
 // Fila de reconciliação: mudança que chega durante uma passagem NÃO é
@@ -160,8 +225,8 @@ async function reconciliar() {
 }
 
 async function reconciliarUmaVez() {
-  if (!(await OBR.scene.isReady())) return;
-  if ((await OBR.player.getRole()) !== "GM") return; // só o mestre desenha, para não duplicar
+  if (!(await OBR.scene.isReady())) { pararPulso(); return; }
+  if ((await OBR.player.getRole()) !== "GM") { pararPulso(); return; } // só o mestre desenha/pulsa, para não duplicar
   const todos = await OBR.scene.items.getItems<Item>();
   const personagens = new Map(
     todos.filter((i) => i.layer === "CHARACTER").map((i) => [i.id, i]));
@@ -238,6 +303,25 @@ async function reconciliarUmaVez() {
   }
   if (apagar.length) await OBR.scene.items.deleteItems(apagar);
   if (adicionar.length) await OBR.scene.items.addItems(adicionar);
+  // Registro do pulso: camadas do anel com id final na cena (item
+  // atualizado mantém o id existente; item novo usa o id gerado) e
+  // opacidades forte/fraca da geometria, lidas da assinatura.
+  const novosAneis = new Map<string, CamadaPulso>();
+  for (const [k, novo] of mapaDesejados) {
+    const marca = novo.metadata[CHAVE_INDICADOR] as Marca;
+    if (marca.papel !== "iniciativa-luz") continue;
+    const agindo = marca.assinatura.endsWith("-true");
+    const g = geometriaLuzIniciativa(0, agindo);
+    const camada = marca.assinatura.includes("iniciativa-luz-sombra")
+      ? { forte: g.opacidadeSombra, fraca: g.opacidadeSombraFraca }
+      : marca.assinatura.includes("iniciativa-luz-halo")
+        ? { forte: g.opacidadeHalo, fraca: g.opacidadeHaloFraca }
+        : { forte: g.opacidadeNucleo, fraca: g.opacidadeNucleoFraca };
+    const existente = mapaExistentes.get(k);
+    const idFinal = existente && existente.type === novo.type ? existente.id : novo.id;
+    novosAneis.set(idFinal, camada);
+  }
+  registrarAneisPulso(novosAneis);
 }
 
 // O embed do menu de contexto só aparece no clique direito / menu "…";
@@ -340,6 +424,10 @@ let idPainelAtual: string | null = null;
 /** Última altura medida do conteúdo: reabrir/levantar o painel não
  *  volta para uma altura fixa com espaço vazio. */
 let alturaPainelAtual = ALTURA_PAINEL_INICIAL;
+/** Estado visual do painel, para reabrir (camada/colapso) sem perder. */
+let painelColapsadoAtual = false;
+let painelOpcoesAbertas = false;
+let painelLogAberto = false;
 
 async function abrirPainelInterno() {
   const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
@@ -349,7 +437,9 @@ async function abrirPainelInterno() {
   try {
     await OBR.popover.open({
     id: novoId,
-    url: `/Degraus-de-Dados/index.html?v=${VERSAO}`,
+    url: `/Degraus-de-Dados/index.html?v=${VERSAO}`
+      + `&colapsado=${painelColapsadoAtual ? 1 : 0}`
+      + `&opcoes=${painelOpcoesAbertas ? 1 : 0}&log=${painelLogAberto ? 1 : 0}`,
     width: LARGURA_PAINEL,
     height: Math.max(ALTURA_PAINEL_MINIMA,
       Math.min(alturaPainelAtual, ALTURA_PAINEL_MAXIMA, alturaTela - 72)),
@@ -598,7 +688,16 @@ OBR.onReady(async () => {
     enfileirarUI(() => aoMudarSelecaoInterno(jogador.selection)).catch(() => undefined);
   });
   await reconciliar();
-  OBR.scene.items.onChange(() => { reconciliar(); });
+  let ultimaImpressaoItens = "";
+  OBR.scene.items.onChange((itens) => {
+    // Escrita do pulso do anel não é mudança de verdade: sem esta
+    // guarda, cada fase reconciliaria a cena inteira em loop.
+    const impressao = impressaoItensSemPulso(
+      itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
+    if (impressao === ultimaImpressaoItens) return;
+    ultimaImpressaoItens = impressao;
+    reconciliar();
+  });
   // Iniciativa mudou: redesenha as luzes, mostra a rodada no selo do
   // ícone superior e avisa curto quando a rodada vira. O estado vem do
   // PAYLOAD do evento de metadados (relê-lo podia pegar cópia velha e
@@ -634,12 +733,25 @@ OBR.onReady(async () => {
     }
     enfileirarUI(async () => {
       if (tipo === "painel-altura") {
-        const pedida = Number((evento.data as { altura?: unknown } | null)?.altura);
+        const dados = evento.data as {
+          altura?: unknown; forcarReabrir?: unknown;
+          colapsado?: unknown; opcoes?: unknown; log?: unknown;
+        } | null;
+        painelColapsadoAtual = dados?.colapsado === true;
+        painelOpcoesAbertas = dados?.opcoes === true;
+        painelLogAberto = dados?.log === true;
+        const pedida = Number(dados?.altura);
         if (Number.isFinite(pedida) && idPainelAtual) {
           const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
           const altura = Math.round(Math.max(ALTURA_PAINEL_MINIMA,
             Math.min(pedida, ALTURA_PAINEL_MAXIMA, alturaTela - 72)));
-          if (Math.abs(altura - alturaPainelAtual) > 2) {
+          if (dados?.forcarReabrir === true) {
+            // Colapsar/expandir: setHeight mantinha a altura vazia no
+            // reteste da v0.7.0. Reabrir popover novo já encolhido/
+            // expandido, com o estado visual na URL, encolhe de fato.
+            alturaPainelAtual = altura;
+            await abrirPainelInterno();
+          } else if (Math.abs(altura - alturaPainelAtual) > 2) {
             alturaPainelAtual = altura;
             await OBR.popover.setHeight(idPainelAtual, altura)
               .catch(() => undefined);

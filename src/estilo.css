@@ -40,7 +40,7 @@ button.expandir{width:16px;height:16px;padding:0;cursor:pointer;font-size:11px;f
  color:#fff;background:#120b22;border:1px solid #6b529e;border-radius:9px}
 .secundarios button.expandir{flex:0 0 16px}
 
-/* Painel de iniciativa: v0.7.0 um terço mais estreito (213 px),
+/* Painel de iniciativa: v0.7.1 um terço mais estreito (213 px),
    lista colapsável pela linha divisória, recursos editáveis na linha
    e log dentro das opções. Semitransparente de verdade como as
    barras nativas do Owlbear: vidro escuro translúcido (alpha baixo,
@@ -52,94 +52,119 @@ body.painel-iniciativa { overflow: hidden; }
   border-radius:12px; box-shadow:0 4px 18px rgba(0,0,0,.30); overflow:hidden;
   backdrop-filter:blur(10px) saturate(1.15); -webkit-backdrop-filter:blur(10px) saturate(1.15);
   text-shadow:0 1px 3px rgba(0,0,0,.75); }
-.topo { flex:0 0 auto; padding:7px 8px 5px; background:rgba(255,255,255,.04); }
-.titulo { display:flex; justify-content:space-between; align-items:baseline; gap:6px;
-  font-size:12px; font-weight:800; letter-spacing:.01em; }
-.nome-plugin { flex:0 0 auto; white-space:nowrap; }
-.estado-combate { flex:1 1 auto; min-width:0; font-size:11px; font-weight:600;
-  color:#e2d9ff; text-align:right; overflow-wrap:anywhere; }
-.controles, .acoes-turno { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
-button.controle { min-height:26px; padding:2px 7px; font-size:11.5px; font-weight:700; cursor:pointer;
-  color:#fff; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.22); border-radius:8px; }
+.topo { flex:0 0 auto; padding:6px 6px 5px; background:rgba(255,255,255,.04); }
+/* Grade proporcional aos 213 px: nenhuma largura herdada dos 320 px.
+   Interno útil = 201 px; toda linha fecha a grade, sem espaço morto. */
+.titulo { display:grid; grid-template-columns:minmax(0,1fr) 26px; align-items:start; gap:4px; }
+.titulo-textos { display:flex; flex-direction:column; gap:0; min-width:0;
+  font-size:12px; font-weight:800; line-height:1.25; }
+.nome-plugin { min-width:0; overflow-wrap:anywhere; }
+.estado-combate { min-width:0; font-size:11px; font-weight:600;
+  color:#e2d9ff; overflow-wrap:anywhere; }
+button.controle.fechar { width:26px; min-height:26px; padding:0; }
+/* 6 colunas iguais: preparando = segmentado(4)+Iniciar(2) /
+   Preparar(3)+3 ícones; combate = Preparar(3)+3 ícones. */
+.controles { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; margin-top:6px; }
+.acoes-turno { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px; margin-top:4px; }
+button.controle { min-width:0; min-height:26px; padding:2px 3px; font-size:11px; font-weight:700;
+  line-height:1.15; cursor:pointer; color:#fff; background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.22); border-radius:8px; }
 button.controle:hover:not(:disabled) { background:rgba(255,255,255,.18); }
 button.controle:disabled { opacity:.38; cursor:default; }
 button.controle.principal { background:rgba(91,62,168,.65); border-color:rgba(160,130,240,.7); }
-button.controle.passar { background:rgba(46,160,90,.45); border-color:rgba(120,255,180,.5); flex:1 1 100%; }
-button.controle.perder { background:rgba(180,50,60,.45); border-color:rgba(255,150,150,.5); flex:1 1 100%; }
-button.controle.icone { min-width:28px; padding:2px 5px; font-size:13px; }
-.segmentado { display:inline-flex; border:1px solid rgba(255,255,255,.22); border-radius:8px; overflow:hidden; }
-button.segmento { min-height:26px; padding:2px 7px; font-size:11.5px; font-weight:700; cursor:pointer;
-  color:#e2d9ff; background:transparent; border:0; }
+button.controle.iniciar { grid-column:span 2; white-space:nowrap; }
+button.controle.preparar { grid-column:span 3; white-space:nowrap; }
+button.controle.passar { background:rgba(46,160,90,.45); border-color:rgba(120,255,180,.5);
+  font-size:10.5px; white-space:nowrap; }
+button.controle.perder { background:rgba(180,50,60,.45); border-color:rgba(255,150,150,.5);
+  font-size:10.5px; white-space:nowrap; }
+button.controle.icone { padding:2px 0; font-size:13px; }
+.segmentado { grid-column:span 4; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  border:1px solid rgba(255,255,255,.22); border-radius:8px; overflow:hidden; }
+button.segmento { min-width:0; min-height:26px; padding:2px 0; font-size:11px; font-weight:700;
+  cursor:pointer; color:#e2d9ff; background:transparent; border:0; white-space:nowrap; }
 button.segmento.ativo { background:rgba(255,209,102,.9); color:#241640; }
 button.segmento:disabled { opacity:.38; cursor:default; }
-.dica-turno { margin-top:5px; font-size:11px; color:#e2d9ff; }
-.mensagem { margin-top:5px; font-size:11.5px; color:#ffd166; }
+.dica-turno { margin-top:5px; font-size:11px; line-height:1.3; color:#e2d9ff; overflow-wrap:anywhere; }
+.mensagem { margin-top:5px; font-size:11px; line-height:1.3; color:#ffd166; overflow-wrap:anywhere; }
 /* Linha divisória colapsável entre o topo (agindo) e a lista. */
 button.divisor-lista { flex:0 0 auto; display:flex; align-items:center; gap:6px;
-  width:100%; padding:3px 8px; cursor:pointer; background:transparent; border:0; }
+  width:100%; padding:3px 6px; cursor:pointer; background:transparent; border:0; }
 .divisor-linha { flex:1; height:1px; background:rgba(255,255,255,.28); }
 .divisor-seta { font-size:11px; font-weight:800; color:#e2d9ff; line-height:1; }
 button.divisor-lista:hover .divisor-linha { background:rgba(255,209,102,.7); }
-.lista-combate { flex:1; overflow-y:auto; padding:2px 8px 8px; scrollbar-width:thin; }
+.lista-combate { flex:1; overflow-y:auto; padding:2px 6px 6px; scrollbar-width:thin; }
 .lista-combate[hidden] { display:none; }
 .grupo { margin-top:6px; }
-.grupo h2 { position:sticky; top:-2px; display:flex; align-items:baseline; gap:6px;
+.grupo h2 { position:sticky; top:-2px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px;
   margin:0; padding:3px 2px; font-size:11.5px; text-transform:uppercase; letter-spacing:.05em;
   background:rgba(18,18,24,.35); color:#f0eaff; }
 .grupo.detem h2 { color:#ffd166; }
 .contador { font-size:10.5px; font-weight:600; text-transform:none; letter-spacing:0; color:#cfc3ee; }
 .selo { font-size:9.5px; font-weight:800; text-transform:none; letter-spacing:0;
   padding:1px 5px; border-radius:7px; background:rgba(255,209,102,.9); color:#241640; }
-.linha-participante { display:flex; flex-wrap:wrap; align-items:flex-start; gap:3px 6px; padding:3px 5px;
+/* Retrato | nome+estado (tudo que sobra) | mover | remover. */
+.linha-participante { display:grid; grid-template-columns:20px minmax(0,1fr) 20px 20px;
+  align-items:center; gap:3px 4px; padding:4px;
   border-radius:8px; cursor:pointer; border:1px solid transparent; }
+.linha-participante.sem-acoes { grid-template-columns:20px minmax(0,1fr); }
 .linha-participante:hover { background:rgba(255,255,255,.06); }
 .linha-participante.selecionado { border-color:rgba(255,209,102,.65); background:rgba(255,209,102,.08); }
 .linha-participante.estado-ja-agiu { opacity:.5; }
 .linha-participante.estado-agindo { background:rgba(255,209,102,.13); }
-.retrato { flex:0 0 20px; width:20px; height:20px; margin-top:1px; border-radius:50%; object-fit:cover;
+.retrato { width:20px; height:20px; border-radius:50%; object-fit:cover;
   background:rgba(42,26,74,.6); border:1px solid rgba(255,255,255,.25); }
 .retrato-letra { display:flex; align-items:center; justify-content:center;
   font-size:11px; font-weight:800; color:#ffd166; }
-.nome-bloco { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
-.nome-bloco .nome { font-size:12.5px; font-weight:600;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.linha-participante .estado { flex:0 0 auto; font-size:10.5px; color:#e2d9ff; margin-top:2px; }
+/* Nome e estado na mesma linha fluida: nome inteiro, sem reticências,
+   quebrando só quando o nome realmente não cabe. */
+.nome-bloco { min-width:0; display:flex; flex-wrap:wrap; align-items:baseline; gap:0 5px; }
+.nome-bloco .nome { font-size:11.5px; font-weight:600; line-height:1.25;
+  overflow-wrap:anywhere; }
+.linha-participante .estado { font-size:10px; color:#e2d9ff; line-height:1.25; white-space:nowrap; }
 .estado-pode-agir .estado, .estado-agindo .estado { color:#ffd166; font-weight:800; }
-button.mini { flex:0 0 22px; width:22px; height:22px; padding:0; font-size:12px; font-weight:800;
+button.mini { width:20px; height:20px; padding:0; font-size:12px; font-weight:800;
   cursor:pointer; color:#fff; background:rgba(255,255,255,.08);
   border:1px solid rgba(255,255,255,.20); border-radius:7px; }
 button.mini:hover { background:rgba(255,255,255,.20); }
-.vazio { font-size:11.5px; color:#cfc3ee; padding:2px 5px; }
-.vazio.grande { font-size:12px; line-height:1.5; padding:6px 5px; }
+.vazio { font-size:11.5px; color:#cfc3ee; padding:2px 4px; }
+.vazio.grande { font-size:11.5px; line-height:1.45; padding:6px 4px; }
 .opcoes { margin-top:8px; border-top:1px solid rgba(255,255,255,.14); padding-top:6px; }
 .opcoes summary { font-size:11.5px; font-weight:800; cursor:pointer; color:#e2d9ff; }
-.opcoes p { margin-top:5px; font-size:11.5px; }
-.opcoes .linha { margin-top:6px; flex-wrap:wrap; }
+.opcoes p { margin-top:5px; font-size:11px; line-height:1.4; }
+.opcoes-botoes { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px; margin-top:6px; }
+.opcoes-botoes button.controle { font-size:10.5px; padding:4px 3px; }
 .oculto { font-size:10px; opacity:.85; }
 
-/* Recursos editáveis na linha da iniciativa. */
-.recursos-linha { flex:1 1 100%; margin-left:26px; display:flex; flex-wrap:wrap; align-items:center; gap:3px 6px; }
-.mini-recurso { display:inline-flex; align-items:center; gap:2px; }
-button.mini-passo { flex:0 0 15px; width:15px; height:15px; padding:0; cursor:pointer;
+/* Recursos editáveis na linha: PV e PM em linhas próprias de largura
+   total (rótulo, −, trilha larga com o número, +) e PA/PAr lado a
+   lado embaixo — legível em 213 px, sem caixa apertada. */
+.recursos-linha { grid-column:1 / -1; display:grid; grid-template-columns:minmax(0,1fr);
+  gap:3px; }
+.mini-recurso { display:grid; grid-template-columns:20px 16px minmax(0,1fr) 16px;
+  align-items:center; gap:3px; min-width:0; }
+button.mini-passo { width:16px; height:16px; padding:0; cursor:pointer;
   font-size:11px; font-weight:800; line-height:1; color:#fff;
   background:rgba(255,255,255,.10); border:0; border-radius:50%; }
 button.mini-passo:hover:not(:disabled) { background:rgba(255,255,255,.24); }
 button.mini-passo:disabled { opacity:.35; cursor:default; }
-.mini-trilha { position:relative; width:44px; height:14px; overflow:hidden;
-  background:rgba(20,16,36,.45); border-radius:7px; }
+.mini-trilha { position:relative; min-width:0; height:16px; overflow:hidden;
+  background:rgba(20,16,36,.45); border-radius:8px; }
 .mini-preenchimento { position:absolute; inset:0 auto 0 0; pointer-events:none; }
 .mini-preenchimento.pv { background:#e5484d; }
 .mini-preenchimento.pm { background:#3e8bff; }
-input.mini-valor { position:relative; z-index:1; width:100%; height:14px; padding:0;
-  font-size:10px; font-weight:800; text-align:center; color:#fff;
+input.mini-valor { position:relative; z-index:1; width:100%; min-width:0; height:16px; padding:0 2px;
+  font-size:10.5px; font-weight:800; text-align:center; color:#fff;
   background:transparent; border:0; text-shadow:0 1px 3px rgba(0,0,0,.9);
   cursor:text; -webkit-user-select:text; user-select:text; }
 input.mini-valor:focus { outline:2px solid rgba(255,255,255,.85); outline-offset:-2px;
   background:rgba(0,0,0,.45); }
 input.mini-valor:disabled { cursor:default; }
-.mini-pips { display:inline-flex; align-items:center; gap:2px; }
-.mini-rotulo { font-size:9.5px; font-weight:800; color:#e2d9ff; }
-button.mini-pip { width:11px; height:11px; padding:0; cursor:pointer; border-radius:50%;
+.linha-pips { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  align-items:center; gap:6px; }
+.mini-pips { display:flex; align-items:center; gap:3px; min-width:0; }
+.mini-rotulo { flex:0 0 auto; font-size:10px; font-weight:800; color:#e2d9ff; }
+button.mini-pip { flex:0 0 auto; width:11px; height:11px; padding:0; cursor:pointer; border-radius:50%;
   border:1.5px solid rgba(255,255,255,.45); background:rgba(20,16,36,.55); }
 button.mini-pip:disabled { cursor:default; opacity:.7; }
 button.mini-pip.aceso.pa { background:#f59e0b; border-color:#f59e0b; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { marcaObsoleta } from "./reconciliacao";
+import { impressaoItensSemPulso, marcaObsoleta } from "./reconciliacao";
 
 describe("limpeza de indicadores antigos", () => {
   it("papel antigo da caveira é obsoleto", () => {
@@ -37,5 +37,29 @@ describe("v0.6.0: pips antigos somem, arcos novos ficam", () => {
     expect(marcaObsoleta({ tokenId: "t1", papel: "par-pip", assinatura: "v7" })).toBe(true);
     expect(marcaObsoleta({ tokenId: "t1", papel: "pa-arco", assinatura: "v8" })).toBe(false);
     expect(marcaObsoleta({ tokenId: "t1", papel: "par-arco", assinatura: "v8" })).toBe(false);
+  });
+});
+
+describe("pulso do anel não dispara redesenho em loop", () => {
+  const CHAVE = "degraus/indicador";
+  const anel = (opacidade: number, modificado: string) => ({
+    id: "anel1", type: "CURVE", strokeOpacity: opacidade,
+    lastModified: modificado, lastModifiedUserId: "gm",
+    metadata: { [CHAVE]: { tokenId: "t1", papel: "iniciativa-luz", assinatura: "v9" } },
+  });
+  const token = (x: number) => ({
+    id: "t1", type: "IMAGE", position: { x, y: 0 }, metadata: {},
+  });
+
+  it("só opacidade do anel + carimbo mudando = mesma impressão", () => {
+    const forte = impressaoItensSemPulso([token(0), anel(0.85, "a")], CHAVE);
+    const fraca = impressaoItensSemPulso([token(0), anel(0.34, "b")], CHAVE);
+    expect(fraca).toBe(forte);
+  });
+
+  it("mudança de verdade muda a impressão", () => {
+    const antes = impressaoItensSemPulso([token(0), anel(0.85, "a")], CHAVE);
+    expect(impressaoItensSemPulso([token(10), anel(0.34, "b")], CHAVE)).not.toBe(antes);
+    expect(impressaoItensSemPulso([token(0)], CHAVE)).not.toBe(antes);
   });
 });
