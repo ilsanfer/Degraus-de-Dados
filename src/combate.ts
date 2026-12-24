@@ -1,5 +1,6 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
-import { CHAVE_INICIATIVA, CHAVE_RECURSOS } from "./constantes";
+import { CHAVE_FICHA, CHAVE_INICIATIVA, CHAVE_RECURSOS } from "./constantes";
+import { normalizarFicha, podeAcessarFicha, type Ficha } from "./ficha";
 import {
   concluirTurno, normalizarCombate, novoIdLog, prepararParticipantes, serializarCombate,
   voltarTurno, type Combate, type FolegoAntes, type Grupo, type ModoConcluir,
@@ -104,6 +105,45 @@ export async function editarRecursosToken(
   return aplicado;
 }
 
+export function fichaDoToken(token: Item | undefined): Ficha | null {
+  return token ? normalizarFicha(token.metadata[CHAVE_FICHA]) : null;
+}
+
+/**
+ * Escrita da ficha (Etapa 3): relê token/ficha/recursos na hora de
+ * gravar, revalida permissão sobre o estado relido e grava ficha e
+ * recursos na MESMA atualização do item — subida de N não deixa
+ * ficha nova com recursos velhos. Mutação retorna null = recusa.
+ */
+export async function editarFichaToken(
+  tokenId: string,
+  mutacao: (ficha: Ficha | null, recursos: Recursos) =>
+    { ficha: Ficha; recursos?: Recursos; nome?: string } | null,
+  quem: QuemComanda,
+): Promise<boolean> {
+  let aplicado = false;
+  await OBR.scene.items.updateItems<Item>([tokenId], (itens) => {
+    for (const item of itens) {
+      const recursos = normalizar(
+        item.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
+      if (!podeAcessarFicha(item, recursos.donoId, quem)) return;
+      const resultado = mutacao(normalizarFicha(item.metadata[CHAVE_FICHA]), recursos);
+      if (!resultado) return;
+      item.metadata[CHAVE_FICHA] = resultado.ficha;
+      if (resultado.recursos) {
+        item.metadata[CHAVE_RECURSOS] = normalizar(resultado.recursos);
+      } else if (!item.metadata[CHAVE_RECURSOS]) {
+        item.metadata[CHAVE_RECURSOS] = recursos;
+      }
+      if (resultado.nome !== undefined && resultado.nome.trim()) {
+        item.name = resultado.nome.trim();
+      }
+      aplicado = true;
+    }
+  });
+  return aplicado;
+}
+
 async function gravarRecursos(tokenId: string, mutacao: (r: Recursos) => Recursos) {
   await OBR.scene.items.updateItems<Item>([tokenId], (itens) => {
     for (const item of itens) {
@@ -182,13 +222,18 @@ export async function prepararCena(): Promise<Combate | null> {
   for (const token of tokens.values()) {
     const dono = donoIdDoToken(token);
     const criador = token.createdUserId;
-    const grupo: Grupo = dono && !mestres.has(dono)
-      ? "aliados"
-      : mestres.has(criador)
-        ? "ameacas"
-        : conhecidos.has(criador)
-          ? "aliados"
-          : "ameacas";
+    // Ficha manda na classificação: ameaça é Ameaça, jogador é Aliado,
+    // mesmo que o mestre tenha criado o token do personagem.
+    const ficha = fichaDoToken(token);
+    const grupo: Grupo = ficha
+      ? ficha.tipo === "ameaca" ? "ameacas" : "aliados"
+      : dono && !mestres.has(dono)
+        ? "aliados"
+        : mestres.has(criador)
+          ? "ameacas"
+          : conhecidos.has(criador)
+            ? "aliados"
+            : "ameacas";
     entradas.push({ tokenId: token.id, grupo });
     if (!dono && grupo === "aliados" && conhecidos.has(criador)) {
       donos.set(token.id, criador);

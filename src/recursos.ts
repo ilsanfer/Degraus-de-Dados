@@ -29,8 +29,12 @@ export function normalizar(r: Partial<Recursos> | undefined): Recursos {
   const base = { ...PADRAO, ...(r ?? {}) };
   for (const k of ["pv", "pm", "pa", "par"] as Recurso[]) {
     const maxKey = MAX[k];
+    // PA/PAr podem ter máximo 0 (Chefe não tem PAr próprio, v1.9 5.2);
+    // PV/PM sempre têm pelo menos 1.
+    const pisoMax = k === "pa" || k === "par" ? 0 : 1;
+    const brutoMax = Number(base[maxKey]);
     (base[maxKey] as number) = Math.min(MAXIMO_RECURSO,
-      Math.max(1, Math.round(Number(base[maxKey]) || 1)));
+      Math.max(pisoMax, Number.isFinite(brutoMax) ? Math.round(brutoMax) : 1));
     base[k] = clamp(Number(base[k]) || 0, base[maxKey] as number);
   }
   if (typeof base.donoId !== "string" || !base.donoId) base.donoId = null;
@@ -192,6 +196,7 @@ export function segmentosArcosAcoes(r: Recursos): SegmentoArcoAcao[] {
     recurso: "pa" | "par", atual: number, max: number,
     setor: { inicio: number; fim: number }, cor: string,
   ): SegmentoArcoAcao[] => {
+    if (max <= 0) return []; // Chefe sem PAr: nenhum arco/pip
     const total = Math.max(1, Math.min(12, Math.round(max) || 1));
     const extensao = setor.fim - setor.inicio;
     const respiro = total > 1 ? Math.min(6, extensao / (total * 4)) : 0;

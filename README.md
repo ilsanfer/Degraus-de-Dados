@@ -1,14 +1,16 @@
-# Degraus de Dados — Recursos no token + Iniciativa dinâmica
+# Degraus de Dados — Recursos no token + Iniciativa + Ficha
 
 Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
 Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
 Etapa 2 (iniciativa dinâmica) auditada e limpa na v0.5.3, com
 correções e arcos PA/PAr na v0.6.0, menu resumido na v0.7.0,
-correções do reteste na v0.7.1/v0.7.2, roda indicativa na v0.8.0
-e correção local ainda NÃO publicada na v0.8.1:
-fôlego de combate, botão Preparar, recursos editáveis na iniciativa,
-ocultos/ameaças protegidos para jogadores e painel compacto
-semitransparente na frente das barrinhas do token.
+correções do reteste na v0.7.1/v0.7.2, roda indicativa na v0.8.0,
+correção da roda/luz na v0.8.1 e a primeira versão da Etapa 3
+(ficha) na v0.9.0: guias Ficha | Iniciativa | Bastidores no mesmo
+plugin, criação guiada, talentos simples, itens/riquezas, exaustão
+e subida de N. Fôlego de combate, botão Preparar, recursos
+editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
+e painel compacto semitransparente na frente das barrinhas.
 
 ## Versão estável de referência — v0.7.2 (retorno)
 
@@ -30,6 +32,47 @@ antigos nunca são apagados nos pushes):
   da v0.7.2 com painel e editor vigentes.
 - A v0.4.1, estável anterior, continua preservada em
   `manifest-0.4.1.json` com suas cópias congeladas.
+
+## Etapa 3 — Ficha por token (v0.9.0)
+
+- **Guias Ficha | Iniciativa | Bastidores**, nesta ordem, no mesmo
+  plugin. A iniciativa não foi retrabalhada: mesmo layout, largura
+  (213 px) e comportamento; ficha e bastidores expandem o painel
+  para 400 px. Trocar de guia não recarrega: cada guia vive num
+  container próprio, preservando estado, rolagem e foco.
+- **Cada token tem sua ficha** (metadados do token, `CHAVE_FICHA`);
+  o menu do token ganhou **Abrir ficha**. PV/PM/PA/PAr continuam na
+  fonte única dos recursos — ficha, token e iniciativa leem e
+  escrevem os mesmos números, sem duplicar.
+- **Criação guiada** na primeira abertura sem ficha: Jogador ou
+  Ameaça (categoria Lacaio/Comum/Elite/Chefe e N), Ancestralidade/
+  Origem/Profissão das listas da Beta v1.9 sempre com opção
+  personalizada editável (o nome escrito é o que fica), atributos
+  FOR/DES/INT/VON com +/− nas regras de N1 (2 pontos, teto +2,
+  troca −1/+1, restrito até +1), kit e Riqueza 2 (d4) do jogador e
+  resumo calculado antes de criar. Ameaça nasce já no N escolhido:
+  o fluxo pede a distribuição dos pontos de PV/PM da evolução e
+  dos atributos de níveis pares — nada é distribuído sozinho.
+  Lacaio com PV/PM base pela metade; Chefe 2 PA e nenhum PAr.
+- **Ficha:** token só com a imagem (sem arcos), nome editável,
+  identidade, N com XP colado e editor −/+ no próprio XP, PV/PM em
+  barras retas e PA/PAr em pips editáveis, atributos com CD,
+  marcador de Exaustão com nível e efeito, subguias Jogo,
+  Personagem, Itens e Notas. Talentos só nome + texto editável,
+  com +, ↑, ↓ e ×, sem automação. Itens separa Equipamentos de
+  Riquezas, cada categoria 1–5 com seu dado (—/d4/d6/d8/d10).
+- **Subida de N:** o menu só aparece ao completar 10 XP, consome
+  10 e o excedente passa ao próximo nível; menu direcionado com
+  +2 pontos PV/PM, +1 talento e, em nível par, +1 atributo
+  (teto +4; FOR/DES +1 PV máximo, INT/VON +1 PM máximo).
+- **Bastidores** para todos: jogador só acessa o que é seu, mestre
+  acessa tudo; lista com busca, retrato só imagem, nome, tipo/N,
+  grupo, dono, visibilidade e recursos; clicar abre a ficha.
+  Preparar classifica pela ficha (ameaça → Ameaças, jogador →
+  Aliados) e o mestre define o dono na subguia Personagem.
+- Ressalva: a iniciativa/fôlego especiais do Chefe (v1.9, 5.2)
+  ainda não foram implementados — a iniciativa consolidada não foi
+  retrabalhada nesta versão; o Chefe já nasce com 2 PA e sem PAr.
 
 ## Etapa 2 — Iniciativa dinâmica por grupos
 
@@ -147,7 +190,7 @@ antigos nunca são apagados nos pushes):
   Ressalva do reteste: os arcos ficaram por fora da borda preta
   (limites do item incluem respiro transparente) e a luz lia como
   anel nítido saturado, não luz difusa.
-- **v0.8.1 (correção local, aguardando permissão para publicar):**
+- **v0.8.1 (publicada e retestada):**
   roda recolhida a 82% dos limites, dentro da borda preta visível,
   barrinhas e filtro de PV 0 acompanhando o círculo visível; luz
   em 4 camadas concêntricas translúcidas de amarelo claro, sem
@@ -155,7 +198,7 @@ antigos nunca são apagados nos pushes):
   Auditoria/limpeza da etapa: função morta removida, comentários
   desatualizados corrigidos, assinatura de indicadores v11.
   Colapso/ícones/sem ☰/sem números da v0.8.0 confirmados no
-  reteste e mantidos. Falta reteste visual após publicar.
+  reteste e mantidos.
 - Estado nos metadados da
   cena como JSON atômico; toda escrita relê e valida o estado mais
   novo. Token apagado sai da iniciativa na reconciliação do mestre.
@@ -181,8 +224,9 @@ antigos nunca são apagados nos pushes):
 ## Fonte única dos valores
 
 Os recursos moram nos metadados do token (`CHAVE_RECURSOS`). A ficha
-futura lê e escreve nessa mesma fonte — token atualiza ficha e ficha
-atualiza token/arcos, sem duplicar número. Toda escrita do editor
+(Etapa 3) lê e escreve nessa mesma fonte — token atualiza ficha e
+ficha atualiza token/arcos, sem duplicar número. A ficha em si mora
+em `CHAVE_FICHA`, também no token. Toda escrita do editor
 relê o estado mais novo e aplica a mutação sobre ele, para edições
 quase simultâneas não se sobrescreverem com valor velho.
 
@@ -196,7 +240,10 @@ quase simultâneas não se sobrescreverem com valor velho.
 - `src/reconciliacao.ts` — papéis válidos; item antigo/malformado é
   apagado na reconciliação.
 - `src/iniciativa.ts` — máquina de estados pura da iniciativa.
-- `src/painel.ts` — painel da ação: combate, recursos editáveis, ☰ opções + log colapsado.
+- `src/painel.ts` — painel com guias: ficha/criação/bastidores e a
+  iniciativa consolidada (combate, recursos editáveis, ☰ opções + log).
+- `src/ficha.ts` — lógica pura da ficha: criação, cálculos, subida
+  de N e permissões (Beta v1.9 no escopo criação/subida).
 - `src/combate.ts` — persistência da iniciativa, Preparar e fôlego;
   escrita relê e valida o estado mais novo.
 - `src/camada.ts` — máquina de estados da ordem painel/barrinhas.

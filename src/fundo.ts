@@ -4,7 +4,7 @@ import {
   ALTURA_PAINEL_INICIAL,
   ALTURA_PAINEL_MAXIMA, ALTURA_PAINEL_MINIMA, CANAL_UI, CHAVE_INDICADOR,
   CHAVE_INICIATIVA, CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES,
-  LARGURA_BARRA_RECURSO, LARGURA_PAINEL,
+  LARGURA_BARRA_RECURSO, LARGURA_PAINEL, LARGURA_PAINEL_FICHA,
   POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_LOG, POPOVER_PAINEL,
   POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
@@ -417,8 +417,17 @@ let alturaPainelAtual = ALTURA_PAINEL_INICIAL;
 let painelColapsadoAtual = false;
 let painelOpcoesAbertas = false;
 let painelLogAberto = false;
+/** Guia/token atuais do painel: levantar camada e reabrir preservam. */
+let painelGuiaAtual: "ficha" | "iniciativa" | "bastidores" = "iniciativa";
+let painelTokenFicha: string | null = null;
 
-async function abrirPainelInterno() {
+async function abrirPainelInterno(
+  destino?: { guia: "ficha" | "iniciativa" | "bastidores"; token?: string },
+) {
+  if (destino) {
+    painelGuiaAtual = destino.guia;
+    if (destino.token !== undefined) painelTokenFicha = destino.token;
+  }
   const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
   sequenciaPainel += 1;
   const novoId = `${POPOVER_PAINEL}-${sequenciaPainel}`;
@@ -427,9 +436,11 @@ async function abrirPainelInterno() {
     await OBR.popover.open({
     id: novoId,
     url: `/Degraus-de-Dados/index.html?v=${VERSAO}`
+      + `&guia=${painelGuiaAtual}`
+      + (painelTokenFicha ? `&token=${encodeURIComponent(painelTokenFicha)}` : "")
       + `&colapsado=${painelColapsadoAtual ? 1 : 0}`
       + `&opcoes=${painelOpcoesAbertas ? 1 : 0}&log=${painelLogAberto ? 1 : 0}`,
-    width: LARGURA_PAINEL,
+    width: painelGuiaAtual === "iniciativa" ? LARGURA_PAINEL : LARGURA_PAINEL_FICHA,
     height: Math.max(ALTURA_PAINEL_MINIMA,
       Math.min(alturaPainelAtual, ALTURA_PAINEL_MAXIMA, alturaTela - 72)),
     anchorReference: "POSITION",
@@ -659,6 +670,20 @@ OBR.onReady(async () => {
     onClick: () => enfileirarUI(abrirPainelInterno),
   });
   await OBR.contextMenu.create({
+    id: `${ID}/ficha-abrir`,
+    icons: [{
+      icon: "/Degraus-de-Dados/icon.svg",
+      label: "Abrir ficha",
+      filter: { max: 1, every: [{ key: "layer", value: "CHARACTER" }] },
+    }],
+    // Cada token tem sua ficha: abre o painel já na guia Ficha dele
+    // (criação guiada se ainda não tiver ficha).
+    onClick: (contexto) => enfileirarUI(async () => {
+      const token = contexto.items.find((i) => i.layer === "CHARACTER");
+      if (token) await abrirPainelInterno({ guia: "ficha", token: token.id });
+    }),
+  });
+  await OBR.contextMenu.create({
     id: `${ID}/editor`,
     icons: [{
       icon: "/Degraus-de-Dados/icon.svg",
@@ -721,12 +746,26 @@ OBR.onReady(async () => {
     enfileirarUI(async () => {
       if (tipo === "painel-altura") {
         const dados = evento.data as {
-          altura?: unknown;
+          altura?: unknown; guia?: unknown; token?: unknown;
           colapsado?: unknown; opcoes?: unknown; log?: unknown;
         } | null;
         painelColapsadoAtual = dados?.colapsado === true;
         painelOpcoesAbertas = dados?.opcoes === true;
         painelLogAberto = dados?.log === true;
+        if (dados?.guia === "ficha" || dados?.guia === "iniciativa"
+            || dados?.guia === "bastidores") {
+          painelGuiaAtual = dados.guia;
+        }
+        if (typeof dados?.token === "string" || dados?.token === null) {
+          painelTokenFicha = dados.token;
+        }
+        if (idPainelAtual) {
+          // Trocar de guia redimensiona o MESMO popover (sem recarregar):
+          // iniciativa 213 px, ficha/bastidores expandem.
+          await OBR.popover.setWidth(idPainelAtual,
+            painelGuiaAtual === "iniciativa" ? LARGURA_PAINEL : LARGURA_PAINEL_FICHA)
+            .catch((erro) => console.error("Degraus: painel não alargou", erro));
+        }
         const pedida = Number(dados?.altura);
         if (Number.isFinite(pedida) && idPainelAtual) {
           const alturaTela = await OBR.viewport.getHeight().catch(() => 800);

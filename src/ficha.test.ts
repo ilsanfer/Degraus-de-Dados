@@ -1,0 +1,176 @@
+import { describe, expect, it } from "vitest";
+import {
+  acoesPorCategoria, atributosCriacaoValidos, atributosParesAte,
+  cdAtributo, fichaDaCriacao, normalizarFicha, pmBase, podeAcessarFicha,
+  podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
+  pontosEvolucaoCriacao, pontosPorNivel, pvBase, recursosDaCriacao,
+  subirNivel, talentosNoNivel, type Atributos, type Ficha,
+} from "./ficha";
+import { PADRAO, normalizar, restaurarFolego, segmentosArcosAcoes } from "./recursos";
+
+const attrs = (p: Partial<Atributos>): Atributos =>
+  ({ FOR: 0, DES: 0, INT: 0, VON: 0, ...p });
+
+describe("criação: atributos N1", () => {
+  it("2 pontos, teto +2, troca −1/+1", () => {
+    expect(atributosCriacaoValidos(attrs({ FOR: 2 }), "Humano")).toBe(true);
+    expect(atributosCriacaoValidos(attrs({ FOR: 1, INT: 1 }), "Humano")).toBe(true);
+    expect(atributosCriacaoValidos(attrs({ FOR: 2, DES: 1, INT: -1 }), "Humano")).toBe(true);
+    expect(atributosCriacaoValidos(attrs({ FOR: 1 }), "Humano")).toBe(false);
+    expect(atributosCriacaoValidos(attrs({ FOR: 3, DES: -1 }), "Humano")).toBe(false);
+    expect(atributosCriacaoValidos(attrs({ FOR: 2, DES: 2, INT: -1, VON: -1 }), "Humano")).toBe(false);
+  });
+  it("restrito não passa de +1 na criação", () => {
+    expect(atributosCriacaoValidos(attrs({ DES: 2 }), "Anão")).toBe(false);
+    expect(atributosCriacaoValidos(attrs({ DES: 1, FOR: 1 }), "Anão")).toBe(true);
+    expect(podeSomarAtributoCriacao(attrs({ DES: 1 }), "DES", "Anão")).toBe(false);
+    expect(podeSomarAtributoCriacao(attrs({ DES: 0 }), "DES", "Anão")).toBe(true);
+    // Ancestralidade personalizada: sem restrito conhecido.
+    expect(atributosCriacaoValidos(attrs({ DES: 2 }), "Tiefling")).toBe(true);
+  });
+  it("+/− respeitam pontos e uma única troca", () => {
+    expect(podeSomarAtributoCriacao(attrs({ FOR: 2 }), "INT", "Humano")).toBe(false);
+    expect(podeTirarAtributoCriacao(attrs({}), "FOR")).toBe(true);
+    expect(podeTirarAtributoCriacao(attrs({ FOR: -1 }), "DES")).toBe(false);
+    expect(podeTirarAtributoCriacao(attrs({ FOR: -1 }), "FOR")).toBe(false);
+  });
+});
+
+describe("criação: cálculos", () => {
+  it("PV/PM base e CD", () => {
+    expect(pvBase(attrs({ FOR: 2, DES: 1 }))).toBe(17);
+    expect(pvBase(attrs({ FOR: -1 }))).toBe(15);
+    expect(pmBase(attrs({ INT: 1, VON: 2 }))).toBe(10);
+    expect(cdAtributo(2)).toBe(11);
+    expect(cdAtributo(-1)).toBe(8);
+  });
+  it("PA/PAr por categoria, chefe sem PAr", () => {
+    expect(acoesPorCategoria("jogador", null)).toEqual({ pa: 2, par: 1 });
+    expect(acoesPorCategoria("ameaca", "comum")).toEqual({ pa: 2, par: 1 });
+    expect(acoesPorCategoria("ameaca", "elite")).toEqual({ pa: 3, par: 1 });
+    expect(acoesPorCategoria("ameaca", "lacaio")).toEqual({ pa: 1, par: 1 });
+    expect(acoesPorCategoria("ameaca", "chefe")).toEqual({ pa: 2, par: 0 });
+    const chefe = recursosDaCriacao({
+      tipo: "ameaca", categoria: "chefe", nivel: 1, ancestralidade: "Orc",
+      origem: "Nômade", profissao: "Mercenário", atributos: attrs({ FOR: 2 }),
+      pontosPv: 0, pontosPm: 0, kit: null,
+    }, { pv: 0, pm: 0 }, null);
+    expect(chefe.parMax).toBe(0);
+    // Fôlego não devolve PAr a quem não tem PAr próprio.
+    expect(restaurarFolego({ ...chefe, pa: 0 }).par).toBe(0);
+    expect(segmentosArcosAcoes(chefe).some((s) => s.recurso === "par")).toBe(false);
+    expect(normalizar({ parMax: 0 }).parMax).toBe(0);
+  });
+  it("ameaça já no N: pontos por categoria e lacaio com base metade", () => {
+    expect(pontosPorNivel("ameaca", "comum")).toBe(2);
+    expect(pontosPorNivel("ameaca", "elite")).toBe(3);
+    expect(pontosPorNivel("ameaca", "chefe")).toBe(4);
+    expect(pontosPorNivel("ameaca", "lacaio")).toBe(1);
+    expect(pontosEvolucaoCriacao({ tipo: "ameaca", categoria: "elite", nivel: 4 })).toBe(9);
+    expect(atributosParesAte(5)).toBe(2);
+    const lacaio = recursosDaCriacao({
+      tipo: "ameaca", categoria: "lacaio", nivel: 3, ancestralidade: "Orc",
+      origem: "Nômade", profissao: "Mercenário",
+      atributos: attrs({ FOR: 2, INT: 1 }),
+      pontosPv: 1, pontosPm: 1, kit: null,
+    }, { pv: 1, pm: 0 }, null);
+    // Base metade arredondando para baixo: PV 17→8, PM 9→4; +pontos+bônus par.
+    expect(lacaio.pvMax).toBe(8 + 1 + 1);
+    expect(lacaio.pmMax).toBe(4 + 1);
+  });
+  it("talentos por nível e categoria", () => {
+    expect(talentosNoNivel("jogador", null, 1)).toBe(2);
+    expect(talentosNoNivel("ameaca", "comum", 4)).toBe(5);
+    expect(talentosNoNivel("ameaca", "lacaio", 1)).toBe(2);
+    expect(talentosNoNivel("ameaca", "lacaio", 2)).toBe(2);
+    expect(talentosNoNivel("ameaca", "lacaio", 3)).toBe(3);
+    expect(talentosNoNivel("ameaca", "lacaio", 5)).toBe(4);
+  });
+  it("ficha do jogador nasce com kit, Riqueza 2 (d4) e nome personalizado", () => {
+    const ficha = fichaDaCriacao({
+      tipo: "jogador", categoria: null, nivel: 1,
+      ancestralidade: "Tiefling", origem: "Exílio", profissao: "Ferreiro",
+      atributos: attrs({ FOR: 1, INT: 1 }), pontosPv: 0, pontosPm: 0, kit: 1,
+    });
+    expect(ficha.ancestralidade).toBe("Tiefling");
+    expect(ficha.riquezas[2]).toBe("d4");
+    expect(ficha.equipamentos.map((e) => e.nome))
+      .toEqual(["Arma leve", "Escudo leve", "Armadura leve"]);
+    expect(ficha.talentos).toHaveLength(2);
+  });
+});
+
+describe("subida de N", () => {
+  const fichaBase = (p: Partial<Ficha>): Ficha => ({
+    versao: 1, tipo: "jogador", categoria: null, nivel: 1, xp: 12,
+    ancestralidade: "Humano", origem: "Plebe Urbana", profissao: "Ferreiro",
+    atributos: attrs({ FOR: 1, INT: 1 }), exaustao: 0,
+    talentos: [], equipamentos: [],
+    riquezas: { 1: "—", 2: "d4", 3: "—", 4: "—", 5: "—" }, notas: "",
+    ...p,
+  });
+  it("só com 10 XP; consome 10 e o excedente fica", () => {
+    expect(podeSubirNivel(fichaBase({ xp: 9 }))).toBe(false);
+    expect(podeSubirNivel(fichaBase({ xp: 10 }))).toBe(true);
+    const subida = subirNivel(fichaBase({}), { ...PADRAO }, {
+      pontosPv: 1, pontosPm: 1, atributo: "FOR",
+      talentoNome: "Novo", talentoTexto: "texto",
+    });
+    expect(subida?.ficha.nivel).toBe(2);
+    expect(subida?.ficha.xp).toBe(2);
+    expect(subida?.ficha.atributos.FOR).toBe(2);
+    // +1 PV do ponto e +1 PV do atributo par FOR; +1 PM do ponto.
+    expect(subida?.recursos.pvMax).toBe(PADRAO.pvMax + 2);
+    expect(subida?.recursos.pmMax).toBe(PADRAO.pmMax + 1);
+    expect(subida?.ficha.talentos.at(-1)?.nome).toBe("Novo");
+  });
+  it("nível ímpar sem atributo; par exige atributo e respeita teto +4", () => {
+    const impar = subirNivel(fichaBase({ nivel: 2, xp: 10 }), { ...PADRAO }, {
+      pontosPv: 2, pontosPm: 0, atributo: null, talentoNome: "", talentoTexto: "",
+    });
+    expect(impar?.ficha.nivel).toBe(3);
+    expect(subirNivel(fichaBase({}), { ...PADRAO }, {
+      pontosPv: 2, pontosPm: 0, atributo: null, talentoNome: "", talentoTexto: "",
+    })).toBeNull();
+    expect(subirNivel(
+      fichaBase({ atributos: attrs({ FOR: 4 }) }), { ...PADRAO }, {
+        pontosPv: 2, pontosPm: 0, atributo: "FOR", talentoNome: "", talentoTexto: "",
+      })).toBeNull();
+    expect(subirNivel(fichaBase({}), { ...PADRAO }, {
+      pontosPv: 1, pontosPm: 0, atributo: "FOR", talentoNome: "", talentoTexto: "",
+    })).toBeNull();
+  });
+});
+
+describe("permissões e normalização", () => {
+  const token = { visible: true, createdUserId: "jogador-1" };
+  it("mestre tudo; jogador só o seu; oculto nunca para jogador", () => {
+    expect(podeAcessarFicha(token, null, { id: "m", papel: "GM" })).toBe(true);
+    expect(podeAcessarFicha({ ...token, visible: false }, null,
+      { id: "m", papel: "GM" })).toBe(true);
+    expect(podeAcessarFicha(token, "jogador-1",
+      { id: "jogador-1", papel: "PLAYER" })).toBe(true);
+    expect(podeAcessarFicha(token, "jogador-1",
+      { id: "jogador-2", papel: "PLAYER" })).toBe(false);
+    expect(podeAcessarFicha(token, null,
+      { id: "jogador-1", papel: "PLAYER" })).toBe(true);
+    expect(podeAcessarFicha(token, null,
+      { id: "jogador-2", papel: "PLAYER" })).toBe(false);
+    expect(podeAcessarFicha({ ...token, visible: false }, "jogador-1",
+      { id: "jogador-1", papel: "PLAYER" })).toBe(false);
+  });
+  it("ficha corrompida não quebra; sem tipo não é ficha", () => {
+    expect(normalizarFicha(undefined)).toBeNull();
+    expect(normalizarFicha({ tipo: "outro" })).toBeNull();
+    const f = normalizarFicha({
+      tipo: "ameaca", categoria: "chefe", nivel: 99, xp: -5,
+      atributos: { FOR: 99 }, riquezas: { 2: "d20" },
+      talentos: [{ nome: "X" }], exaustao: 3,
+    });
+    expect(f?.nivel).toBe(12);
+    expect(f?.xp).toBe(0);
+    expect(f?.atributos.FOR).toBe(4);
+    expect(f?.riquezas[2]).toBe("—");
+    expect(f?.exaustao).toBe(3);
+  });
+});

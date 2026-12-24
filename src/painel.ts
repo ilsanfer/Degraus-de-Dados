@@ -15,74 +15,120 @@ import {
   textoSeloRodada, type Combate, type Grupo, type ModoConcluir,
 } from "./iniciativa";
 import {
-  atualizarCombate, concluirComFolego, donoIdDoToken, editarRecursosToken, lerCombate,
+  atualizarCombate, concluirComFolego, donoIdDoToken, editarFichaToken,
+  editarRecursosToken, fichaDoToken, lerCombate,
   prepararCena, quemAtual, recursosDoToken, tokensDaCena, voltarComFolego,
 } from "./combate";
+import {
+  ANCESTRALIDADES, ATRIBUTOS, ATRIBUTO_RESTRITO, CATEGORIAS_RIQUEZA,
+  DADOS_RIQUEZA, KITS_INICIAIS, ORIGENS, PROFISSOES, ROTULO_CATEGORIA,
+  acoesPorCategoria, atributosCriacaoValidos, atributosParesAte,
+  cdAtributo, fichaDaCriacao, nivelParAoSubir, novoId, podeAcessarFicha,
+  podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
+  pontosEvolucaoCriacao, recursosDaCriacao, somaAtributos, subirNivel,
+  talentosNoNivel,
+  type Atributo, type Atributos, type CategoriaAmeaca, type DadoRiqueza,
+  type Ficha, type TipoFicha,
+} from "./ficha";
 
 /**
  * Painel do plugin (popover customizado hidePaper aberto pelo fundo
  * por último, com id rotativo, para ficar na frente das barrinhas do
- * token — a API não tem z-index, ver src/camada.ts): só combate, compacto — ícones
- * onde a ação é intuitiva (▶ ↺ ■ ↩ ⇄ × ✕), texto onde é
- * específica (Preparar, Passar/Perder iniciativa). v0.7.0: um terço
- * mais estreito, lista colapsável pela linha divisória abaixo do
- * topo, recursos editáveis na própria linha e log de volta aqui
- * dentro, colapsado nas opções do plugin. v0.7.1: layout refeito
- * em grades proporcionais aos 213 px (controles em 6 colunas que
- * fecham toda linha, PV/PM em linhas de largura total, nome com o
- * espaço que sobra) — nada de largura herdada dos 320 px gerando
- * espaço morto ou texto oculto;
- * colapsar redimensiona o mesmo popover (sem fechar/recarregar) e
- * log só desta mesa/sessão. v0.8.0: redesenho idêntico é ignorado
- * para os retratos/ícones dos tokens não piscarem a cada evento.
+ * token — a API não tem z-index, ver src/camada.ts).
+ *
+ * Etapa 3 (v0.9.0): guias Ficha | Iniciativa | Bastidores nesta
+ * ordem. A iniciativa NÃO foi retrabalhada: mesmo layout, largura
+ * (213 px) e comportamento, só encaixada na sua guia; ficha e
+ * bastidores expandem o painel para 400 px. Cada guia vive num
+ * container próprio que nunca é destruído ao trocar de guia — só
+ * alterna visibilidade — então estado, rolagem e foco sobrevivem.
  * Token oculto não aparece para jogador; recurso de Ameaça também não.
  */
 
 const app = document.getElementById("app")!;
 document.body.classList.add("painel-iniciativa");
 
-// Render inicial imediato: sem isto o popover nasce vazio (papel branco/
-// preto do Owlbear) até a primeira leitura responder — e se ela travar
-// ou falhar, ficava assim até fechar e reabrir (bug do teste v0.5.0).
-// O desenho de verdade substitui este esqueleto, sem mudar o design.
-function desenharCarregando() {
-  const htmlPainel = `
-  <div class="painel${listaColapsada ? " lista-colapsada" : ""}">
-    <header class="topo">
-      <div class="titulo"><span class="titulo-textos"><span class="nome-plugin">Degraus de Dados</span>
-      <span class="estado-combate">Carregando…</span></span></div>
-    </header>
-    <main class="lista-combate"><p class="vazio grande">Lendo a cena…</p></main>
-  </div>`;
+// Estado visual vem na URL quando o fundo reabre o popover (levantar
+// camada, abrir ficha pelo menu do token): reabrir não pode perder
+// guia, token da ficha nem colapso da lista.
+const parametrosPainel = new URLSearchParams(location.search);
+type Guia = "ficha" | "iniciativa" | "bastidores";
+let guiaAtual: Guia = (["ficha", "iniciativa", "bastidores"] as Guia[])
+  .includes(parametrosPainel.get("guia") as Guia)
+  ? parametrosPainel.get("guia") as Guia : "iniciativa";
+let tokenFichaId: string | null = parametrosPainel.get("token") || null;
+let opcoesAbertas = parametrosPainel.get("opcoes") === "1";
+let listaColapsada = parametrosPainel.get("colapsado") === "1";
+let logAberto = parametrosPainel.get("log") === "1";
+
+// Casca fixa: barra de guias + um container por guia. Render inicial
+// imediato para o popover não nascer vazio (bug do teste v0.5.0).
+app.innerHTML = `
+<div class="painel-shell">
+  <nav class="guias" role="tablist" aria-label="Guias do plugin">
+    <button role="tab" data-guia="ficha">Ficha</button>
+    <button role="tab" data-guia="iniciativa">Iniciativa</button>
+    <button role="tab" data-guia="bastidores">Bastidores</button>
+  </nav>
+  <section id="guia-ficha" class="guia-conteudo" hidden></section>
+  <section id="guia-iniciativa" class="guia-conteudo" hidden></section>
+  <section id="guia-bastidores" class="guia-conteudo" hidden></section>
+</div>`;
+const containerGuia = (guia: Guia) =>
+  document.getElementById(`guia-${guia}`)!;
+
+function mostrarGuia() {
+  app.querySelectorAll<HTMLButtonElement>("[data-guia]").forEach((b) => {
+    const ativa = b.dataset.guia === guiaAtual;
+    b.classList.toggle("ativa", ativa);
+    b.setAttribute("aria-selected", String(ativa));
+  });
+  (["ficha", "iniciativa", "bastidores"] as Guia[]).forEach((g) => {
+    containerGuia(g).hidden = g !== guiaAtual;
+  });
 }
-desenharCarregando();
+app.querySelectorAll<HTMLButtonElement>("[data-guia]").forEach((b) =>
+  b.addEventListener("click", () => {
+    if (guiaAtual === b.dataset.guia) return;
+    guiaAtual = b.dataset.guia as Guia;
+    mostrarGuia();
+    ultimaAlturaPedida = 0;
+    desenhar();
+  }));
+mostrarGuia();
 
 let detentorInicial: Grupo = "aliados";
 let ultimaAlturaPedida = 0;
 /**
- * Altura exata do conteúdo (sem espaço vazio): mede com a lista em
- * altura natural e pede ao fundo para redimensionar o popover. O
- * fundo limita ao teto/à tela; acima disso a lista rola como antes.
+ * Altura exata do conteúdo (sem espaço vazio) e largura da guia:
+ * iniciativa 213 px (consolidada), ficha/bastidores expandem.
+ * O fundo limita ao teto/à tela e redimensiona o mesmo popover.
  */
 function pedirAlturaDoConteudo() {
   requestAnimationFrame(() => {
-    const painel = document.querySelector<HTMLElement>(".painel");
-    const lista = document.querySelector<HTMLElement>(".lista-combate");
-    if (!painel || !lista) return;
-    const alturaAnterior = painel.style.height;
-    const flexAnterior = lista.style.flex;
-    const overflowAnterior = lista.style.overflowY;
-    painel.style.height = "auto";
-    lista.style.flex = "0 0 auto";
-    lista.style.overflowY = "visible";
-    const altura = Math.ceil(painel.offsetHeight) + 12;
-    painel.style.height = alturaAnterior;
-    lista.style.flex = flexAnterior;
-    lista.style.overflowY = overflowAnterior;
+    const shell = document.querySelector<HTMLElement>(".painel-shell");
+    if (!shell) return;
+    const secao = containerGuia(guiaAtual);
+    const painel = secao.querySelector<HTMLElement>(".painel");
+    const lista = secao.querySelector<HTMLElement>(".lista-combate");
+    const guardar = [shell, secao, painel, lista].map((el) => el ? {
+      height: el.style.height, flex: el.style.flex, overflowY: el.style.overflowY,
+    } : null);
+    shell.style.height = "auto";
+    secao.style.height = "auto";
+    secao.style.flex = "0 0 auto";
+    secao.style.overflowY = "visible";
+    if (painel) painel.style.height = "auto";
+    if (lista) { lista.style.flex = "0 0 auto"; lista.style.overflowY = "visible"; }
+    const altura = Math.ceil(shell.offsetHeight) + 12;
+    [shell, secao, painel, lista].forEach((el, i) => {
+      const g = guardar[i];
+      if (el && g) { el.style.height = g.height; el.style.flex = g.flex; el.style.overflowY = g.overflowY; }
+    });
     if (Math.abs(altura - ultimaAlturaPedida) <= 2) return;
     ultimaAlturaPedida = altura;
     OBR.broadcast.sendMessage(CANAL_UI,
-      { tipo: "painel-altura", altura,
+      { tipo: "painel-altura", altura, guia: guiaAtual, token: tokenFichaId,
         colapsado: listaColapsada, opcoes: opcoesAbertas, log: logAberto },
       { destination: "LOCAL" })
       .catch(() => undefined);
@@ -90,12 +136,6 @@ function pedirAlturaDoConteudo() {
 }
 let mensagem = "";
 let geracaoDesenho = 0;
-// Estado visual vem na URL quando o fundo reabre o popover (colapsar/
-// expandir e levantar camada): reabrir não pode descolapsar a lista.
-const parametrosPainel = new URLSearchParams(location.search);
-let opcoesAbertas = parametrosPainel.get("opcoes") === "1";
-let listaColapsada = parametrosPainel.get("colapsado") === "1";
-let logAberto = parametrosPainel.get("log") === "1";
 let ultimoHtmlPainel = "";
 // Editando um número de recurso na linha: redesenho não pode trocar
 // o DOM e destruir o input focado (mesmo cuidado do editor do token).
@@ -162,11 +202,770 @@ function recursosHtml(tokenId: string, r: Recursos, editavel: boolean) {
   </span>`;
 }
 
+/* ================= Etapa 3: Ficha e Bastidores ================= */
+
+type Quem = { id: string; papel: "GM" | "PLAYER" };
+let subguiaFicha: "jogo" | "personagem" | "itens" | "notas" = "jogo";
+let mensagemFicha = "";
+let buscaBastidores = "";
+let identidadeEditando: string | null = null;
+let ultimoHtmlFicha = "";
+let ultimoHtmlBastidores = "";
+
+interface Criacao {
+  tokenId: string; passo: number;
+  tipo: TipoFicha; categoria: CategoriaAmeaca; nivel: number;
+  ancestralidade: string; ancestralidadeCustom: string;
+  origem: string; origemCustom: string;
+  profissao: string; profissaoCustom: string;
+  atributos: Atributos;
+  /** Ganhos de níveis pares escolhidos na evolução (ameaça N>1). */
+  atributosPares: Atributos;
+  pontosPv: number; pontosPm: number;
+  kit: number;
+}
+let criacao: Criacao | null = null;
+const novaCriacao = (tokenId: string): Criacao => ({
+  tokenId, passo: 1, tipo: "jogador", categoria: "comum", nivel: 1,
+  ancestralidade: "Humano", ancestralidadeCustom: "",
+  origem: ORIGENS[0], origemCustom: "",
+  profissao: PROFISSOES[0], profissaoCustom: "",
+  atributos: { FOR: 0, DES: 0, INT: 0, VON: 0 },
+  atributosPares: { FOR: 0, DES: 0, INT: 0, VON: 0 },
+  pontosPv: 0, pontosPm: 0, kit: 0,
+});
+
+interface Subida { tokenId: string; pontosPv: number; pontosPm: number;
+  atributo: Atributo | null; talentoNome: string; talentoTexto: string }
+let subida: Subida | null = null;
+
+const nomeEscolhido = (valor: string, custom: string) =>
+  valor === "Personalizada…" ? custom.trim() : valor;
+
+function tokensAcessiveis(tokens: Map<string, Item>, quem: Quem): Item[] {
+  return [...tokens.values()]
+    .filter((t) => t.layer === "CHARACTER")
+    .filter((t) => podeAcessarFicha(t, donoIdDoToken(t), quem))
+    .sort((a, b) => (a.name || "").localeCompare(b.name || "", "pt-BR"));
+}
+
+function retratoGrande(token: Item, nome: string) {
+  const url = token.type === "IMAGE"
+    ? (token as Item & { image?: { url?: string } }).image?.url : undefined;
+  // Só a imagem do token, sem arcos/barras circulares (decisão do Mestre).
+  if (url) return `<img class="ficha-token" src="${escapar(url)}" alt="" />`;
+  return `<span class="ficha-token ficha-token-letra">${escapar((nome || "?").slice(0, 1).toUpperCase())}</span>`;
+}
+
+function seletorIdentidade(
+  id: string, rotulo: string, opcoes: readonly string[],
+  valor: string, custom: string,
+) {
+  return `<label class="ficha-rotulo">${rotulo}</label>
+  <select class="ficha-campo" data-identidade="${id}">
+    ${[...opcoes, "Personalizada…"].map((o) =>
+      `<option ${o === valor ? "selected" : ""}>${escapar(o)}</option>`).join("")}
+  </select>
+  ${valor === "Personalizada…"
+    ? `<input class="ficha-campo" data-identidade-custom="${id}"
+        placeholder="Escreva a sua opção" value="${escapar(custom)}" />` : ""}`;
+}
+
+function desenharCriacao(token: Item, quem: Quem) {
+  if (!criacao || criacao.tokenId !== token.id) criacao = novaCriacao(token.id);
+  const c = criacao;
+  const passos = c.tipo === "ameaca" && c.nivel > 1 ? 5 : 4;
+  const barraPassos = `<div class="criacao-passos">${Array.from(
+    { length: passos }, (_, i) =>
+      `<i class="${i < c.passo ? "on" : ""}"></i>`).join("")}</div>`;
+  let corpo = "";
+  if (c.passo === 1) {
+    corpo = `<div class="ficha-pergunta">Que tipo de ficha é esta?</div>
+    <p class="ficha-dica">Primeira pergunta da criação de ${escapar(token.name || "token")}.</p>
+    <div class="escolha-2">
+      <button data-criacao-tipo="jogador" class="${c.tipo === "jogador" ? "sel" : ""}">Jogador</button>
+      <button data-criacao-tipo="ameaca" class="${c.tipo === "ameaca" ? "sel" : ""}">Ameaça</button>
+    </div>
+    ${c.tipo === "ameaca" ? `
+    <label class="ficha-rotulo">Categoria</label>
+    <div class="escolha-4">${(["lacaio", "comum", "elite", "chefe"] as CategoriaAmeaca[])
+      .map((cat) => `<button data-criacao-categoria="${cat}"
+        class="${c.categoria === cat ? "sel" : ""}">${ROTULO_CATEGORIA[cat]}</button>`).join("")}
+    </div>
+    <label class="ficha-rotulo">N da ameaça</label>
+    <input class="ficha-campo" id="criacao-nivel" type="number" min="1" max="12" value="${c.nivel}" />` : ""}`;
+  } else if (c.passo === 2) {
+    corpo = `<div class="ficha-pergunta">Ancestralidade, Origem e Profissão</div>
+    <p class="ficha-dica">Listas do sistema, sempre com opção personalizada editável.
+    O nome escrito é o que fica na ficha.</p>
+    ${seletorIdentidade("ancestralidade", "Ancestralidade", ANCESTRALIDADES, c.ancestralidade, c.ancestralidadeCustom)}
+    ${seletorIdentidade("origem", "Origem", ORIGENS, c.origem, c.origemCustom)}
+    ${seletorIdentidade("profissao", "Profissão", PROFISSOES, c.profissao, c.profissaoCustom)}
+    ${c.tipo === "jogador" ? `<label class="ficha-rotulo">Kit inicial (Riqueza 2 · d4)</label>
+    <select class="ficha-campo" id="criacao-kit">${KITS_INICIAIS.map((k, i) =>
+      `<option value="${i}" ${c.kit === i ? "selected" : ""}>${escapar(k.rotulo)}</option>`).join("")}
+    </select>` : ""}`;
+  } else if (c.passo === 3) {
+    const anc = nomeEscolhido(c.ancestralidade, c.ancestralidadeCustom);
+    const restrito = ATRIBUTO_RESTRITO[anc];
+    const restam = 2 - somaAtributos(c.atributos);
+    corpo = `<div class="ficha-pergunta">Distribua os atributos</div>
+    <p class="ficha-dica">2 pontos${restrito ? `; ${restrito} é o restrito de ${escapar(anc)} e não recebe o ponto de ancestralidade` : ""}.
+    Teto +2. Pode baixar um atributo a −1 para ganhar +1 em outro. Restam: <strong>${restam}</strong></p>
+    <div class="ficha-atributos">${ATRIBUTOS.map((a) => `
+      <div class="ficha-atributo"><span>${a}${a === restrito ? " · restrito" : ""}</span>
+      <b>${c.atributos[a] > 0 ? "+" : ""}${c.atributos[a]}</b>
+      <small>CD ${cdAtributo(c.atributos[a])}</small>
+      <span class="passo-linha">
+        <button data-atributo-menos="${a}" ${podeTirarAtributoCriacao(c.atributos, a) ? "" : "disabled"}>−</button>
+        <button data-atributo-mais="${a}" ${podeSomarAtributoCriacao(c.atributos, a, anc) ? "" : "disabled"}>+</button>
+      </span></div>`).join("")}</div>`;
+  } else if (c.passo === 4 && passos === 5) {
+    const totalPontos = pontosEvolucaoCriacao(c);
+    const restamPontos = totalPontos - c.pontosPv - c.pontosPm;
+    const totalPares = atributosParesAte(c.nivel);
+    const usadosPares = somaAtributos(c.atributosPares);
+    corpo = `<div class="ficha-pergunta">Evolução até o N ${c.nivel}</div>
+    <p class="ficha-dica">${ROTULO_CATEGORIA[c.categoria]}: distribua os pontos de PV/PM
+    dos níveis além do 1 e os atributos dos níveis pares. Nada é distribuído por você.</p>
+    <div class="ficha-cartao"><div class="linha-espaco"><strong>Pontos de PV/PM</strong>
+      <span class="chip">${restamPontos} restantes</span></div>
+      <div class="escolha-2">
+        <button data-evolucao-pv ${restamPontos <= 0 ? "disabled" : ""}>PV + (${c.pontosPv})</button>
+        <button data-evolucao-pm ${restamPontos <= 0 ? "disabled" : ""}>PM + (${c.pontosPm})</button>
+      </div>
+      <div class="escolha-2">
+        <button data-evolucao-pv-menos ${c.pontosPv <= 0 ? "disabled" : ""}>PV −</button>
+        <button data-evolucao-pm-menos ${c.pontosPm <= 0 ? "disabled" : ""}>PM −</button>
+      </div></div>
+    <div class="ficha-cartao"><div class="linha-espaco"><strong>Atributos de níveis pares</strong>
+      <span class="chip">${totalPares - usadosPares} restantes</span></div>
+      <div class="escolha-4">${ATRIBUTOS.map((a) => {
+        const final = c.atributos[a] + c.atributosPares[a];
+        return `<button data-evolucao-atributo="${a}"
+          ${usadosPares >= totalPares || final >= 4 ? "disabled" : ""}>${a} + (${final > 0 ? "+" : ""}${final})</button>`;
+      }).join("")}</div>
+      <p class="ficha-dica">FOR/DES rende +1 PV máximo por aumento; INT/VON, +1 PM máximo. Teto +4.</p>
+      <button class="controle" data-evolucao-refazer>Refazer distribuição</button></div>`;
+  } else {
+    const escolhas = escolhasDaCriacao(c);
+    const recursos = recursosDaCriacao(escolhas, bonusParDaCriacao(c), null);
+    corpo = `<div class="ficha-pergunta">Resumo calculado</div>
+    <p class="ficha-dica">${c.tipo === "jogador" ? "Jogador" : `Ameaça · ${ROTULO_CATEGORIA[c.categoria]}`}
+    · ${escapar(escolhas.ancestralidade)} · ${escapar(escolhas.origem)} · ${escapar(escolhas.profissao)}</p>
+    <div class="resumo-calc">
+      <div>N<b>${c.nivel}</b></div><div>PV<b>${recursos.pvMax}</b></div>
+      <div>PM<b>${recursos.pmMax}</b></div><div>PA<b>${recursos.paMax}</b></div>
+      <div>PAr<b>${recursos.parMax}</b></div>
+    </div>
+    <p class="ficha-dica">${talentosNoNivel(c.tipo, c.categoria, c.nivel)} espaços de talento editáveis
+    ${c.tipo === "jogador" ? `· kit: ${escapar(KITS_INICIAIS[c.kit].rotulo)} · Riqueza 2 (d4)` : ""}.</p>`;
+  }
+  const identidadeOk = ["ancestralidade", "origem", "profissao"].every((id) =>
+    nomeEscolhido(c[id as "ancestralidade"], c[`${id}Custom` as "ancestralidadeCustom"]) !== "");
+  const atributosOk = atributosCriacaoValidos(
+    c.atributos, nomeEscolhido(c.ancestralidade, c.ancestralidadeCustom));
+  const evolucaoOk = passos < 5 || (
+    c.pontosPv + c.pontosPm === pontosEvolucaoCriacao(c)
+    && somaAtributos(c.atributosPares) === atributosParesAte(c.nivel));
+  const podeAvancar = c.passo === 1 ? true
+    : c.passo === 2 ? identidadeOk
+    : c.passo === 3 ? atributosOk
+    : evolucaoOk;
+  return `${barraPassos}${corpo}
+  ${mensagemFicha ? `<div class="mensagem">${escapar(mensagemFicha)}</div>` : ""}
+  <div class="ficha-acoes">
+    ${c.passo > 1 ? `<button class="controle" data-criacao-voltar>Voltar</button>` : "<span></span>"}
+    ${c.passo < passos
+      ? `<button class="controle principal" data-criacao-avancar ${podeAvancar ? "" : "disabled"}>Continuar</button>`
+      : `<button class="controle principal" data-criacao-criar ${podeAvancar ? "" : "disabled"}>Criar ficha</button>`}
+  </div>`;
+}
+
+function bonusParDaCriacao(c: Criacao) {
+  return {
+    pv: c.atributosPares.FOR + c.atributosPares.DES,
+    pm: c.atributosPares.INT + c.atributosPares.VON,
+  };
+}
+function escolhasDaCriacao(c: Criacao) {
+  const atributos = { ...c.atributos };
+  for (const a of ATRIBUTOS) atributos[a] += c.atributosPares[a];
+  return {
+    tipo: c.tipo, categoria: c.tipo === "ameaca" ? c.categoria : null,
+    nivel: c.tipo === "jogador" ? 1 : c.nivel,
+    ancestralidade: nomeEscolhido(c.ancestralidade, c.ancestralidadeCustom),
+    origem: nomeEscolhido(c.origem, c.origemCustom),
+    profissao: nomeEscolhido(c.profissao, c.profissaoCustom),
+    atributos, pontosPv: c.pontosPv, pontosPm: c.pontosPm,
+    kit: c.tipo === "jogador" ? c.kit : null,
+  };
+}
+
+function recursosFichaHtml(tokenId: string, r: Recursos, editavel: boolean) {
+  const desabilitado = editavel ? "" : "disabled";
+  const barra = (recurso: "pv" | "pm", atual: number, max: number, rotulo: string) => `
+    <span class="mini-recurso" title="${rotulo} ${atual}/${max}">
+      <span class="mini-rotulo">${rotulo}</span>
+      <button class="mini-passo" data-ficha-passo="${tokenId}:${recurso}:-1" ${desabilitado}>−</button>
+      <span class="mini-trilha"><span class="mini-preenchimento ${recurso}"
+        style="width:${Math.round(fracao(atual, max) * 100)}%"></span>
+        <input class="mini-valor" data-ficha-valor="${tokenId}:${recurso}"
+          value="${atual}/${max}" ${desabilitado} autocomplete="off" spellcheck="false"
+          aria-label="${rotulo} ${atual} de ${max}" /></span>
+      <button class="mini-passo" data-ficha-passo="${tokenId}:${recurso}:1" ${desabilitado}>+</button>
+    </span>`;
+  const pips = (recurso: "pa" | "par", atual: number, max: number, rotulo: string) =>
+    `<span class="mini-pips" title="${rotulo} ${atual}/${max}">
+      <span class="mini-rotulo">${rotulo}</span>${max === 0
+        ? `<span class="ficha-dica">sem ${rotulo}</span>`
+        : Array.from({ length: Math.min(max, 6) }, (_, i) =>
+          `<button class="mini-pip ${recurso} ${i < atual ? "aceso" : ""}"
+            data-ficha-pip="${tokenId}:${recurso}:${i}" ${desabilitado}></button>`).join("")}
+    </span>`;
+  return `<div class="ficha-recursos">
+    ${barra("pv", r.pv, r.pvMax, "PV")}${barra("pm", r.pm, r.pmMax, "PM")}
+    <span class="linha-pips">${pips("pa", r.pa, r.paMax, "PA")}${pips("par", r.par, r.parMax, "PAr")}</span>
+  </div>`;
+}
+
+function talentosHtml(ficha: Ficha, editavel: boolean) {
+  const dis = editavel ? "" : "disabled";
+  return `<div class="linha-espaco ficha-secao"><strong>Talentos</strong>
+    <button class="iconbtn" data-talento-mais ${dis} aria-label="Acrescentar talento">+</button></div>` +
+  ficha.talentos.map((t, i) => `<div class="ficha-cartao">
+    <div class="linha-espaco">
+      <input class="ficha-campo" data-talento-nome="${i}" value="${escapar(t.nome)}"
+        placeholder="Nome do talento" ${dis} />
+      <span class="tal-tools">
+        <button class="iconbtn" data-talento-cima="${i}" ${i === 0 || !editavel ? "disabled" : ""} aria-label="Mover para cima">↑</button>
+        <button class="iconbtn" data-talento-baixo="${i}" ${i === ficha.talentos.length - 1 || !editavel ? "disabled" : ""} aria-label="Mover para baixo">↓</button>
+        <button class="iconbtn" data-talento-excluir="${i}" ${dis} aria-label="Excluir talento">×</button>
+      </span></div>
+    <textarea class="ficha-campo" data-talento-texto="${i}"
+      placeholder="Texto editável do talento" ${dis}>${escapar(t.texto)}</textarea>
+  </div>`).join("");
+}
+
+function itensHtml(ficha: Ficha, editavel: boolean) {
+  const dis = editavel ? "" : "disabled";
+  return `<div class="linha-espaco ficha-secao"><strong>Equipamentos</strong>
+    <button class="iconbtn" data-equip-mais ${dis} aria-label="Acrescentar equipamento">+</button></div>` +
+  ficha.equipamentos.map((e, i) => `<div class="ficha-cartao"><div class="linha-espaco">
+    <input class="ficha-campo" data-equip-nome="${i}" value="${escapar(e.nome)}" ${dis} />
+    <button class="iconbtn" data-equip-excluir="${i}" ${dis} aria-label="Excluir equipamento">×</button>
+  </div></div>`).join("") +
+  `<div class="ficha-secao"><strong>Riquezas</strong></div>` +
+  CATEGORIAS_RIQUEZA.map(({ categoria, condicao }) => `
+    <div class="riqueza-linha"><div><b>Riqueza ${categoria}</b><small>${condicao}</small></div>
+    <select data-riqueza="${categoria}" ${dis}>${DADOS_RIQUEZA.map((d) =>
+      `<option ${ficha.riquezas[categoria] === d ? "selected" : ""}>${d}</option>`).join("")}
+    </select></div>`).join("");
+}
+
+function subidaHtml(token: Item, ficha: Ficha) {
+  if (!subida || subida.tokenId !== token.id) {
+    subida = { tokenId: token.id, pontosPv: 0, pontosPm: 0,
+      atributo: null, talentoNome: "", talentoTexto: "" };
+  }
+  const s = subida;
+  const novo = ficha.nivel + 1;
+  const par = nivelParAoSubir(ficha);
+  const restam = 2 - s.pontosPv - s.pontosPm;
+  const pronto = restam === 0 && (!par || s.atributo !== null);
+  return `<div class="ficha-cartao subida">
+    <div class="ficha-pergunta">Atualizar para o N ${novo}</div>
+    <p class="ficha-dica">Usa 10 XP; excedente de ${ficha.xp - 10} passa para o próximo nível.</p>
+    <div class="linha-espaco"><strong>Pontos de PV/PM</strong><span class="chip">${restam} restantes</span></div>
+    <div class="escolha-2">
+      <button data-subida-pv ${restam <= 0 ? "disabled" : ""}>PV + (${s.pontosPv})</button>
+      <button data-subida-pm ${restam <= 0 ? "disabled" : ""}>PM + (${s.pontosPm})</button>
+    </div>
+    <div class="escolha-2">
+      <button data-subida-pv-menos ${s.pontosPv <= 0 ? "disabled" : ""}>PV −</button>
+      <button data-subida-pm-menos ${s.pontosPm <= 0 ? "disabled" : ""}>PM −</button>
+    </div>
+    ${par ? `<div class="ficha-secao"><strong>Atributo do nível par</strong></div>
+    <div class="escolha-4">${ATRIBUTOS.map((a) =>
+      `<button data-subida-atributo="${a}" class="${s.atributo === a ? "sel" : ""}"
+        ${ficha.atributos[a] >= 4 ? "disabled" : ""}>${a} +</button>`).join("")}</div>
+    <p class="ficha-dica">FOR/DES rende +1 PV máximo; INT/VON, +1 PM máximo. Teto +4.</p>` : ""}
+    <label class="ficha-rotulo">Novo talento</label>
+    <input class="ficha-campo" id="subida-talento-nome" placeholder="Nome do talento"
+      value="${escapar(s.talentoNome)}" />
+    <textarea class="ficha-campo" id="subida-talento-texto"
+      placeholder="Texto editável">${escapar(s.talentoTexto)}</textarea>
+    <div class="ficha-acoes"><button class="controle" data-subida-depois>Depois</button>
+    <button class="controle principal" data-subida-aplicar ${pronto ? "" : "disabled"}>Aplicar N ${novo}</button></div>
+  </div>`;
+}
+
+function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] | undefined, jogadores: { id: string; name: string; role: string }[] = []) {
+  const secao = containerGuia("ficha");
+  // Campo em edição não pode ser destruído por redesenho de evento.
+  const ativo = document.activeElement as HTMLElement | null;
+  if (ativo && secao.contains(ativo)
+      && ["INPUT", "TEXTAREA", "SELECT"].includes(ativo.tagName)) return;
+  const acessiveis = tokensAcessiveis(tokens, quem);
+  if (!tokenFichaId || !acessiveis.some((t) => t.id === tokenFichaId)) {
+    const selecionado = (selecao ?? []).find((id) =>
+      acessiveis.some((t) => t.id === id));
+    tokenFichaId = selecionado ?? acessiveis[0]?.id ?? null;
+  }
+  const token = tokenFichaId ? tokens.get(tokenFichaId) : undefined;
+  const seletor = acessiveis.length > 1 ? `
+    <select class="ficha-campo" id="ficha-token" aria-label="Token da ficha">
+      ${acessiveis.map((t) => `<option value="${t.id}"
+        ${t.id === tokenFichaId ? "selected" : ""}>${escapar(t.name || "Token")}</option>`).join("")}
+    </select>` : "";
+  let corpo: string;
+  if (!token) {
+    corpo = `<p class="vazio grande">Nenhum token acessível na cena.
+      ${quem.papel === "GM" ? "Adicione um token Character para criar a ficha dele."
+        : "Você acessa apenas os seus tokens."}</p>`;
+  } else {
+    const ficha = fichaDoToken(token);
+    if (!ficha) {
+      corpo = desenharCriacao(token, quem);
+    } else {
+      const recursos = recursosDoToken(token) ?? { ...PADRAO };
+      const editavel = podeEditar(recursos, quem)
+        || podeAcessarFicha(token, recursos.donoId, quem);
+      const conteudo = {
+        jogo: `<div class="ficha-cartao"><div class="linha-espaco">
+            <strong>Estados ativos</strong><span class="chip">Exaustão ${ficha.exaustao}</span></div></div>
+          ${talentosHtml(ficha, editavel)}`,
+        personagem: (quem.papel === "GM" ? `
+          <label class="ficha-rotulo">Dono da ficha (quem detém e edita)</label>
+          <select class="ficha-campo" id="ficha-dono">
+            <option value="" ${!recursos.donoId ? "selected" : ""}>Mestre</option>
+            ${jogadores.filter((j) => j.role !== "GM").map((j) =>
+              `<option value="${j.id}" ${recursos.donoId === j.id ? "selected" : ""}>${escapar(j.name)}</option>`).join("")}
+          </select>` : "") +
+          (["ancestralidade", "origem", "profissao"] as const).map((id) => {
+          const opcoes = id === "ancestralidade" ? ANCESTRALIDADES
+            : id === "origem" ? ORIGENS : PROFISSOES;
+          const valor = ficha[id];
+          const ehCustom = identidadeEditando === id
+            || !(opcoes as readonly string[]).includes(valor);
+          return seletorIdentidade(`ficha-${id}`,
+            id === "ancestralidade" ? "Ancestralidade" : id === "origem" ? "Origem" : "Profissão",
+            opcoes, ehCustom ? "Personalizada…" : valor, ehCustom ? valor : "");
+        }).join(""),
+        itens: itensHtml(ficha, editavel),
+        notas: `<div class="ficha-cartao"><strong>Notas</strong>
+          <textarea class="ficha-campo notas" id="ficha-notas"
+            placeholder="Texto livre" ${editavel ? "" : "disabled"}>${escapar(ficha.notas)}</textarea></div>`,
+      }[subguiaFicha];
+      corpo = `
+      <div class="ficha-cabecalho">
+        ${retratoGrande(token, token.name || "Token")}
+        <div class="ficha-identidade">
+          <input class="ficha-nome" id="ficha-nome" value="${escapar(token.name || "")}"
+            ${editavel ? "" : "disabled"} aria-label="Nome" />
+          <span class="sub">${escapar(ficha.ancestralidade)} · ${escapar(ficha.origem)} · ${escapar(ficha.profissao)}</span>
+          <span class="sub">${ficha.tipo === "jogador" ? "Jogador"
+            : `Ameaça · ${ROTULO_CATEGORIA[ficha.categoria ?? "comum"]}`}</span>
+        </div>
+        <div class="ficha-nivel"><b>N ${ficha.nivel}</b>
+          <span class="xp-linha">
+            <button data-xp-menos ${editavel ? "" : "disabled"} aria-label="Diminuir XP">−</button>
+            <span>XP ${ficha.xp}/10</span>
+            <button data-xp-mais ${editavel ? "" : "disabled"} aria-label="Aumentar XP">+</button>
+          </span></div>
+      </div>
+      ${recursosFichaHtml(token.id, recursos, editavel)}
+      <div class="ficha-atributos">${ATRIBUTOS.map((a) => `
+        <div class="ficha-atributo"><span>${a}</span>
+        <b>${ficha.atributos[a] > 0 ? "+" : ""}${ficha.atributos[a]}</b>
+        <small>CD ${cdAtributo(ficha.atributos[a])}</small></div>`).join("")}</div>
+      <div class="exaustao-linha">
+        <span><strong>Exaustão</strong> <small>${ficha.exaustao > 0
+          ? `−${ficha.exaustao} degrau${ficha.exaustao > 1 ? "s" : ""} em todos os testes`
+          : "sem efeito"}</small></span>
+        <span class="passo-linha">
+          <button data-exaustao-menos ${editavel ? "" : "disabled"}>−</button>
+          <b>${ficha.exaustao}</b>
+          <button data-exaustao-mais ${editavel ? "" : "disabled"}>+</button>
+        </span></div>
+      ${podeSubirNivel(ficha) && editavel ? subidaHtml(token, ficha) : ""}
+      <div class="subguias">${([["jogo", "Jogo"], ["personagem", "Personagem"],
+        ["itens", "Itens"], ["notas", "Notas"]] as const).map(([id, nome]) =>
+        `<button data-subguia="${id}" class="${subguiaFicha === id ? "on" : ""}">${nome}</button>`).join("")}
+      </div>
+      ${conteudo}`;
+    }
+  }
+  const html = `<div class="ficha">${seletor}${corpo}
+    ${mensagemFicha && token && fichaDoToken(token)
+      ? `<div class="mensagem">${escapar(mensagemFicha)}</div>` : ""}</div>`;
+  if (html === ultimoHtmlFicha) return;
+  ultimoHtmlFicha = html;
+  const rolagem = secao.scrollTop;
+  secao.innerHTML = html;
+  secao.scrollTop = rolagem;
+  ligarFicha(tokens, quem);
+}
+
+function redesenharFichaForcado() {
+  ultimoHtmlFicha = "";
+  desenhar();
+}
+
+function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
+  const secao = containerGuia("ficha");
+  const on = (seletor: string, fn: (el: HTMLElement) => void) =>
+    secao.querySelectorAll<HTMLElement>(seletor)
+      .forEach((el) => el.addEventListener("click", () => fn(el)));
+  const token = tokenFichaId ? tokens.get(tokenFichaId) : undefined;
+
+  secao.querySelector<HTMLSelectElement>("#ficha-token")
+    ?.addEventListener("change", (e) => {
+      tokenFichaId = (e.target as HTMLSelectElement).value;
+      criacao = null; subida = null; mensagemFicha = "";
+      redesenharFichaForcado();
+    });
+  if (!token) return;
+  const tokenId = token.id;
+
+  const salvarFicha = async (
+    mutacao: (f: Ficha, r: Recursos) =>
+      { ficha: Ficha; recursos?: Recursos; nome?: string } | null,
+    falha = "Só o dono do token ou o mestre edita esta ficha.",
+  ) => {
+    const ok = await editarFichaToken(tokenId,
+      (f, r) => (f ? mutacao(f, r) : null), quem).catch(() => false);
+    mensagemFicha = ok ? "" : falha;
+    redesenharFichaForcado();
+  };
+  const salvarRecurso = async (mutacao: (r: Recursos) => Recursos) => {
+    const ok = await editarRecursosToken(tokenId, mutacao, quem).catch(() => false);
+    mensagemFicha = ok ? "" : "Só o dono do token ou o mestre edita estes recursos.";
+    redesenharFichaForcado();
+  };
+
+  /* Criação */
+  on("[data-criacao-tipo]", (el) => {
+    if (!criacao) return;
+    criacao.tipo = el.dataset.criacaoTipo as TipoFicha;
+    if (criacao.tipo === "jogador") criacao.nivel = 1;
+    redesenharFichaForcado();
+  });
+  on("[data-criacao-categoria]", (el) => {
+    if (criacao) criacao.categoria = el.dataset.criacaoCategoria as CategoriaAmeaca;
+    redesenharFichaForcado();
+  });
+  secao.querySelector<HTMLInputElement>("#criacao-nivel")
+    ?.addEventListener("change", (e) => {
+      if (criacao) criacao.nivel = Math.max(1, Math.min(12,
+        Math.round(Number((e.target as HTMLInputElement).value)) || 1));
+      redesenharFichaForcado();
+    });
+  secao.querySelectorAll<HTMLSelectElement>("[data-identidade]").forEach((sel) =>
+    sel.addEventListener("change", () => {
+      const id = sel.dataset.identidade!;
+      if (id.startsWith("ficha-")) {
+        const campo = id.slice(6) as "ancestralidade" | "origem" | "profissao";
+        if (sel.value !== "Personalizada…") {
+          identidadeEditando = null;
+          salvarFicha((f) => ({ ficha: { ...f, [campo]: sel.value } }));
+        } else {
+          identidadeEditando = campo;
+          redesenharFichaForcado();
+        }
+        return;
+      }
+      if (criacao) {
+        criacao[id as "ancestralidade"] = sel.value;
+        redesenharFichaForcado();
+      }
+    }));
+  secao.querySelectorAll<HTMLInputElement>("[data-identidade-custom]").forEach((input) =>
+    input.addEventListener("change", () => {
+      const id = input.dataset.identidadeCustom!;
+      if (id.startsWith("ficha-")) {
+        const campo = id.slice(6) as "ancestralidade" | "origem" | "profissao";
+        if (input.value.trim()) {
+          identidadeEditando = null;
+          salvarFicha((f) => ({ ficha: { ...f, [campo]: input.value.trim() } }));
+        }
+        return;
+      }
+      if (criacao) {
+        criacao[`${id}Custom` as "ancestralidadeCustom"] = input.value;
+        redesenharFichaForcado();
+      }
+    }));
+  secao.querySelector<HTMLSelectElement>("#criacao-kit")
+    ?.addEventListener("change", (e) => {
+      if (criacao) criacao.kit = Number((e.target as HTMLSelectElement).value);
+    });
+  on("[data-atributo-mais]", (el) => {
+    if (criacao) criacao.atributos[el.dataset.atributoMais as Atributo] += 1;
+    redesenharFichaForcado();
+  });
+  on("[data-atributo-menos]", (el) => {
+    if (criacao) criacao.atributos[el.dataset.atributoMenos as Atributo] -= 1;
+    redesenharFichaForcado();
+  });
+  on("[data-evolucao-pv]", () => { if (criacao) criacao.pontosPv += 1; redesenharFichaForcado(); });
+  on("[data-evolucao-pm]", () => { if (criacao) criacao.pontosPm += 1; redesenharFichaForcado(); });
+  on("[data-evolucao-pv-menos]", () => { if (criacao) criacao.pontosPv -= 1; redesenharFichaForcado(); });
+  on("[data-evolucao-pm-menos]", () => { if (criacao) criacao.pontosPm -= 1; redesenharFichaForcado(); });
+  on("[data-evolucao-atributo]", (el) => {
+    if (criacao) criacao.atributosPares[el.dataset.evolucaoAtributo as Atributo] += 1;
+    redesenharFichaForcado();
+  });
+  on("[data-evolucao-refazer]", () => {
+    if (criacao) {
+      criacao.pontosPv = 0; criacao.pontosPm = 0;
+      criacao.atributosPares = { FOR: 0, DES: 0, INT: 0, VON: 0 };
+    }
+    redesenharFichaForcado();
+  });
+  on("[data-criacao-voltar]", () => {
+    if (criacao) criacao.passo -= 1;
+    redesenharFichaForcado();
+  });
+  on("[data-criacao-avancar]", () => {
+    if (criacao) criacao.passo += 1;
+    mensagemFicha = "";
+    redesenharFichaForcado();
+  });
+  on("[data-criacao-criar]", async () => {
+    if (!criacao) return;
+    const c = criacao;
+    const escolhas = escolhasDaCriacao(c);
+    const ok = await editarFichaToken(tokenId, (existente, recursos) => {
+      if (existente) return null;
+      const donoId = recursos.donoId
+        ?? (quem.papel === "PLAYER" ? quem.id : null);
+      return {
+        ficha: fichaDaCriacao(escolhas),
+        recursos: recursosDaCriacao(escolhas, bonusParDaCriacao(c), donoId),
+      };
+    }, quem).catch(() => false);
+    mensagemFicha = ok ? "" : "Não deu para criar: a ficha já existe ou sem permissão.";
+    if (ok) criacao = null;
+    redesenharFichaForcado();
+  });
+
+  /* Ficha pronta */
+  on("[data-subguia]", (el) => {
+    subguiaFicha = el.dataset.subguia as typeof subguiaFicha;
+    redesenharFichaForcado();
+  });
+  secao.querySelector<HTMLSelectElement>("#ficha-dono")
+    ?.addEventListener("change", (e) => {
+      const donoId = (e.target as HTMLSelectElement).value || null;
+      salvarFicha((f, r) => ({ ficha: f, recursos: { ...r, donoId } }));
+    });
+  secao.querySelector<HTMLInputElement>("#ficha-nome")
+    ?.addEventListener("change", (e) => {
+      const nome = (e.target as HTMLInputElement).value;
+      salvarFicha((f) => ({ ficha: f, nome }));
+    });
+  on("[data-xp-mais]", () => salvarFicha((f) => ({ ficha: { ...f, xp: f.xp + 1 } })));
+  on("[data-xp-menos]", () =>
+    salvarFicha((f) => ({ ficha: { ...f, xp: Math.max(0, f.xp - 1) } })));
+  on("[data-exaustao-mais]", () =>
+    salvarFicha((f) => ({ ficha: { ...f, exaustao: f.exaustao + 1 } })));
+  on("[data-exaustao-menos]", () =>
+    salvarFicha((f) => ({ ficha: { ...f, exaustao: Math.max(0, f.exaustao - 1) } })));
+  on("[data-ficha-passo]", (el) => {
+    const [, recurso, delta] = el.dataset.fichaPasso!.split(":");
+    salvarRecurso((r) => ajustar(r, recurso as Recurso, Number(delta)));
+  });
+  on("[data-ficha-pip]", (el) => {
+    const [, recurso, indice] = el.dataset.fichaPip!.split(":");
+    salvarRecurso((r) => clicarPip(r, recurso as "pa" | "par", Number(indice)));
+  });
+  secao.querySelectorAll<HTMLInputElement>("[data-ficha-valor]").forEach((input) => {
+    let confirmado = false;
+    const confirmar = () => {
+      if (confirmado) return;
+      confirmado = true;
+      const [, recurso] = input.dataset.fichaValor!.split(":");
+      const entrada = input.value;
+      input.blur();
+      salvarRecurso((r) => aplicarEntrada(r, recurso as Recurso, entrada) ?? r);
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); confirmar(); }
+      if (e.key === "Escape") { confirmado = true; input.blur(); redesenharFichaForcado(); }
+    });
+    input.addEventListener("blur", confirmar);
+  });
+
+  /* Talentos: só nome + texto, +, mover, excluir. Sem automação. */
+  const mutarTalentos = (fn: (t: Ficha["talentos"]) => Ficha["talentos"]) =>
+    salvarFicha((f) => ({ ficha: { ...f, talentos: fn([...f.talentos]) } }));
+  on("[data-talento-mais]", () =>
+    mutarTalentos((t) => [...t, { id: novoId("talento"), nome: "", texto: "" }]));
+  on("[data-talento-excluir]", (el) =>
+    mutarTalentos((t) => t.filter((_, i) => i !== Number(el.dataset.talentoExcluir))));
+  on("[data-talento-cima]", (el) => mutarTalentos((t) => {
+    const i = Number(el.dataset.talentoCima);
+    [t[i - 1], t[i]] = [t[i], t[i - 1]];
+    return t;
+  }));
+  on("[data-talento-baixo]", (el) => mutarTalentos((t) => {
+    const i = Number(el.dataset.talentoBaixo);
+    [t[i + 1], t[i]] = [t[i], t[i + 1]];
+    return t;
+  }));
+  secao.querySelectorAll<HTMLInputElement>("[data-talento-nome]").forEach((input) =>
+    input.addEventListener("change", () => mutarTalentos((t) => {
+      const i = Number(input.dataset.talentoNome);
+      t[i] = { ...t[i], nome: input.value };
+      return t;
+    })));
+  secao.querySelectorAll<HTMLTextAreaElement>("[data-talento-texto]").forEach((area) =>
+    area.addEventListener("change", () => mutarTalentos((t) => {
+      const i = Number(area.dataset.talentoTexto);
+      t[i] = { ...t[i], texto: area.value };
+      return t;
+    })));
+
+  /* Itens */
+  on("[data-equip-mais]", () => salvarFicha((f) => ({
+    ficha: { ...f, equipamentos: [...f.equipamentos,
+      { id: novoId("equipamento"), nome: "Novo equipamento" }] },
+  })));
+  on("[data-equip-excluir]", (el) => salvarFicha((f) => ({
+    ficha: { ...f, equipamentos: f.equipamentos
+      .filter((_, i) => i !== Number(el.dataset.equipExcluir)) },
+  })));
+  secao.querySelectorAll<HTMLInputElement>("[data-equip-nome]").forEach((input) =>
+    input.addEventListener("change", () => salvarFicha((f) => {
+      const equipamentos = [...f.equipamentos];
+      const i = Number(input.dataset.equipNome);
+      equipamentos[i] = { ...equipamentos[i], nome: input.value };
+      return { ficha: { ...f, equipamentos } };
+    })));
+  secao.querySelectorAll<HTMLSelectElement>("[data-riqueza]").forEach((sel) =>
+    sel.addEventListener("change", () => salvarFicha((f) => ({
+      ficha: { ...f, riquezas: { ...f.riquezas,
+        [Number(sel.dataset.riqueza)]: sel.value as DadoRiqueza } },
+    }))));
+  secao.querySelector<HTMLTextAreaElement>("#ficha-notas")
+    ?.addEventListener("change", (e) =>
+      salvarFicha((f) => ({ ficha: { ...f, notas: (e.target as HTMLTextAreaElement).value } })));
+
+  /* Subida de N (só com 10 XP) */
+  on("[data-subida-pv]", () => { if (subida) subida.pontosPv += 1; redesenharFichaForcado(); });
+  on("[data-subida-pm]", () => { if (subida) subida.pontosPm += 1; redesenharFichaForcado(); });
+  on("[data-subida-pv-menos]", () => { if (subida) subida.pontosPv -= 1; redesenharFichaForcado(); });
+  on("[data-subida-pm-menos]", () => { if (subida) subida.pontosPm -= 1; redesenharFichaForcado(); });
+  on("[data-subida-atributo]", (el) => {
+    if (subida) subida.atributo = el.dataset.subidaAtributo as Atributo;
+    redesenharFichaForcado();
+  });
+  secao.querySelector<HTMLInputElement>("#subida-talento-nome")
+    ?.addEventListener("input", (e) => {
+      if (subida) subida.talentoNome = (e.target as HTMLInputElement).value;
+    });
+  secao.querySelector<HTMLTextAreaElement>("#subida-talento-texto")
+    ?.addEventListener("input", (e) => {
+      if (subida) subida.talentoTexto = (e.target as HTMLTextAreaElement).value;
+    });
+  on("[data-subida-depois]", () => { subida = null; redesenharFichaForcado(); });
+  on("[data-subida-aplicar]", async () => {
+    if (!subida) return;
+    const s = subida;
+    s.talentoNome = secao.querySelector<HTMLInputElement>("#subida-talento-nome")?.value ?? "";
+    s.talentoTexto = secao.querySelector<HTMLTextAreaElement>("#subida-talento-texto")?.value ?? "";
+    const ok = await editarFichaToken(tokenId, (f, r) =>
+      f ? subirNivel(f, r, s) : null, quem).catch(() => false);
+    mensagemFicha = ok ? "" : "Subida recusada: confira pontos e atributo.";
+    if (ok) subida = null;
+    redesenharFichaForcado();
+  });
+}
+
+function desenharBastidores(
+  tokens: Map<string, Item>, quem: Quem, combate: Combate,
+  jogadores: { id: string; name: string }[],
+) {
+  const secao = containerGuia("bastidores");
+  const acessiveis = tokensAcessiveis(tokens, quem);
+  const nomes = new Map(jogadores.map((j) => [j.id, j.name]));
+  const lista = acessiveis
+    .filter((t) => (t.name || "").toLowerCase()
+      .includes(buscaBastidores.trim().toLowerCase()))
+    .map((t) => {
+      const ficha = fichaDoToken(t);
+      const recursos = recursosDoToken(t);
+      const participante = participanteDe(combate, t.id);
+      const dono = donoIdDoToken(t);
+      return `<button class="bastidor-linha" data-bastidor-token="${t.id}">
+        ${retrato(t, t.name || "Token")}
+        <span class="bastidor-textos">
+          <span class="nome">${escapar(t.name || "Token")}</span>
+          <span class="sub">${ficha
+            ? `${ficha.tipo === "jogador" ? "Jogador" : `Ameaça · ${ROTULO_CATEGORIA[ficha.categoria ?? "comum"]}`} · N ${ficha.nivel}`
+            : "Sem ficha — clique para criar"}
+          ${participante ? ` · ${rotuloGrupo(participante.grupo)}` : ""}
+          ${dono ? ` · dono: ${escapar(nomes.get(dono) ?? "jogador")}` : " · dono: mestre"}
+          ${t.visible ? "" : " · oculto"}</span>
+          ${recursos ? `<span class="sub">PV ${recursos.pv}/${recursos.pvMax} · PM ${recursos.pm}/${recursos.pmMax} · PA ${recursos.pa}/${recursos.paMax} · PAr ${recursos.par}/${recursos.parMax}</span>` : ""}
+        </span>
+      </button>`;
+    }).join("");
+  const html = `<div class="bastidores">
+    <input class="ficha-campo" id="busca-bastidores" placeholder="Buscar token…"
+      value="${escapar(buscaBastidores)}" autocomplete="off" />
+    <p class="ficha-dica">${quem.papel === "GM"
+      ? `${acessiveis.length} token(s) na cena. Clique para abrir a ficha.`
+      : "Você acessa apenas os seus tokens. Clique para abrir a ficha."}</p>
+    <div id="lista-bastidores">${lista
+      || `<p class="vazio grande">Nenhum token acessível.</p>`}</div>
+  </div>`;
+  if (html === ultimoHtmlBastidores) return;
+  ultimoHtmlBastidores = html;
+  const ativo = document.activeElement as HTMLElement | null;
+  const listaExistente = secao.querySelector("#lista-bastidores");
+  if (ativo && secao.contains(ativo) && ativo.id === "busca-bastidores"
+      && listaExistente) {
+    listaExistente.innerHTML = lista
+      || `<p class="vazio grande">Nenhum token acessível.</p>`;
+    ligarBastidores(secao);
+    return;
+  }
+  const rolagem = secao.scrollTop;
+  secao.innerHTML = html;
+  secao.scrollTop = rolagem;
+  secao.querySelector<HTMLInputElement>("#busca-bastidores")
+    ?.addEventListener("input", (e) => {
+      buscaBastidores = (e.target as HTMLInputElement).value;
+      ultimoHtmlBastidores = "";
+      // Redesenha só a lista, sem roubar o foco da busca.
+      const listaEl = secao.querySelector("#lista-bastidores");
+      if (listaEl) {
+        desenharBastidores(tokens, quem, combate, jogadores);
+      }
+    });
+  ligarBastidores(secao);
+}
+
+function ligarBastidores(secao: HTMLElement) {
+  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-token]").forEach((b) =>
+    b.addEventListener("click", () => {
+      tokenFichaId = b.dataset.bastidorToken!;
+      criacao = null; subida = null; mensagemFicha = "";
+      guiaAtual = "ficha";
+      mostrarGuia();
+      ultimaAlturaPedida = 0;
+      redesenharFichaForcado();
+    }));
+}
+
 async function desenharUmaVez() {
   const minhaGeracao = ++geracaoDesenho;
   const rolagemAnterior = document.querySelector(".lista-combate")?.scrollTop ?? 0;
-  const [combate, tokens, quem, selecao] = await Promise.all([
+  const [combate, tokens, quem, selecao, jogadores] = await Promise.all([
     lerCombate(), tokensDaCena(), quemAtual(), OBR.player.getSelection(),
+    OBR.party.getPlayers().catch(() => []),
   ]);
   if (minhaGeracao !== geracaoDesenho) return;
   sincronizarSelo(combate);
@@ -324,9 +1123,9 @@ async function desenharUmaVez() {
   // Ícones/retratos piscando: eventos repetidos sem mudança real
   // (pulso da luz, player.onChange) redesenhavam o painel inteiro e
   // recriavam os <img>. HTML idêntico não toca no DOM nem nos ouvintes.
-  if (htmlPainel === ultimoHtmlPainel) return;
+  if (htmlPainel !== ultimoHtmlPainel) {
   ultimoHtmlPainel = htmlPainel;
-  app.innerHTML = htmlPainel;
+  containerGuia("iniciativa").innerHTML = htmlPainel;
 
   const lista = document.querySelector(".lista-combate");
   if (lista) lista.scrollTop = rolagemAnterior;
@@ -546,6 +1345,10 @@ async function desenharUmaVez() {
     mensagem = "Recursos removidos do token.";
     desenhar();
   });
+  }
+  if (guiaAtual === "ficha") desenharFicha(tokens, quem, selecao, jogadores);
+  if (guiaAtual === "bastidores") desenharBastidores(tokens, quem, combate, jogadores);
+  pedirAlturaDoConteudo();
 }
 
 /**

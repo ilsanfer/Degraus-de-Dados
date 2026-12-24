@@ -8,7 +8,7 @@ const editor = readFileSync("src/editor.ts", "utf8");
 
 describe("título do painel estreito", () => {
   it("título e estado empilhados em 213 px, sem truncar", () => {
-    expect(painel.match(/class="nome-plugin">Degraus de Dados/g)).toHaveLength(2);
+    expect(painel.match(/class="nome-plugin">Degraus de Dados/g)).toHaveLength(1);
     expect(css).toMatch(/\.titulo \{ display:grid; grid-template-columns:minmax\(0,1fr\) 26px;/);
     expect(css).toMatch(/\.titulo-textos \{[^}]*flex-direction:column;/);
     expect(css).not.toContain(".nome-plugin { flex:0 0 auto; white-space:nowrap; }");
@@ -111,13 +111,13 @@ describe("v0.7.2: pulso real e painel sem cortes", () => {
     expect(css).toMatch(/\.grupo h2 \{[^}]*background:rgba\(18,18,24,\.92\)/);
   });
   it("altura colapsada tem folga para o Agindo não cortar", () => {
-    expect(painel).toContain("Math.ceil(painel.offsetHeight) + 12");
+    expect(painel).toContain("Math.ceil(shell.offsetHeight) + 12");
   });
 });
 
 describe("v0.8.0: ícones sem piscar, sem ☰ de dono e roda interna", () => {
   it("redesenho idêntico não recria retratos/ícones nem pips", () => {
-    expect(painel).toContain("if (htmlPainel === ultimoHtmlPainel) return;");
+    expect(painel).toContain("if (htmlPainel !== ultimoHtmlPainel) {");
     expect(editor).toContain("if (html === ultimoHtml) return;");
     expect(painel).toContain('loading="eager"');
   });
@@ -133,5 +133,28 @@ describe("v0.8.0: ícones sem piscar, sem ☰ de dono e roda interna", () => {
     expect(fundo).toContain("if (agindo) continue;");
     expect(fundo).toContain("opacidadePulsoSuave");
     expect(fundo).toContain("raioRodaIndicativa(largura)");
+  });
+});
+
+describe("v0.9.0: guias Ficha | Iniciativa | Bastidores", () => {
+  it("guias nesta ordem, containers preservados, iniciativa 213 px", () => {
+    const ordem = [...painel.matchAll(/data-guia="(ficha|iniciativa|bastidores)"/g)]
+      .map((m) => m[1]);
+    expect(ordem.slice(0, 3)).toEqual(["ficha", "iniciativa", "bastidores"]);
+    expect(painel).toContain('containerGuia("iniciativa").innerHTML = htmlPainel;');
+    expect(fundo).toContain("LARGURA_PAINEL_FICHA");
+    expect(fundo).toContain("OBR.popover.setWidth(idPainelAtual,");
+    expect(css).toContain(".guia-conteudo[hidden] { display:none; }");
+  });
+  it("abrir ficha pelo menu do token; token na ficha só imagem", () => {
+    expect(fundo).toContain('label: "Abrir ficha"');
+    expect(painel).toContain('class="ficha-token"');
+    expect(css).not.toMatch(/\.ficha-token \{[^}]*border:3px/);
+  });
+  it("subguias, talentos mover/excluir, riquezas por categoria, exaustão", () => {
+    for (const trecho of ["data-subguia", "data-talento-cima", "data-talento-baixo",
+      "data-talento-excluir", "data-riqueza", "data-exaustao-mais", "data-xp-mais"]) {
+      expect(painel).toContain(trecho);
+    }
   });
 });

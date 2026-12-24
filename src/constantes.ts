@@ -3,8 +3,11 @@ export const CHAVE_RECURSOS = `${ID}/recursos`;
 export const CHAVE_INDICADOR = `${ID}/indicador`;
 /** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
 export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
+/** Ficha (Etapa 3) nos metadados do token. PV/PM/PA/PAr NÃO moram
+ *  aqui: continuam na fonte única de CHAVE_RECURSOS. */
+export const CHAVE_FICHA = `${ID}/ficha`;
 
-export const VERSAO = "0.8.1";
+export const VERSAO = "0.9.0";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
@@ -38,12 +41,15 @@ export const ALTURA_BARRA_ACOES = 52;
 export const POPOVER_PAINEL = `${ID}/painel`;
 /** Só para fechar um popup de log aberto por versão anterior. */
 export const POPOVER_LOG = `${ID}/log`;
-/** v0.7.0: um terço mais estreito que os 320 px da v0.6.0. */
+/** v0.7.0: um terço mais estreito que os 320 px da v0.6.0.
+ *  É a largura da guia Iniciativa — consolidada, não retrabalhar. */
 export const LARGURA_PAINEL = 213;
+/** Guias Ficha/Bastidores expandem o painel (desenho v9 aprovado). */
+export const LARGURA_PAINEL_FICHA = 400;
 /** Altura inicial; depois o painel mede o conteúdo e pede o ajuste
  *  exato ao fundo (sem altura vazia), até este teto com rolagem. */
 export const ALTURA_PAINEL_INICIAL = 380;
-export const ALTURA_PAINEL_MAXIMA = 520;
+export const ALTURA_PAINEL_MAXIMA = 640;
 /** Baixa o bastante para o painel colapsado mostrar só o topo. */
 export const ALTURA_PAINEL_MINIMA = 160;
 /** Broadcast local (só neste cliente) entre painel/editor e o fundo. */
