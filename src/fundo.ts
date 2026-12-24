@@ -176,7 +176,10 @@ async function pulsar() {
       for (const rascunho of rascunhos) {
         const camada = aneisPulso.get(rascunho.id);
         if (camada) {
-          (rascunho as { strokeOpacity?: number }).strokeOpacity =
+          // Curve guarda opacidade em style.strokeOpacity (SDK);
+          // gravar no topo do item era ignorado e o anel não piscava.
+          const estilo = (rascunho as { style?: { strokeOpacity?: number } }).style;
+          if (estilo) estilo.strokeOpacity =
             opacidadePulso(camada.forte, camada.fraca, fase);
         }
       }

@@ -97,3 +97,17 @@ describe("v0.7.1: correções do reteste", () => {
     expect(fundo).toMatch(/forcarReabrir === true[\s\S]*abrirPainelInterno\(\)/);
   });
 });
+
+describe("v0.7.2: pulso real e painel sem cortes", () => {
+  it("pulso grava style.strokeOpacity, não o topo do item", () => {
+    expect(fundo).toContain("estilo.strokeOpacity");
+    expect(fundo).not.toContain("rascunho as { strokeOpacity");
+  });
+  it("cabeçalho de grupo sticky opaco não sobrepõe a primeira linha", () => {
+    expect(css).toMatch(/\.grupo h2 \{ position:sticky; top:0; z-index:3;/);
+    expect(css).toMatch(/\.grupo h2 \{[^}]*background:rgba\(18,18,24,\.92\)/);
+  });
+  it("altura colapsada tem folga para o Agindo não cortar", () => {
+    expect(painel).toContain("Math.ceil(painel.offsetHeight) + 12");
+  });
+});

@@ -41,7 +41,10 @@ export function impressaoItensSemPulso(
     delete copia.lastModifiedUserId;
     const marca = (item.metadata as Record<string, unknown> | undefined)?.[chaveIndicador] as
       Partial<MarcaIndicador> | undefined;
-    if (marca?.papel === "iniciativa-luz") delete copia.strokeOpacity;
+    if (marca?.papel === "iniciativa-luz") {
+      const estilo = copia.style as Record<string, unknown> | undefined;
+      if (estilo) { copia.style = { ...estilo }; delete (copia.style as Record<string, unknown>).strokeOpacity; }
+    }
     return `${String(item.id)}=${JSON.stringify(copia)}`;
   });
   partes.sort();

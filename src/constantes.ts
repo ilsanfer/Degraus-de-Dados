@@ -4,7 +4,7 @@ export const CHAVE_INDICADOR = `${ID}/indicador`;
 /** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
 export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
 
-export const VERSAO = "0.7.1";
+export const VERSAO = "0.7.2";
 
 /**
  * Editor aprovado (v0.3.5, auditoria v0.3.6 sem mudar design):
@@ -48,6 +48,6 @@ export const LARGURA_PAINEL = 213;
 export const ALTURA_PAINEL_INICIAL = 380;
 export const ALTURA_PAINEL_MAXIMA = 520;
 /** Baixa o bastante para o painel colapsado mostrar só o topo. */
-export const ALTURA_PAINEL_MINIMA = 96;
+export const ALTURA_PAINEL_MINIMA = 160;
 /** Broadcast local (só neste cliente) entre painel/editor e o fundo. */
 export const CANAL_UI = `${ID}/ui`;

@@ -258,7 +258,7 @@ export const ESTILO_LUZ_INICIATIVA = {
 } as const;
 
 /** Período de cada fase do pulso do anel (forte ↔ fraca). */
-export const PULSO_LUZ_MS = 650;
+export const PULSO_LUZ_MS = 550;
 
 /**
  * Geometria da luz de iniciativa: anel amarelo semitransparente
@@ -292,8 +292,8 @@ export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
     // Fase fraca do pulso: elegível apaga mais; agindo mantém piso
     // alto para continuar evidente como o token da vez.
     opacidadeSombraFraca: agindo ? 0.28 : 0.14,
-    opacidadeHaloFraca: agindo ? 0.34 : 0.16,
-    opacidadeNucleoFraca: agindo ? 0.62 : 0.34,
+    opacidadeHaloFraca: agindo ? 0.20 : 0.07,
+    opacidadeNucleoFraca: agindo ? 0.42 : 0.16,
   };
 }
 

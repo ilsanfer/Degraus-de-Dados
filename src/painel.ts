@@ -73,7 +73,7 @@ function pedirAlturaDoConteudo() {
     painel.style.height = "auto";
     lista.style.flex = "0 0 auto";
     lista.style.overflowY = "visible";
-    const altura = Math.ceil(painel.offsetHeight) + 2;
+    const altura = Math.ceil(painel.offsetHeight) + 12;
     painel.style.height = alturaAnterior;
     lista.style.flex = flexAnterior;
     lista.style.overflowY = overflowAnterior;

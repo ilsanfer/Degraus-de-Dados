@@ -12,7 +12,7 @@ import {
 
 describe("tamanho aprovado das barras", () => {
   it("barras um pouco maiores que a v0.3.4 (76×14), sem voltar ao cartão", () => {
-    expect(VERSAO).toBe("0.7.1");
+    expect(VERSAO).toBe("0.7.2");
     expect(LARGURA_BARRA_RECURSO).toBeGreaterThan(76);
     expect(LARGURA_BARRA_RECURSO).toBeLessThanOrEqual(92);
     expect(ALTURA_BARRA_RECURSO).toBeGreaterThan(14);
@@ -33,6 +33,6 @@ describe("tamanho aprovado das barras", () => {
     expect(LARGURA_PAINEL).toBeLessThanOrEqual(Math.round(320 * 2 / 3));
     expect(ALTURA_PAINEL_INICIAL).toBeLessThan(600);
     expect(ALTURA_PAINEL_MAXIMA).toBeLessThan(600);
-    expect(ALTURA_PAINEL_MINIMA).toBeLessThan(150);
+    expect(ALTURA_PAINEL_MINIMA).toBeLessThanOrEqual(180);
   });
 });

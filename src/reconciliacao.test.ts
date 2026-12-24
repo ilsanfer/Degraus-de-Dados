@@ -43,7 +43,7 @@ describe("v0.6.0: pips antigos somem, arcos novos ficam", () => {
 describe("pulso do anel não dispara redesenho em loop", () => {
   const CHAVE = "degraus/indicador";
   const anel = (opacidade: number, modificado: string) => ({
-    id: "anel1", type: "CURVE", strokeOpacity: opacidade,
+    id: "anel1", type: "CURVE", style: { strokeOpacity: opacidade, strokeColor: "#ffd21f" },
     lastModified: modificado, lastModifiedUserId: "gm",
     metadata: { [CHAVE]: { tokenId: "t1", papel: "iniciativa-luz", assinatura: "v9" } },
   });
