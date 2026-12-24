@@ -278,21 +278,17 @@ export function luzVisivel(c: Combate, tokenId: string): boolean {
 }
 
 /**
- * Luz de iniciativa leve (v0.10.0, pedido do Mestre): a pulsação
- * contínua interpolada (quadros a cada 80 ms escrevendo na cena)
- * lia como delay/recurso pesado. Agora é um anel amarelo macio
- * logo dentro dos arcos, em 2 camadas translúcidas que alternam
- * só entre DOIS estados de opacidade em ritmo lento — uma escrita
- * por alternância, sem desfoque nem redesenho quadro a quadro.
+ * Luz de iniciativa: anel amarelo macio logo dentro dos arcos,
+ * em 2 camadas translúcidas. Até a v0.11.4 alternava 2 estados
+ * porque cada troca escrevia na cena sincronizada; desde a
+ * v0.12.0 pulsa suave LOCALMENTE (src/local.ts), sem escrita na cena
+ * sincronizada; a geometria aqui só dá forte/fraca por camada.
  * Sem elegível, nenhum temporizador roda (quem chama registra só
  * os anéis que pulsam); o token ativo selecionado continua fixo.
  */
 export const ESTILO_LUZ_INICIATIVA = {
   camadas: ["#ffe98f", "#ffd95e"],
 } as const;
-
-/** Intervalo entre alternâncias forte/fraca da luz (2 estados). */
-export const ALTERNANCIA_LUZ_MS = 900;
 
 export interface CamadaLuzIniciativa {
   cor: string;

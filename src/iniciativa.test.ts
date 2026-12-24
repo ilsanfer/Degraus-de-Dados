@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   COMBATE_VAZIO, ESTILO_LUZ_INICIATIVA, JANELA_PRESERVAR_FOCO_MS,
-  ALTERNANCIA_LUZ_MS, adicionarParticipantes, concluirTurno, contadores,
+  adicionarParticipantes, concluirTurno, contadores,
   chaveSincroniaFoco, devePreservarFocoPainel, encerrarCombate,
   filtrarLogParaPapel,
   historicoRodadaAtual, registrarLog,
@@ -276,12 +276,10 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
     }
   });
 
-  it("luz leve: só 2 estados em ritmo lento, agindo fixo", () => {
+  it("luz: forte/fraca por camada, agindo fixo (pulso local v0.12.0)", () => {
     expect(geometriaLuzIniciativa(140, false).traco).toEqual([]);
     expect(geometriaLuzIniciativa(140, true).traco).toEqual([]);
-    // Alternância lenta: uma escrita por troca, nada de quadros
-    // interpolados a cada 80 ms (delay relatado pelo Mestre).
-    expect(ALTERNANCIA_LUZ_MS).toBeGreaterThanOrEqual(700);
+    // O ritmo do pulso suave local é testado em local.test.ts.
     const elegivel = geometriaLuzIniciativa(140, false);
     const agindo = geometriaLuzIniciativa(140, true);
     for (const camada of elegivel.camadas) {

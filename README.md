@@ -149,6 +149,55 @@ antigos nunca são apagados nos pushes):
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
 
+## v0.12.0 — indicadores locais (adoção do protótipo)
+
+Decisão do Mestre após o protótipo fora da versão
+(`../prototipo-itens-locais/`, manifest-proto) passar no teste
+visual na mesa limpa: arrastar colado, combate/luz, duplicar e
+apagar sem órfãos, recarregar voltando sozinho e Dice+ imediato.
+Arcos PV/PM/PA/PAr, filtro de PV 0 e luz amarela agora são
+desenhados com `OBR.scene.local` **por cada cliente**, a partir
+dos mesmos metadados — geometria, camadas e anexo idênticos aos
+de antes. Some o portão "só o mestre desenha": sem mestre na
+sala, cada jogador vê os próprios indicadores; nada de ~12 itens
+sincronizados por token nem escrita de pulso na cena, e o pulso
+da luz voltou a ser **suave** (interpolação local com
+`fastUpdate`, ativo fixo, sem elegível sem temporizador).
+Visibilidade por papel é local (`src/local.ts`): no cliente do
+jogador, token oculto, ficha de ameaça e grupo Ameaças nem ganham
+indicador — recurso de ameaça não vaza por construção. O balão
+de talento continua sincronizado (fora do escopo; local exigiria
+broadcast para os outros clientes desenharem o próprio).
+
+- **Migração:** indicador sincronizado antigo (≤v0.11.4) que
+  restar na cena é apagado na primeira reconciliação de qualquer
+  cliente **com permissão** de apagar anexo na sala
+  (`ATTACHMENT_DELETE`; o mestre sempre tem) — assim o jogador
+  que abrir a v0.12.0 sozinho não fica com arco em dobro nem vê
+  arco antigo de ameaça, quando a sala concede a permissão.
+  Limitação honesta: item de cena não tem "esconder só para mim";
+  se a sala não conceder `ATTACHMENT_DELETE` ao jogador e ele
+  entrar sozinho antes do mestre, o resíduo antigo fica visível
+  até o cliente do mestre abrir a v0.12.0 e limpar (primeira
+  reconciliação). É resíduo único da troca: nenhum indicador
+  sincronizado novo nasce. Resíduo local do protótipo neste
+  cliente também é apagado e redesenhado com a marca nova.
+- **Volta:** a **v0.11.4 ficou preservada** como referência de
+  retorno — manifest instalável
+  `https://ilsanfer.github.io/Degraus-de-Dados/manifest-0.11.4.json`
+  (remover a extensão atual e adicionar por esse manifest), com
+  cópias congeladas `public/{index,background,editor}-0.11.4.html`
+  apontando para os assets da v0.11.4 em `docs/assets/`. Ressalva
+  igual à da v0.7.2: o fundo congelado abre painel/editor atuais
+  (mesmas chaves de dados e identidade de UI, compatíveis); quem
+  volta a desenhar sincronizado é o fundo da v0.11.4. O
+  manifest-proto do protótipo continua publicado como está.
+- **Limpeza:** código da era sincronizada que não serve mais saiu
+  (desenho/reconciliação sincronizados no fundo, alternância de
+  2 estados `ALTERNANCIA_LUZ_MS`); o que o balão usa ficou.
+  Testes: os 11 do protótipo entraram (`src/local.test.ts`) mais
+  o da decisão de migração.
+
 ## v0.11.4 — blur leve (opção B)
 
 Escolha do Mestre entre quatro desenhos do vidro do painel
@@ -530,8 +579,11 @@ quase simultâneas não se sobrescreverem com valor velho.
 - `src/recursos.ts` — lógica pura (cálculo, pips, permissão, layout).
 - `src/editor.ts` — três barrinhas (`?parte=pv|pm|acoes`), sem submenu de dono.
 - `src/fundo.ts` — seleção abre barrinhas e foca a luz; menu
-  nativo (adicionar/passar/perder/☰ opções); só o cliente do mestre
-  desenha indicadores (sem mestre na sala, indicadores não redesenham).
+  nativo (adicionar/passar/perder/☰ opções); cada cliente desenha
+  os próprios indicadores locais (v0.12.0).
+- `src/local.ts` — indicadores locais (v0.12.0): visibilidade por
+  papel, plano de reconciliação local, pulso suave e decisão de
+  migração do indicador sincronizado antigo.
 - `src/reconciliacao.ts` — papéis válidos; item antigo/malformado é
   apagado na reconciliação.
 - `src/iniciativa.ts` — máquina de estados pura da iniciativa.

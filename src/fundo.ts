@@ -3,7 +3,8 @@ import {
   ALTURA_BARRA_ACOES, ALTURA_BARRA_RECURSO,
   ALTURA_PAINEL_INICIAL,
   ALTURA_PAINEL_MAXIMA, ALTURA_PAINEL_MINIMA, CANAL_UI, CHAVE_BALAO,
-  CHAVE_FICHA, CHAVE_INDICADOR,
+  CHAVE_FICHA, CHAVE_INDICADOR, CHAVE_INDICADOR_LOCAL,
+  CHAVE_INDICADOR_LOCAL_PROTO,
   CHAVE_INICIATIVA, CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES,
   LARGURA_BARRA_RECURSO, LARGURA_PAINEL, LARGURA_PAINEL_FICHA,
   POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_LOG, POPOVER_PAINEL,
@@ -18,7 +19,7 @@ import {
   segmentosArcosAcoes, type Recursos,
 } from "./recursos";
 import {
-  ALTERNANCIA_LUZ_MS, adicionarParticipantes, agindoEfetivo,
+  adicionarParticipantes, agindoEfetivo,
   chaveSincroniaFoco,
   devePreservarFocoPainel, focoRecenteValido,
   geometriaLuzIniciativa, luzVisivel, normalizarCombate,
@@ -32,13 +33,17 @@ import {
 } from "./combate";
 import {
   chaveLimitesToken, impressaoItensSemPulso, impressaoLuzCombate,
-  marcaObsoleta,
   type MarcaIndicador as Marca,
 } from "./reconciliacao";
 import {
   detectarCopiasFicha, fichasPrecisamTratarCopias, normalizarFicha,
   novoId,
 } from "./ficha";
+import {
+  PERIODO_PULSO_SUAVE_MS, QUADRO_PULSO_SUAVE_MS, opacidadePulsoSuave,
+  planejarReconciliacaoLocal, podeApagarIndicadorAntigo,
+  podeVerIndicadores,
+} from "./local";
 import {
   camadaInicial, editorAbriu, editorFechou,
   painelAbriuNaFrente, painelFechou, precisaLevantarPainel,
@@ -95,7 +100,7 @@ function indicadoresDoToken(
       // no tamanho certo e duplicar não copia indicadores).
       .disableAttachmentBehavior(["SCALE", "ROTATION", "COPY"])
       .visible(visivel)
-      .metadata({ [CHAVE_INDICADOR]: { tokenId: token.id, papel, assinatura } satisfies Marca })
+      .metadata({ [CHAVE_INDICADOR_LOCAL]: { tokenId: token.id, papel, assinatura } satisfies Marca })
       .build();
 
   const arco = (papel: string, inicio: number, fim: number, cor: string, larguraLinha: number, assinatura: string, raioArco = raio, traco: number[] = [], opacidade = 0.95, camada = 20) =>
@@ -142,10 +147,9 @@ function indicadoresDoToken(
   }
   }
 
-  // Luz de iniciativa leve (v0.10.0): anel amarelo macio logo
-  // dentro dos arcos, alternando só 2 estados de opacidade em
-  // ritmo lento. Elegíveis alternam; selecionar o ativo mantém a
-  // luz só nele, fixa.
+  // Luz de iniciativa: anel amarelo macio logo dentro dos arcos.
+  // Desde a v0.12.0 os elegíveis pulsam suave LOCALMENTE (ver
+  // pulsar()); selecionar o ativo mantém a luz só nele, fixa.
   if (luz) {
     const g = geometriaLuzIniciativa(largura, luz.agindo);
     g.camadas.forEach((camada, indice) => {
@@ -158,21 +162,19 @@ function indicadoresDoToken(
   return itens;
 }
 
-// Luz leve dos ELEGÍVEIS (v0.10.0): alterna entre 2 estados de
-// opacidade a cada ALTERNANCIA_LUZ_MS — uma escrita por alternância,
-// em vez dos quadros interpolados a cada 80 ms que liam como delay.
-// O token ativo selecionado (agindo) NÃO entra no registro: a luz
-// dele fica fixa. Só o cliente do mestre alterna (é quem desenha os
-// indicadores) e só enquanto há elegível com luz — sem elegível,
-// nenhum temporizador roda. A escrita não dispara reconciliação/
-// redesenhos: a impressão digital inclui id/token/papel/assinatura
-// do indicador, mas NÃO a opacidade (impressaoItensSemPulso) —
-// alternar a luz não muda a impressão; apagar um indicador na mão
-// muda, e a reconciliação o recria.
+// Pulso da luz desde a v0.12.0: SUAVE e local. Na v0.11.4 a luz
+// alternava 2 estados a cada 900 ms porque cada alternância era
+// uma escrita sincronizada na cena, para todos os clientes. Aqui
+// a escrita é OBR.scene.local com fastUpdate, só neste cliente —
+// nada sai para a rede — então a interpolação senoidal quadro a
+// quadro (80 ms) volta a ser viável e é um dos pontos que o
+// teste visual avalia (suavidade × custo local). O token ativo
+// selecionado (agindo) NÃO entra no registro: luz fixa. Sem
+// elegível, nenhum temporizador roda.
 interface CamadaPulso { forte: number; fraca: number }
 let aneisPulso = new Map<string, CamadaPulso>();
 let temporizadorPulso: ReturnType<typeof setInterval> | null = null;
-let estadoLuzForte = true;
+let inicioPulso = 0;
 let pulsando = false;
 
 function pararPulso() {
@@ -184,19 +186,20 @@ function pararPulso() {
 async function pulsar() {
   if (pulsando || aneisPulso.size === 0) return;
   pulsando = true;
-  estadoLuzForte = !estadoLuzForte;
+  const fase = ((Date.now() - inicioPulso) % PERIODO_PULSO_SUAVE_MS)
+    / PERIODO_PULSO_SUAVE_MS;
   try {
-    await OBR.scene.items.updateItems([...aneisPulso.keys()], (rascunhos) => {
+    await OBR.scene.local.updateItems([...aneisPulso.keys()], (rascunhos) => {
       for (const rascunho of rascunhos) {
         const camada = aneisPulso.get(rascunho.id);
         if (camada) {
           // Curve guarda opacidade em style.strokeOpacity (SDK).
           const estilo = (rascunho as { style?: { strokeOpacity?: number } }).style;
           if (estilo) estilo.strokeOpacity =
-            estadoLuzForte ? camada.forte : camada.fraca;
+            opacidadePulsoSuave(camada.forte, camada.fraca, fase);
         }
       }
-    });
+    }, true);
   } catch (erro) {
     // Cena trocou/fechou no meio: para e a próxima reconciliação
     // registra os anéis da cena nova.
@@ -211,8 +214,8 @@ function registrarAneisPulso(novos: Map<string, CamadaPulso>) {
   aneisPulso = novos;
   if (aneisPulso.size === 0) { pararPulso(); return; }
   if (temporizadorPulso === null) {
-    estadoLuzForte = true;
-    temporizadorPulso = setInterval(() => { void pulsar(); }, ALTERNANCIA_LUZ_MS);
+    inicioPulso = Date.now();
+    temporizadorPulso = setInterval(() => { void pulsar(); }, QUADRO_PULSO_SUAVE_MS);
   }
 }
 
@@ -244,7 +247,7 @@ async function reconciliar() {
 /**
  * Duplicar token pelo Owlbear (v0.10.0): a cópia herda os
  * metadados, inclusive o id da ficha. Só o cliente do mestre
- * trata (como quem desenha indicadores): ficha antiga sem id
+ * trata (escrita sincronizada): ficha antiga sem id
  * ganha id/tokenId próprios sem renomear ninguém; id repetido é
  * cópia — vira entidade diferente, com ficha clonada (id novo,
  * edição independente) e nome numerado (Lobo 2, Lobo 3...).
@@ -297,6 +300,12 @@ async function tratarCopiasFicha(todos: Item[]): Promise<boolean> {
  * movimento), some sozinho em poucos segundos. Ameaça ou token
  * oculto: balão oculto — o mestre vê, jogador não (nome/texto não
  * vazam). Um balão por token: mostrar outro substitui o anterior.
+ * O balão continua item SINCRONIZADO, como na v0.11.4 — fora do
+ * escopo da v0.12.0 (só arcos e luz viraram locais). Se o balão
+ * também for local um dia, quem clica no talento é quem vê; os
+ * outros clientes precisariam de um broadcast para desenhar o
+ * próprio, e a regra ameaça/oculto seria aplicada por cliente
+ * como a dos arcos.
  */
 const temporizadoresBalao = new Map<string, ReturnType<typeof setTimeout>>();
 const DURACAO_BALAO_MS = 6000;
@@ -358,46 +367,101 @@ async function mostrarBalaoTalento(
 const cacheLimitesToken = new Map<
   string, { chave: string; limites: BoundingBox }>();
 
+/** Ids de indicador sincronizado antigo já tentados nesta sessão. */
+const tentadosApagarAntigos = new Set<string>();
+
 async function reconciliarUmaVez() {
   if (!(await OBR.scene.isReady())) { pararPulso(); return; }
-  if ((await OBR.player.getRole()) !== "GM") { pararPulso(); return; } // só o mestre desenha/pulsa, para não duplicar
+  // v0.12.0: cada cliente reconcilia os PRÓPRIOS indicadores
+  // locais — sem o portão "só o mestre desenha" da v0.11.4. As
+  // escritas na cena sincronizada (cópias de ficha, balão órfão,
+  // participante sumido) continuam só no cliente do mestre, como
+  // hoje — exceto apagar o indicador sincronizado antigo da
+  // migração, que qualquer cliente com permissão faz (abaixo).
+  const papel = (await OBR.player.getRole()) === "GM" ? "GM" : "PLAYER";
+  const ehMestre = papel === "GM";
   let todos = await OBR.scene.items.getItems<Item>();
-  // Cópia de token com ficha vira entidade própria antes de
-  // desenhar; relê a cena para os indicadores já nascerem certos.
-  if (await tratarCopiasFicha(todos)) {
-    todos = await OBR.scene.items.getItems<Item>();
+  // Migração: indicador sincronizado antigo (≤v0.11.4) apaga para
+  // não arcar em dobro nem vazar arco de ameaça ao jogador que
+  // abrir a v0.12.0 sozinho. Qualquer cliente tenta, se tiver
+  // permissão de apagar anexo na sala (mestre sempre tem); sem
+  // permissão ou com a API recusando, não quebra — o resíduo fica
+  // até o mestre entrar e limpar, e nenhum novo nasce. Cada id é
+  // tentado uma vez por sessão, para não virar laço de escrita.
+  const sincronizadosAntigos = todos.filter(
+    (i) => i.metadata[CHAVE_INDICADOR]
+      && !tentadosApagarAntigos.has(i.id));
+  if (sincronizadosAntigos.length) {
+    const podeApagar = podeApagarIndicadorAntigo(papel,
+      ehMestre || await OBR.player.hasPermission("ATTACHMENT_DELETE")
+        .catch(() => false));
+    if (podeApagar) {
+      sincronizadosAntigos.forEach((i) => tentadosApagarAntigos.add(i.id));
+      try {
+        await OBR.scene.items.deleteItems(
+          sincronizadosAntigos.map((i) => i.id));
+        const apagados = new Set(sincronizadosAntigos.map((i) => i.id));
+        todos = todos.filter((i) => !apagados.has(i.id));
+      } catch (erro) {
+        console.error("Degraus: migração não apagou indicador antigo", erro);
+      }
+    }
   }
-  // Balão órfão (token apagado) não fica flutuando na cena.
-  const idsPresentes = new Set(todos.map((i) => i.id));
-  const baloesOrfaos = todos.filter((i) => {
-    const marca = i.metadata[CHAVE_BALAO] as { tokenId?: string } | undefined;
-    return !!marca?.tokenId && !idsPresentes.has(marca.tokenId);
-  });
-  if (baloesOrfaos.length) {
-    await OBR.scene.items.deleteItems(baloesOrfaos.map((i) => i.id));
+  if (ehMestre) {
+    // Cópia de token com ficha vira entidade própria antes de
+    // desenhar; relê a cena para os indicadores já nascerem certos.
+    if (await tratarCopiasFicha(todos)) {
+      todos = await OBR.scene.items.getItems<Item>();
+    }
+    // Balão órfão (token apagado) não fica flutuando na cena.
+    // (Balão continua sincronizado: fora do escopo da v0.12.0.)
+    const idsPresentes = new Set(todos.map((i) => i.id));
+    const baloesOrfaos = todos.filter((i) => {
+      const marca = i.metadata[CHAVE_BALAO] as { tokenId?: string } | undefined;
+      return !!marca?.tokenId && !idsPresentes.has(marca.tokenId);
+    });
+    if (baloesOrfaos.length) {
+      await OBR.scene.items.deleteItems(baloesOrfaos.map((i) => i.id));
+    }
   }
   const personagens = new Map(
     todos.filter((i) => i.layer === "CHARACTER").map((i) => [i.id, i]));
   // Token APAGADO não pode travar a rodada: participante sem item na
   // cena sai da iniciativa (só o cliente do mestre poda, como quem
-  // desenha). Token que só mudou de camada (Character -> Prop) NÃO é
-  // podado: ao voltar para Character, retoma a iniciativa sozinho.
+  // escreve o combate). Token que só mudou de camada (Character ->
+  // Prop) NÃO é podado: ao voltar para Character, retoma sozinho.
   let combate = await lerCombate();
-  const sumidos = participantesSumidos(
-    combate, new Set(todos.map((i) => i.id)));
-  if (sumidos.length) {
-    combate = await atualizarCombate((atual) => removerParticipantes(atual, sumidos))
-      ?? await lerCombate();
+  if (ehMestre) {
+    const sumidos = participantesSumidos(
+      combate, new Set(todos.map((i) => i.id)));
+    if (sumidos.length) {
+      combate = await atualizarCombate((atual) => removerParticipantes(atual, sumidos))
+        ?? await lerCombate();
+    }
   }
-  const tokens = [...personagens.values()].filter((i) =>
-    i.metadata[CHAVE_RECURSOS] || participanteDe(combate, i.id));
-  const existentes = todos.filter((i) => i.metadata[CHAVE_INDICADOR]);
+  // Visibilidade por papel, aplicada LOCALMENTE: no cliente do
+  // jogador, token oculto/ameaça/grupo Ameaças nem entra na lista
+  // — o indicador não é criado aqui (src/local.ts).
+  const tokens = [...personagens.values()].filter((i) => {
+    if (!i.metadata[CHAVE_RECURSOS] && !participanteDe(combate, i.id)) {
+      return false;
+    }
+    const ficha = normalizarFicha(i.metadata[CHAVE_FICHA]);
+    return podeVerIndicadores({
+      papel,
+      tokenVisivel: i.visible,
+      tipoFicha: ficha?.tipo ?? null,
+      grupo: participanteDe(combate, i.id)?.grupo ?? null,
+    });
+  });
   // Limites em paralelo, com cache por token (v0.11.0 + v0.11.3):
   // a API getItemBounds(ids) devolve UMA caixa combinada de todos
   // os ids, não uma por token — lote de verdade não existe. Token
   // cujos insumos de limites não mudaram (chaveLimitesToken) reusa
   // a caixa em cache; só token movido/escalado/rotacionado ou com
-  // imagem nova refaz a ida-e-volta.
+  // imagem nova refaz a ida-e-volta. (Limites do token continuam
+  // vindo de scene.items: o token é sincronizado, só o indicador
+  // é local.)
   const limitesPorToken = new Map(await Promise.all(tokens.map(
     async (token) => {
       const chave = chaveLimitesToken(
@@ -426,45 +490,33 @@ async function reconciliarUmaVez() {
     desejados.push(...indicadoresDoToken(
       token, recursos, luz, limitesPorToken.get(token.id)!));
   }
-  const chave = (i: Item) => {
-    const m = i.metadata[CHAVE_INDICADOR] as Marca;
-    return `${m.tokenId}:${m.papel}`;
-  };
-  // Arcos repetem o papel; diferencia pela posição na lista desejada.
-  const contagem = new Map<string, number>();
-  const chaveUnica = (i: Item) => {
-    const k = chave(i); const n = contagem.get(k) ?? 0; contagem.set(k, n + 1); return `${k}#${n}`;
-  };
-  const mapaDesejados = new Map(desejados.map((i) => [chaveUnica(i), i]));
-  contagem.clear();
-  // Limpeza explícita: item nosso com papel desconhecido/antigo (ex.:
-  // "morte-caveira" de versões anteriores) ou marca malformada é apagado
-  // direto, sem entrar no mapa — assim nunca escapa da reconciliação.
-  // Duplicados com a mesma chave também são apagados (o Map sobrescreveria
-  // um deles e o extra ficaria órfão na cena).
-  const apagar: string[] = [];
-  const mapaExistentes = new Map<string, Item>();
-  for (const item of existentes) {
-    if (marcaObsoleta(item.metadata[CHAVE_INDICADOR])) { apagar.push(item.id); continue; }
-    const k = chaveUnica(item);
-    if (mapaExistentes.has(k)) { apagar.push(item.id); continue; }
-    mapaExistentes.set(k, item);
+  // Existentes LOCAIS deste cliente e plano puro de reconciliação
+  // (src/local.ts): órfão de token apagado/duplicado, duplicado e
+  // marca obsoleta apagam; assinatura nova atualiza no lugar.
+  const locaisTodos = await OBR.scene.local.getItems<Item>();
+  // Resíduo do protótipo aprovado neste cliente: apaga e redesenha
+  // com a marca da v0.12.0 no plano abaixo, sem arco em dobro.
+  const locaisProto = locaisTodos.filter(
+    (i) => i.metadata[CHAVE_INDICADOR_LOCAL_PROTO]);
+  if (locaisProto.length) {
+    await OBR.scene.local.deleteItems(locaisProto.map((i) => i.id));
   }
-  apagar.push(...[...mapaExistentes.entries()].filter(([k]) => !mapaDesejados.has(k)).map(([, i]) => i.id));
-  const adicionar: Item[] = [];
-  const atualizar = new Map<string, Item>();
-  for (const [k, novo] of mapaDesejados) {
-    const atual = mapaExistentes.get(k);
-    if (!atual) { adicionar.push(novo); continue; }
-    if (atual.type !== novo.type) { apagar.push(atual.id); adicionar.push(novo); continue; }
-    const assinaturaNova = (novo.metadata[CHAVE_INDICADOR] as Marca).assinatura;
-    const assinaturaAtual = (atual.metadata[CHAVE_INDICADOR] as Marca).assinatura;
-    if (assinaturaNova !== assinaturaAtual) atualizar.set(atual.id, novo);
-  }
-  // Uma escrita por tipo, em lote: menos eventos intermediários e a
-  // passagem seguinte (se houver pendente) já lê o estado final.
+  const existentesLocais = locaisTodos
+    .filter((i) => i.metadata[CHAVE_INDICADOR_LOCAL]);
+  const paraPlano = (i: Item) => ({
+    id: i.id, type: i.type,
+    marca: i.metadata[CHAVE_INDICADOR_LOCAL] as Marca,
+  });
+  const plano = planejarReconciliacaoLocal(
+    desejados.map(paraPlano), existentesLocais.map(paraPlano));
+  const desejadoPorId = new Map(desejados.map((i) => [i.id, i]));
+  const atualizar = new Map([...plano.atualizar.entries()]
+    .map(([idLocal, novo]) => [idLocal, desejadoPorId.get(novo.id)!]));
+  const adicionar = plano.adicionar.map((i) => desejadoPorId.get(i.id)!);
+  // Uma escrita local por tipo, em lote. Nada aqui é sincronizado:
+  // outro cliente não recebe item nem evento destes indicadores.
   if (atualizar.size) {
-    await OBR.scene.items.updateItems([...atualizar.keys()], (rascunhos) => {
+    await OBR.scene.local.updateItems([...atualizar.keys()], (rascunhos) => {
       for (const rascunho of rascunhos) {
         const novo = atualizar.get(rascunho.id)!;
         const { id, createdUserId, lastModified, lastModifiedUserId, ...resto } = novo as Item & Record<string, unknown>;
@@ -472,14 +524,18 @@ async function reconciliarUmaVez() {
       }
     });
   }
-  if (apagar.length) await OBR.scene.items.deleteItems(apagar);
-  if (adicionar.length) await OBR.scene.items.addItems(adicionar);
-  // Registro do pulso: camadas do anel com id final na cena (item
-  // atualizado mantém o id existente; item novo usa o id gerado) e
-  // opacidades forte/fraca da geometria, lidas da assinatura.
+  if (plano.apagar.length) await OBR.scene.local.deleteItems(plano.apagar);
+  if (adicionar.length) await OBR.scene.local.addItems(adicionar);
+  // Registro do pulso suave: camadas do anel com id final local
+  // (item atualizado mantém o id existente; item novo usa o id
+  // gerado) e opacidades forte/fraca da geometria.
   const novosAneis = new Map<string, CamadaPulso>();
-  for (const [k, novo] of mapaDesejados) {
-    const marca = novo.metadata[CHAVE_INDICADOR] as Marca;
+  const contagem = new Map<string, number>();
+  for (const novo of desejados) {
+    const marca = novo.metadata[CHAVE_INDICADOR_LOCAL] as Marca;
+    const k = `${marca.tokenId}:${marca.papel}`;
+    const n = contagem.get(k) ?? 0;
+    contagem.set(k, n + 1);
     if (marca.papel !== "iniciativa-luz") continue;
     const agindo = marca.assinatura.endsWith("-true");
     // Ativo selecionado: luz amarela fixa, sem pulsar.
@@ -488,9 +544,8 @@ async function reconciliarUmaVez() {
     const indice = Number(/iniciativa-luz-camada(\d+)/.exec(marca.assinatura)?.[1] ?? 0);
     const camadaLuz = g.camadas[Math.min(indice, g.camadas.length - 1)];
     const camada = { forte: camadaLuz.opacidade, fraca: camadaLuz.opacidadeFraca };
-    const existente = mapaExistentes.get(k);
-    const idFinal = existente && existente.type === novo.type ? existente.id : novo.id;
-    novosAneis.set(idFinal, camada);
+    const mantido = plano.mantidos.get(`${k}#${n}`);
+    novosAneis.set(mantido ? mantido.id : novo.id, camada);
   }
   registrarAneisPulso(novosAneis);
 }
@@ -965,6 +1020,9 @@ OBR.onReady(async () => {
     if (jogador.role !== ultimoPapelJogador) {
       ultimoPapelJogador = jogador.role;
       ultimaChaveSincroniaFoco = null;
+      // v0.12.0: visibilidade dos indicadores locais é por
+      // papel; virar GM/jogador redesenha o conjunto local.
+      reconciliar();
     }
     enfileirarUI(() => aoMudarSelecaoInterno(jogador.selection)).catch(() => undefined);
   });
@@ -982,9 +1040,11 @@ OBR.onReady(async () => {
         agendarReposicionarEditor(movido as Item);
       }
     }
-    // Escrita do pulso do anel e item irrelevante (prop do mapa)
-    // não são mudança de verdade: sem esta guarda, cada fase do
-    // pulso e cada prop movido reconciliaria a cena inteira.
+    // Item irrelevante (prop do mapa) não é mudança de verdade.
+    // Indicador local nem aparece aqui (scene.items só tem o
+    // sincronizado): o pulso suave local não dispara evento
+    // nenhum neste ou em outro cliente — era o custo que o
+    // v0.12.0 elimina.
     const impressao = impressaoItensSemPulso(
       itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
     if (impressao === ultimaImpressaoItens) return;

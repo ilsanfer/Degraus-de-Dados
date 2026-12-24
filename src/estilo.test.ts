@@ -132,7 +132,8 @@ describe("v0.8.0: ícones sem piscar, sem ☰ de dono e roda interna", () => {
     expect(fundo).not.toContain("pv-numero");
     expect(fundo).not.toContain("pm-numero");
     expect(fundo).toContain("if (agindo) continue;");
-    expect(fundo).toContain("ALTERNANCIA_LUZ_MS");
+    // v0.12.0: pulso suave local, sem alternância sincronizada.
+    expect(fundo).toContain("QUADRO_PULSO_SUAVE_MS");
     expect(fundo).toContain("raioRodaIndicativa(largura)");
   });
 });
@@ -189,10 +190,14 @@ describe("v0.10.0: arcos na borda, luz leve, cópia, balão, Dice+", () => {
       '.disableAttachmentBehavior(["SCALE", "ROTATION", "COPY"])');
     expect(fundo).not.toContain('"POSITION", "SCALE"');
   });
-  it("luz alterna 2 estados em ritmo lento, sem quadros interpolados", () => {
-    expect(fundo).toContain("ALTERNANCIA_LUZ_MS");
-    expect(fundo).toContain("estadoLuzForte ? camada.forte : camada.fraca");
-    expect(fundo).not.toContain("opacidadePulsoSuave");
+  it("v0.12.0: luz pulsa suave LOCAL, sem escrita sincronizada", () => {
+    expect(fundo).toContain("OBR.scene.local.updateItems");
+    expect(fundo).toContain("opacidadePulsoSuave(camada.forte, camada.fraca, fase)");
+    expect(fundo).not.toContain("ALTERNANCIA_LUZ_MS");
+    expect(fundo).not.toContain("estadoLuzForte");
+    // Migração: qualquer cliente com permissão apaga o antigo.
+    expect(fundo).toContain('hasPermission("ATTACHMENT_DELETE")');
+    expect(fundo).toContain("podeApagarIndicadorAntigo");
   });
   it("cópia de ficha tratada só pelo mestre, com clone e número", () => {
     expect(fundo).toContain("tratarCopiasFicha");
@@ -387,7 +392,8 @@ describe("v0.11.3: auditoria de leveza (ganhos restantes)", () => {
     expect(painel).not.toContain("acoesPorCategoria,");
     expect(fundo).not.toContain(
       "fundo, painel e editor ignoram os itens indicadores");
-    expect(fundo).toContain("NÃO a opacidade (impressaoItensSemPulso)");
+    // v0.12.0: indicador local nem aparece em scene.items.
+    expect(fundo).toContain("Indicador local nem aparece aqui");
   });
 });
 

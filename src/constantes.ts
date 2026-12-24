@@ -1,6 +1,15 @@
 export const ID = "com.degraus-de-dados.recursos";
 export const CHAVE_RECURSOS = `${ID}/recursos`;
+/** Indicador SINCRONIZADO da era ≤v0.11.4: a v0.12.0 não cria
+ *  nenhum; a migração apaga os que restarem na cena (ver fundo.ts).
+ *  Painel/editor seguem usando a chave na impressão digital para
+ *  ignorar esses itens enquanto existirem. */
 export const CHAVE_INDICADOR = `${ID}/indicador`;
+/** Marca dos indicadores LOCAIS deste cliente (v0.12.0). */
+export const CHAVE_INDICADOR_LOCAL = `${ID}/indicador-local`;
+/** Marca do protótipo aprovado: item local com ela é apagado e
+ *  redesenhado com a marca da v0.12.0, sem arco em dobro. */
+export const CHAVE_INDICADOR_LOCAL_PROTO = `${ID}/indicador-local-proto`;
 /** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
 export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
 /** Ficha (Etapa 3) nos metadados do token. PV/PM/PA/PAr NÃO moram
@@ -9,7 +18,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.11.4";
+export const VERSAO = "0.12.0";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
