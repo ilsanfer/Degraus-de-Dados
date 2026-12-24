@@ -211,6 +211,12 @@ let buscaBastidores = "";
 let identidadeEditando: string | null = null;
 let ultimoHtmlFicha = "";
 let ultimoHtmlBastidores = "";
+/** Redesenho pedido por ação explícita num <select> focado (ex.: escolher
+ *  "Personalizada…"): a guarda de foco de desenharFicha não pode barrar,
+ *  senão o campo de nome personalizado nunca aparece (bug v0.9.0). */
+let ignorarFocoFichaUmaVez = false;
+/** Campo personalizado recém-aberto que deve receber foco. */
+let focarCustomPendente: string | null = null;
 
 interface Criacao {
   tokenId: string; passo: number;
@@ -241,6 +247,12 @@ let subida: Subida | null = null;
 
 const nomeEscolhido = (valor: string, custom: string) =>
   valor === "Personalizada…" ? custom.trim() : valor;
+
+/** Ancestralidade/Origem/Profissão da criação resolvidas (nome escrito
+ *  quando personalizada); vazio = ainda falta escrever o nome. */
+const identidadeCriacaoOk = (c: Criacao) =>
+  (["ancestralidade", "origem", "profissao"] as const).every((id) =>
+    nomeEscolhido(c[id], c[`${id}Custom`]) !== "");
 
 function tokensAcessiveis(tokens: Map<string, Item>, quem: Quem): Item[] {
   return [...tokens.values()]
@@ -361,8 +373,7 @@ function desenharCriacao(token: Item, quem: Quem) {
     <p class="ficha-dica">${talentosNoNivel(c.tipo, c.categoria, c.nivel)} espaços de talento editáveis
     ${c.tipo === "jogador" ? `· kit: ${escapar(KITS_INICIAIS[c.kit].rotulo)} · Riqueza 2 (d4)` : ""}.</p>`;
   }
-  const identidadeOk = ["ancestralidade", "origem", "profissao"].every((id) =>
-    nomeEscolhido(c[id as "ancestralidade"], c[`${id}Custom` as "ancestralidadeCustom"]) !== "");
+  const identidadeOk = identidadeCriacaoOk(c);
   const atributosOk = atributosCriacaoValidos(
     c.atributos, nomeEscolhido(c.ancestralidade, c.ancestralidadeCustom));
   const evolucaoOk = passos < 5 || (
@@ -504,8 +515,9 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
   const secao = containerGuia("ficha");
   // Campo em edição não pode ser destruído por redesenho de evento.
   const ativo = document.activeElement as HTMLElement | null;
-  if (ativo && secao.contains(ativo)
+  if (!ignorarFocoFichaUmaVez && ativo && secao.contains(ativo)
       && ["INPUT", "TEXTAREA", "SELECT"].includes(ativo.tagName)) return;
+  ignorarFocoFichaUmaVez = false;
   const acessiveis = tokensAcessiveis(tokens, quem);
   if (!tokenFichaId || !acessiveis.some((t) => t.id === tokenFichaId)) {
     const selecionado = (selecao ?? []).find((id) =>
@@ -607,8 +619,9 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
   ligarFicha(tokens, quem);
 }
 
-function redesenharFichaForcado() {
+function redesenharFichaForcado(ignorarFoco = false) {
   ultimoHtmlFicha = "";
+  if (ignorarFoco) ignorarFocoFichaUmaVez = true;
   desenhar();
 }
 
@@ -623,7 +636,7 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     ?.addEventListener("change", (e) => {
       tokenFichaId = (e.target as HTMLSelectElement).value;
       criacao = null; subida = null; mensagemFicha = "";
-      redesenharFichaForcado();
+      redesenharFichaForcado(true);
     });
   if (!token) return;
   const tokenId = token.id;
@@ -671,16 +684,33 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
           salvarFicha((f) => ({ ficha: { ...f, [campo]: sel.value } }));
         } else {
           identidadeEditando = campo;
-          redesenharFichaForcado();
+          focarCustomPendente = id;
+          redesenharFichaForcado(true);
         }
         return;
       }
       if (criacao) {
         criacao[id as "ancestralidade"] = sel.value;
-        redesenharFichaForcado();
+        if (sel.value === "Personalizada…") focarCustomPendente = id;
+        redesenharFichaForcado(true);
       }
     }));
-  secao.querySelectorAll<HTMLInputElement>("[data-identidade-custom]").forEach((input) =>
+  // Nome personalizado da criação: atualiza ao digitar (sem redesenhar,
+  // para não perder o foco) e libera o Continuar assim que houver nome.
+  secao.querySelectorAll<HTMLInputElement>("[data-identidade-custom]").forEach((input) => {
+    if (focarCustomPendente === input.dataset.identidadeCustom) {
+      focarCustomPendente = null;
+      input.focus();
+      input.select();
+    }
+    input.addEventListener("input", () => {
+      const id = input.dataset.identidadeCustom!;
+      if (id.startsWith("ficha-") || !criacao) return;
+      criacao[`${id}Custom` as "ancestralidadeCustom"] = input.value;
+      const avancar = secao.querySelector<HTMLButtonElement>(
+        "[data-criacao-avancar]");
+      if (avancar) avancar.disabled = !identidadeCriacaoOk(criacao);
+    });
     input.addEventListener("change", () => {
       const id = input.dataset.identidadeCustom!;
       if (id.startsWith("ficha-")) {
@@ -693,9 +723,9 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
       }
       if (criacao) {
         criacao[`${id}Custom` as "ancestralidadeCustom"] = input.value;
-        redesenharFichaForcado();
       }
-    }));
+    });
+  });
   secao.querySelector<HTMLSelectElement>("#criacao-kit")
     ?.addEventListener("change", (e) => {
       if (criacao) criacao.kit = Number((e.target as HTMLSelectElement).value);

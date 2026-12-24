@@ -6,9 +6,10 @@ Etapa 2 (iniciativa dinâmica) auditada e limpa na v0.5.3, com
 correções e arcos PA/PAr na v0.6.0, menu resumido na v0.7.0,
 correções do reteste na v0.7.1/v0.7.2, roda indicativa na v0.8.0,
 correção da roda/luz na v0.8.1 e a primeira versão da Etapa 3
-(ficha) na v0.9.0: guias Ficha | Iniciativa | Bastidores no mesmo
-plugin, criação guiada, talentos simples, itens/riquezas, exaustão
-e subida de N. Fôlego de combate, botão Preparar, recursos
+(ficha) na v0.9.0, com correções do reteste na v0.9.1 (campo de
+nome personalizado na criação): guias Ficha | Iniciativa |
+Bastidores no mesmo plugin, criação guiada, talentos simples,
+itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, recursos
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
@@ -33,7 +34,7 @@ antigos nunca são apagados nos pushes):
 - A v0.4.1, estável anterior, continua preservada em
   `manifest-0.4.1.json` com suas cópias congeladas.
 
-## Etapa 3 — Ficha por token (v0.9.0)
+## Etapa 3 — Ficha por token (v0.9.0, correções v0.9.1)
 
 - **Guias Ficha | Iniciativa | Bastidores**, nesta ordem, no mesmo
   plugin. A iniciativa não foi retrabalhada: mesmo layout, largura
@@ -73,6 +74,12 @@ antigos nunca são apagados nos pushes):
 - Ressalva: a iniciativa/fôlego especiais do Chefe (v1.9, 5.2)
   ainda não foram implementados — a iniciativa consolidada não foi
   retrabalhada nesta versão; o Chefe já nasce com 2 PA e sem PAr.
+- Ressalva (v0.9.1): ao clicar **Abrir ficha** no menu de contexto
+  do token, o menu nativo do Owlbear pode permanecer aberto sobre o
+  painel até um clique fora dele. O SDK só expõe
+  `contextMenu.create/remove` (remover desregistra o item, não fecha
+  o menu) — não há forma suportada de fechá-lo por código, e
+  desselecionar o token quebraria seleção/editor/iniciativa.
 
 ## Etapa 2 — Iniciativa dinâmica por grupos
 

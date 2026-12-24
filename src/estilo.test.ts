@@ -158,3 +158,25 @@ describe("v0.9.0: guias Ficha | Iniciativa | Bastidores", () => {
     }
   });
 });
+
+describe("v0.9.1: nome personalizado na criação", () => {
+  it("escolher Personalizada redesenha mesmo com o select focado", () => {
+    // Bug v0.9.0: a guarda de foco barrando o redesenho escondia o
+    // campo de nome; a troca de identidade força ignorando o foco.
+    expect(painel).toContain("ignorarFocoFichaUmaVez");
+    expect(painel).toContain("redesenharFichaForcado(true)");
+    expect(painel).toContain("focarCustomPendente = id");
+  });
+  it("campo personalizado nos três seletores e nome ao digitar", () => {
+    for (const id of ["ancestralidade", "origem", "profissao"]) {
+      expect(painel).toContain(
+        `seletorIdentidade("${id}"`);
+    }
+    expect(painel).toContain('data-identidade-custom="${id}"');
+    expect(painel).toContain('input.addEventListener("input"');
+    expect(painel).toContain("identidadeCriacaoOk(criacao)");
+    // Resumo e ficha nascem com o nome escrito, não com o rótulo.
+    expect(painel).toContain(
+      "profissao: nomeEscolhido(c.profissao, c.profissaoCustom)");
+  });
+});

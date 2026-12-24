@@ -7,7 +7,7 @@ export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
  *  aqui: continuam na fonte única de CHAVE_RECURSOS. */
 export const CHAVE_FICHA = `${ID}/ficha`;
 
-export const VERSAO = "0.9.0";
+export const VERSAO = "0.9.1";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no

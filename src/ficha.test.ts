@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  acoesPorCategoria, atributosCriacaoValidos, atributosParesAte,
-  cdAtributo, fichaDaCriacao, normalizarFicha, pmBase, podeAcessarFicha,
+  DADOS_RIQUEZA, acoesPorCategoria, atributosCriacaoValidos,
+  atributosParesAte, cdAtributo, fichaDaCriacao, normalizarFicha,
+  pmBase, podeAcessarFicha,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   pontosEvolucaoCriacao, pontosPorNivel, pvBase, recursosDaCriacao,
   subirNivel, talentosNoNivel, type Atributos, type Ficha,
@@ -97,6 +98,13 @@ describe("criação: cálculos", () => {
     expect(ficha.equipamentos.map((e) => e.nome))
       .toEqual(["Arma leve", "Escudo leve", "Armadura leve"]);
     expect(ficha.talentos).toHaveLength(2);
+  });
+  it("dados de Riqueza são só —/d4/d6/d8/d10, sem d12 (v1.9)", () => {
+    expect(DADOS_RIQUEZA).toEqual(["—", "d4", "d6", "d8", "d10"]);
+    const f = normalizarFicha({
+      tipo: "jogador", riquezas: { 2: "d12" },
+    });
+    expect(f?.riquezas[2]).toBe("—");
   });
 });
 
