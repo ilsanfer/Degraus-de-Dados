@@ -64,9 +64,12 @@ describe("pulso do anel não dispara redesenho em loop", () => {
     expect(fraca).toBe(forte);
   });
 
-  it("mudança de verdade muda a impressão", () => {
+  it("mudança de verdade muda a impressão; indicador é consequência", () => {
     const antes = impressaoItensSemPulso([token(0), anel(0.85, "a")], CHAVE);
     expect(impressaoItensSemPulso([token(10), anel(0.34, "b")], CHAVE)).not.toBe(antes);
-    expect(impressaoItensSemPulso([token(0)], CHAVE)).not.toBe(antes);
+    // v0.10.0 (leveza): indicador/balão fora da impressão — são
+    // consequência do estado, incluí-los disparava loop a cada
+    // alternância da luz e a cada arrasto do token.
+    expect(impressaoItensSemPulso([token(0)], CHAVE)).toBe(antes);
   });
 });

@@ -1,23 +1,25 @@
-import OBR, { buildCurve, buildShape, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildCurve, buildLabel, buildShape, type Item } from "@owlbear-rodeo/sdk";
 import {
   ALTURA_BARRA_ACOES, ALTURA_BARRA_RECURSO,
   ALTURA_PAINEL_INICIAL,
-  ALTURA_PAINEL_MAXIMA, ALTURA_PAINEL_MINIMA, CANAL_UI, CHAVE_INDICADOR,
+  ALTURA_PAINEL_MAXIMA, ALTURA_PAINEL_MINIMA, CANAL_UI, CHAVE_BALAO,
+  CHAVE_FICHA, CHAVE_INDICADOR,
   CHAVE_INICIATIVA, CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES,
   LARGURA_BARRA_RECURSO, LARGURA_PAINEL, LARGURA_PAINEL_FICHA,
   POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_LOG, POPOVER_PAINEL,
   POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
 import {
-  ESPESSURA_ARCO_RECURSO, ESTILO_ARCO_RECURSO, SETOR_ARCO_PM, SETOR_ARCO_PV,
-  layoutEditorTela, fracao, normalizar, raioRodaIndicativa,
+  ESTILO_ARCO_RECURSO, SETOR_ARCO_PAR, SETOR_ARCO_PM, SETOR_ARCO_PV,
+  espessuraArcoRecurso, layoutEditorTela, fracao, normalizar,
+  raioRodaIndicativa,
   FRACAO_DIAMETRO_VISIVEL_TOKEN,
   segmentosArcosAcoes, type Recursos,
 } from "./recursos";
 import {
-  adicionarParticipantes, agindoEfetivo, devePreservarFocoPainel,
-  PERIODO_PULSO_LUZ_MS, PULSO_LUZ_MS, focoRecenteValido,
-  geometriaLuzIniciativa, luzVisivel, normalizarCombate, opacidadePulsoSuave,
+  ALTERNANCIA_LUZ_MS, adicionarParticipantes, agindoEfetivo,
+  devePreservarFocoPainel, focoRecenteValido,
+  geometriaLuzIniciativa, luzVisivel, normalizarCombate,
   participanteDe, participantesSumidos, podeComandar,
   removerParticipantes,
   revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada,
@@ -29,6 +31,9 @@ import {
 import {
   impressaoItensSemPulso, marcaObsoleta, type MarcaIndicador as Marca,
 } from "./reconciliacao";
+import {
+  detectarCopiasFicha, normalizarFicha, novoId,
+} from "./ficha";
 import {
   camadaInicial, editorAbriu, editorFechou,
   painelAbriuNaFrente, painelFechou, precisaLevantarPainel,
@@ -54,14 +59,15 @@ async function indicadoresDoToken(
   const cx = (limites.min.x + limites.max.x) / 2;
   const cy = (limites.min.y + limites.max.y) / 2;
   const largura = limites.max.x - limites.min.x;
-  // Roda indicativa única dentro da borda preta do token (v0.8.1):
-  // PV/PM/PA/PAr no mesmo raio recolhido (82% dos limites, que têm
-  // respiro transparente ao redor do círculo visível).
+  // Roda indicativa única (v0.10.0): círculo inteiro = 100%
+  // (PV 35, PM 35, PA 20 em 2, PAr 10), face externa terminando
+  // exatamente na borda do token.
   const raio = raioRodaIndicativa(largura);
+  const espessura = espessuraArcoRecurso(largura);
   const visivel = token.visible;
-  // v11: força redesenho — roda recolhida para dentro da borda
-  // preta e luz difusa em camadas, sem anel nítido saturado.
-  const sig = (extra: string) => ["v11", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  // v12: força redesenho — divisão 35/35/20/10 na borda e luz
+  // leve de 2 estados.
+  const sig = (extra: string) => ["v12", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const camadaBase = Date.now();
   const marcar = (construtor: Construtor, papel: string, assinatura: string, camada = 20): Item =>
@@ -72,7 +78,13 @@ async function indicadoresDoToken(
       .attachedTo(token.id)
       .locked(true)
       .disableHit(true)
-      .disableAttachmentBehavior(["POSITION", "SCALE", "ROTATION", "COPY"])
+      // POSITION livre de propósito (bug v0.9.1): com POSITION
+      // desativado o arco ficava para trás ao mover o token e só
+      // reencaixava na reconciliação seguinte — o "desconecta ao
+      // mover". Anexo acompanha o token nativamente; SCALE/
+      // ROTATION/COPY seguem desativados (reconciliação redesenha
+      // no tamanho certo e duplicar não copia indicadores).
+      .disableAttachmentBehavior(["SCALE", "ROTATION", "COPY"])
       .visible(visivel)
       .metadata({ [CHAVE_INDICADOR]: { tokenId: token.id, papel, assinatura } satisfies Marca })
       .build();
@@ -88,19 +100,25 @@ async function indicadoresDoToken(
   // acima da trilha e opaco; trilha apagada só marca o gasto. Sem
   // números sobre os arcos (redundantes com tantos indicativos).
   const extensaoPv = SETOR_ARCO_PV.fim - SETOR_ARCO_PV.inicio;
-  const extensaoPm = SETOR_ARCO_PM.inicio - SETOR_ARCO_PM.fim;
-  itens.push(arco("pv-trilha", SETOR_ARCO_PV.inicio, SETOR_ARCO_PV.fim, ESTILO_ARCO_RECURSO.trilha, ESPESSURA_ARCO_RECURSO, sig("pv-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
-  if (r.pv > 0) itens.push(arco("pv-arco", SETOR_ARCO_PV.inicio, SETOR_ARCO_PV.inicio + extensaoPv * fracao(r.pv, r.pvMax), ESTILO_ARCO_RECURSO.pv, ESPESSURA_ARCO_RECURSO, sig(`pv${r.pv}/${r.pvMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
-  itens.push(arco("pm-trilha", SETOR_ARCO_PM.inicio, SETOR_ARCO_PM.fim, ESTILO_ARCO_RECURSO.trilha, ESPESSURA_ARCO_RECURSO, sig("pm-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
-  if (r.pm > 0) itens.push(arco("pm-arco", SETOR_ARCO_PM.inicio, SETOR_ARCO_PM.inicio - extensaoPm * fracao(r.pm, r.pmMax), ESTILO_ARCO_RECURSO.pm, ESPESSURA_ARCO_RECURSO, sig(`pm${r.pm}/${r.pmMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
+  const extensaoPm = SETOR_ARCO_PM.fim - SETOR_ARCO_PM.inicio;
+  itens.push(arco("pv-trilha", SETOR_ARCO_PV.inicio, SETOR_ARCO_PV.fim, ESTILO_ARCO_RECURSO.trilha, espessura, sig("pv-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
+  if (r.pv > 0) itens.push(arco("pv-arco", SETOR_ARCO_PV.inicio, SETOR_ARCO_PV.inicio + extensaoPv * fracao(r.pv, r.pvMax), ESTILO_ARCO_RECURSO.pv, espessura, sig(`pv${r.pv}/${r.pvMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
+  itens.push(arco("pm-trilha", SETOR_ARCO_PM.inicio, SETOR_ARCO_PM.fim, ESTILO_ARCO_RECURSO.trilha, espessura, sig("pm-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
+  // PM esvazia a partir da esquerda (180°) em direção à base/direita,
+  // espelhando o PV no topo.
+  if (r.pm > 0) itens.push(arco("pm-arco", SETOR_ARCO_PM.fim, SETOR_ARCO_PM.fim - extensaoPm * fracao(r.pm, r.pmMax), ESTILO_ARCO_RECURSO.pm, espessura, sig(`pm${r.pm}/${r.pmMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
+  // Chefe sem PAr: o pedaço de 10% continua na roda como trilha.
+  if (r.parMax <= 0) {
+    itens.push(arco("par-arco", SETOR_ARCO_PAR.inicio, SETOR_ARCO_PAR.fim, ESTILO_ARCO_RECURSO.trilha, espessura, sig("par-sem"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
+  }
 
   for (const seg of segmentosArcosAcoes(r)) {
     const papel = seg.recurso === "pa" ? "pa-arco" : "par-arco";
-    itens.push(arco(papel, seg.inicio, seg.fim, ESTILO_ARCO_RECURSO.trilha, ESPESSURA_ARCO_RECURSO,
+    itens.push(arco(papel, seg.inicio, seg.fim, ESTILO_ARCO_RECURSO.trilha, espessura,
       sig(`${papel}${seg.indice}-trilha`), raio, [],
       ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
     if (seg.aceso) {
-      itens.push(arco(papel, seg.inicio, seg.fim, seg.cor, ESPESSURA_ARCO_RECURSO,
+      itens.push(arco(papel, seg.inicio, seg.fim, seg.cor, espessura,
         sig(`${papel}${seg.indice}-aceso`), raio, [],
         ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
     }
@@ -115,11 +133,10 @@ async function indicadoresDoToken(
   }
   }
 
-  // Luz de iniciativa: faixa amarela difusa um nível para dentro
-  // da roda de status, sobre a imagem — camadas largas translúcidas
-  // que se somam e desvanecem, sem núcleo nítido nem sombra.
-  // Elegíveis pulsam suavemente; selecionar o ativo mantém a luz só
-  // nele, fixa, sem pulsar.
+  // Luz de iniciativa leve (v0.10.0): anel amarelo macio logo
+  // dentro dos arcos, alternando só 2 estados de opacidade em
+  // ritmo lento. Elegíveis alternam; selecionar o ativo mantém a
+  // luz só nele, fixa.
   if (luz) {
     const g = geometriaLuzIniciativa(largura, luz.agindo);
     g.camadas.forEach((camada, indice) => {
@@ -132,18 +149,19 @@ async function indicadoresDoToken(
   return itens;
 }
 
-// Pulso suave do anel dos ELEGÍVEIS: opacidade interpolada por
-// cosseno em quadros curtos, sem liga/desliga duro. O token ativo
-// selecionado (agindo) NÃO entra no registro: a luz dele fica fixa.
-// Só o cliente do mestre pulsa (é quem desenha os indicadores) e só
-// enquanto há elegível com luz. A escrita de cada quadro NÃO pode
-// disparar reconciliação/redesenhos em loop: fundo, painel e editor
-// ignoram eventos cuja impressão digital só mudou pelo pulso
-// (impressaoItensSemPulso).
+// Luz leve dos ELEGÍVEIS (v0.10.0): alterna entre 2 estados de
+// opacidade a cada ALTERNANCIA_LUZ_MS — uma escrita por alternância,
+// em vez dos quadros interpolados a cada 80 ms que liam como delay.
+// O token ativo selecionado (agindo) NÃO entra no registro: a luz
+// dele fica fixa. Só o cliente do mestre alterna (é quem desenha os
+// indicadores) e só enquanto há elegível com luz — sem elegível,
+// nenhum temporizador roda. A escrita não dispara reconciliação/
+// redesenhos: fundo, painel e editor ignoram os itens indicadores
+// na impressão digital (impressaoItensSemPulso).
 interface CamadaPulso { forte: number; fraca: number }
 let aneisPulso = new Map<string, CamadaPulso>();
 let temporizadorPulso: ReturnType<typeof setInterval> | null = null;
-let inicioPulsoEm = 0;
+let estadoLuzForte = true;
 let pulsando = false;
 
 function pararPulso() {
@@ -155,25 +173,23 @@ function pararPulso() {
 async function pulsar() {
   if (pulsando || aneisPulso.size === 0) return;
   pulsando = true;
-  const fase = ((Date.now() - inicioPulsoEm) % PERIODO_PULSO_LUZ_MS)
-    / PERIODO_PULSO_LUZ_MS;
+  estadoLuzForte = !estadoLuzForte;
   try {
     await OBR.scene.items.updateItems([...aneisPulso.keys()], (rascunhos) => {
       for (const rascunho of rascunhos) {
         const camada = aneisPulso.get(rascunho.id);
         if (camada) {
-          // Curve guarda opacidade em style.strokeOpacity (SDK);
-          // gravar no topo do item era ignorado e o anel não piscava.
+          // Curve guarda opacidade em style.strokeOpacity (SDK).
           const estilo = (rascunho as { style?: { strokeOpacity?: number } }).style;
           if (estilo) estilo.strokeOpacity =
-            opacidadePulsoSuave(camada.forte, camada.fraca, fase);
+            estadoLuzForte ? camada.forte : camada.fraca;
         }
       }
     });
   } catch (erro) {
-    // Cena trocou/fechou no meio do pulso: para e a próxima
-    // reconciliação registra os anéis da cena nova.
-    console.error("Degraus: pulso do anel parou", erro);
+    // Cena trocou/fechou no meio: para e a próxima reconciliação
+    // registra os anéis da cena nova.
+    console.error("Degraus: luz do anel parou", erro);
     pararPulso();
   } finally {
     pulsando = false;
@@ -184,8 +200,8 @@ function registrarAneisPulso(novos: Map<string, CamadaPulso>) {
   aneisPulso = novos;
   if (aneisPulso.size === 0) { pararPulso(); return; }
   if (temporizadorPulso === null) {
-    inicioPulsoEm = Date.now();
-    temporizadorPulso = setInterval(() => { void pulsar(); }, PULSO_LUZ_MS);
+    estadoLuzForte = true;
+    temporizadorPulso = setInterval(() => { void pulsar(); }, ALTERNANCIA_LUZ_MS);
   }
 }
 
@@ -213,10 +229,132 @@ async function reconciliar() {
   }
 }
 
+
+/**
+ * Duplicar token pelo Owlbear (v0.10.0): a cópia herda os
+ * metadados, inclusive o id da ficha. Só o cliente do mestre
+ * trata (como quem desenha indicadores): ficha antiga sem id
+ * ganha id/tokenId próprios sem renomear ninguém; id repetido é
+ * cópia — vira entidade diferente, com ficha clonada (id novo,
+ * edição independente) e nome numerado (Lobo 2, Lobo 3...).
+ * Uma escrita em lote; depois dela os ids diferem e a detecção
+ * não dispara de novo (sem loop de renomeação).
+ */
+async function tratarCopiasFicha(todos: Item[]): Promise<boolean> {
+  const comFicha = todos
+    .filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_FICHA])
+    .map((i) => ({ item: i, ficha: normalizarFicha(i.metadata[CHAVE_FICHA]) }))
+    .filter((x) => x.ficha !== null);
+  const mudancas = new Map<string, { ficha: unknown; nome?: string }>();
+  for (const { item, ficha } of comFicha) {
+    if (ficha && !ficha.id) {
+      mudancas.set(item.id, {
+        ficha: { ...ficha, id: novoId("ficha"), tokenId: item.id },
+      });
+    }
+  }
+  const copias = detectarCopiasFicha(comFicha
+    .filter(({ ficha }) => ficha && ficha.id)
+    .map(({ item, ficha }) => ({
+      tokenId: item.id, nome: item.name || "Token",
+      ficha: ficha!, modificadoEm: item.lastModified ?? "",
+    })));
+  for (const copia of copias) {
+    mudancas.set(copia.tokenId, { ficha: copia.ficha, nome: copia.nome });
+  }
+  if (!mudancas.size) return false;
+  await OBR.scene.items.updateItems([...mudancas.keys()], (rascunhos) => {
+    for (const rascunho of rascunhos) {
+      const mudanca = mudancas.get(rascunho.id);
+      if (!mudanca) continue;
+      rascunho.metadata[CHAVE_FICHA] = mudanca.ficha;
+      if (mudanca.nome) rascunho.name = mudanca.nome;
+    }
+  });
+  return true;
+}
+
+/**
+ * Balão de texto do talento sobre o token vinculado (v0.10.0):
+ * label com ponteiro para baixo, anexado ao token (acompanha o
+ * movimento), some sozinho em poucos segundos. Ameaça ou token
+ * oculto: balão oculto — o mestre vê, jogador não (nome/texto não
+ * vazam). Um balão por token: mostrar outro substitui o anterior.
+ */
+const temporizadoresBalao = new Map<string, ReturnType<typeof setTimeout>>();
+const DURACAO_BALAO_MS = 6000;
+async function mostrarBalaoTalento(
+  tokenId: string, titulo: string, texto: string,
+) {
+  if (!(await OBR.scene.isReady())) return;
+  const [token] = await OBR.scene.items.getItems<Item>([tokenId]);
+  if (!token || token.layer !== "CHARACTER") return;
+  const ficha = normalizarFicha(token.metadata[CHAVE_FICHA]);
+  if (!ficha) return;
+  const limites = await OBR.scene.items.getItemBounds([token.id]);
+  const cx = (limites.min.x + limites.max.x) / 2;
+  const cy = (limites.min.y + limites.max.y) / 2;
+  const largura = limites.max.x - limites.min.x;
+  const raioVisivel = (largura * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2;
+  const existentes = await OBR.scene.items.getItems<Item>(
+    (i) => !!(i.metadata[CHAVE_BALAO] as { tokenId?: string } | undefined)
+      && (i.metadata[CHAVE_BALAO] as { tokenId?: string }).tokenId === tokenId);
+  if (existentes.length) {
+    await OBR.scene.items.deleteItems(existentes.map((i) => i.id));
+  }
+  const conteudo = [titulo.trim(), texto.trim()].filter(Boolean)
+    .join("\n").slice(0, 600);
+  if (!conteudo) return;
+  const balao = buildLabel()
+    .plainText(conteudo)
+    .width(Math.max(180, Math.min(320, largura * 2)))
+    .fontSize(16)
+    .textAlign("CENTER")
+    .fillColor("#ffffff")
+    .backgroundColor("#1d1a2e")
+    .backgroundOpacity(0.92)
+    .cornerRadius(10)
+    .pointerWidth(16)
+    .pointerHeight(10)
+    .pointerDirection("DOWN")
+    .position({ x: cx, y: cy - raioVisivel - 14 })
+    .layer("ATTACHMENT")
+    .attachedTo(token.id)
+    .locked(true)
+    .disableHit(true)
+    .disableAutoZIndex(true)
+    .zIndex(Date.now() + 100)
+    .disableAttachmentBehavior(["SCALE", "ROTATION", "COPY"])
+    .visible(token.visible && ficha.tipo !== "ameaca")
+    .metadata({ [CHAVE_BALAO]: { tokenId } })
+    .build();
+  await OBR.scene.items.addItems([balao]);
+  const anterior = temporizadoresBalao.get(tokenId);
+  if (anterior) clearTimeout(anterior);
+  temporizadoresBalao.set(tokenId, setTimeout(() => {
+    temporizadoresBalao.delete(tokenId);
+    OBR.scene.items.deleteItems([balao.id]).catch(() => undefined);
+  }, DURACAO_BALAO_MS));
+}
+
 async function reconciliarUmaVez() {
   if (!(await OBR.scene.isReady())) { pararPulso(); return; }
   if ((await OBR.player.getRole()) !== "GM") { pararPulso(); return; } // só o mestre desenha/pulsa, para não duplicar
-  const todos = await OBR.scene.items.getItems<Item>();
+  let todos = await OBR.scene.items.getItems<Item>();
+  // Cópia de token com ficha vira entidade própria antes de
+  // desenhar; relê a cena para os indicadores já nascerem certos.
+  if (await tratarCopiasFicha(todos)) {
+    todos = await OBR.scene.items.getItems<Item>();
+  }
+  // Balão órfão (token apagado) não fica flutuando na cena.
+  const idsPresentes = new Set(todos.map((i) => i.id));
+  const baloesOrfaos = todos.filter((i) => {
+    const marca = i.metadata[CHAVE_BALAO] as { tokenId?: string } | undefined;
+    return !!marca?.tokenId && !idsPresentes.has(marca.tokenId);
+  });
+  if (baloesOrfaos.length) {
+    await OBR.scene.items.deleteItems(baloesOrfaos.map((i) => i.id));
+  }
   const personagens = new Map(
     todos.filter((i) => i.layer === "CHARACTER").map((i) => [i.id, i]));
   // Token APAGADO não pode travar a rodada: participante sem item na
@@ -736,6 +874,18 @@ OBR.onReady(async () => {
     // levantamento.
     if (tipo === "editor-pronto") {
       if (precisaLevantarPainel(camada)) agendarLevantarPainel(80);
+      return;
+    }
+    if (tipo === "talento-balao") {
+      const dados = evento.data as {
+        tokenId?: unknown; titulo?: unknown; texto?: unknown;
+      } | null;
+      if (typeof dados?.tokenId === "string") {
+        mostrarBalaoTalento(dados.tokenId,
+          typeof dados.titulo === "string" ? dados.titulo : "",
+          typeof dados.texto === "string" ? dados.texto : "")
+          .catch((erro) => console.error("Degraus: balão não abriu", erro));
+      }
       return;
     }
     if (tipo === "editor-redimensionou") {

@@ -110,28 +110,43 @@ export const ESTILO_ARCO_RECURSO = {
 } as const;
 
 /**
- * Roda indicativa única (v0.8.1): PV, PM, PA e PAr ocupam o mesmo
- * raio, dentro da borda preta visível do token. Os limites do item
- * no Owlbear incluem respiro transparente ao redor do círculo, então
- * ancorar a face externa neles (v0.8.0) punha os arcos POR FORA da
- * borda preta. A roda usa 82% do diâmetro dos limites: a face externa
- * fica recolhida para dentro da borda, sem atravessar vizinhos.
- * Setores sem sobreposição: PV no topo/esquerda, PA no quadrante
- * superior direito, PAr no inferior direito e PM na base/esquerda.
+ * Roda indicativa única (desenho aprovado pelo Mestre na v0.10.0):
+ * o círculo inteiro é 100% — PV 35% (126°), PM 35% (126°), PA 20%
+ * cortado em 2 arcos de 10% (36° cada) e PAr 10% (36°), um pedaço
+ * colado no outro, sem sobra nem respiro entre setores. Convenção
+ * de ângulo: 0° = direita, sentido horário. PA à direita em cima
+ * (−54°..18°), PAr à direita embaixo (18°..54°), PM base/esquerda
+ * (54°..180°) e PV esquerda/topo (180°..306°). Cada arco esvazia
+ * dentro do seu pedaço conforme o recurso.
+ *
+ * A face externa dos arcos termina EXATAMENTE na borda do token:
+ * nem afundada na imagem (v0.8.1, 82% dos limites — o Mestre achou
+ * "muito dentro"), nem invadindo o vizinho. Os limites do item no
+ * Owlbear incluem respiro transparente ao redor do círculo visível
+ * (ancorar neles, v0.8.0, punha os arcos por fora da borda preta),
+ * então a borda visível é estimada em 87% do diâmetro dos limites
+ * e a face externa da roda encosta nela.
  */
 export const ESPESSURA_ARCO_RECURSO = 7;
 /** Fração do diâmetro dos limites ocupada pelo círculo visível/roda. */
-export const FRACAO_DIAMETRO_VISIVEL_TOKEN = 0.82;
-export const SETOR_ARCO_PV = { inicio: 180, fim: 282 } as const;
-export const SETOR_ARCO_PM = { inicio: 180, fim: 78 } as const;
-export const SETOR_ARCO_PA = { inicio: 286, fim: 354 } as const;
-export const SETOR_ARCO_PAR = { inicio: 6, fim: 74 } as const;
+export const FRACAO_DIAMETRO_VISIVEL_TOKEN = 0.87;
+export const SETOR_ARCO_PA = { inicio: -54, fim: 18 } as const;
+export const SETOR_ARCO_PAR = { inicio: 18, fim: 54 } as const;
+export const SETOR_ARCO_PM = { inicio: 54, fim: 180 } as const;
+export const SETOR_ARCO_PV = { inicio: 180, fim: 306 } as const;
+
+/** Espessura do arco escalada com o token, para a roda continuar
+ *  legível em token grande sem engolir token pequeno. */
+export function espessuraArcoRecurso(larguraToken: number): number {
+  const escala = Math.max(0.55, Math.min(1.8, (larguraToken || 140) / 140));
+  return ESPESSURA_ARCO_RECURSO * escala;
+}
 
 export function raioRodaIndicativa(larguraToken: number): number {
+  const espessura = espessuraArcoRecurso(larguraToken);
   return Math.max(
-    ESPESSURA_ARCO_RECURSO,
-    (larguraToken * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2
-      - ESPESSURA_ARCO_RECURSO / 2,
+    espessura,
+    (larguraToken * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2 - espessura / 2,
   );
 }
 
@@ -185,11 +200,13 @@ export interface SegmentoArcoAcao {
 }
 
 /**
- * PA/PAr na mesma roda indicativa de PV/PM (v0.8.0): ocupam os
- * quadrantes direitos do mesmo raio, cada segmento com seu status.
- * No padrão são 2 arcos laranja de PA e 1 verde de PAr. Máximos
- * diferentes dividem o setor do recurso em segmentos iguais com
- * respiro; os menus do editor seguem com pips clicáveis.
+ * PA/PAr na mesma roda de PV/PM (v0.10.0): PA ocupa 20% do círculo
+ * cortado em segmentos iguais (2 de 10% no padrão; Elite com 3 PA
+ * divide os mesmos 20% em 3) e PAr ocupa 10%. O corte entre
+ * segmentos é só uma fenda fina — os setores em si são colados,
+ * somando 360° com PV/PM. Chefe sem PAr não gera segmento (quem
+ * desenha mantém só a trilha do pedaço). Os menus do editor seguem
+ * com pips clicáveis.
  */
 export function segmentosArcosAcoes(r: Recursos): SegmentoArcoAcao[] {
   const faixa = (
@@ -199,7 +216,7 @@ export function segmentosArcosAcoes(r: Recursos): SegmentoArcoAcao[] {
     if (max <= 0) return []; // Chefe sem PAr: nenhum arco/pip
     const total = Math.max(1, Math.min(12, Math.round(max) || 1));
     const extensao = setor.fim - setor.inicio;
-    const respiro = total > 1 ? Math.min(6, extensao / (total * 4)) : 0;
+    const respiro = total > 1 ? Math.min(3, extensao / (total * 6)) : 0;
     const largura = (extensao - respiro * (total - 1)) / total;
     return Array.from({ length: total }, (_, indice) => {
       const inicio = setor.inicio + indice * (largura + respiro);

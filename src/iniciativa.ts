@@ -9,7 +9,7 @@
  * rodada anterior: passar mantém o grupo dele, perder entrega ao outro.
  */
 
-import { FRACAO_DIAMETRO_VISIVEL_TOKEN } from "./recursos";
+import { FRACAO_DIAMETRO_VISIVEL_TOKEN, espessuraArcoRecurso } from "./recursos";
 
 export type Grupo = "aliados" | "ameacas";
 export type FaseCombate = "preparando" | "combate" | "encerrado";
@@ -197,6 +197,41 @@ export function historicoRodadaAtual(c: Combate, mesaAtualId = c.logMesaId): str
   return entradas.filter((h, i) => h !== entradas[i - 1]);
 }
 
+/** Prefixo de entrada só do mestre (talento de Ameaça/oculto): o
+ *  painel esconde dos jogadores — nome e texto não vazam no log. */
+export const PREFIXO_LOG_MESTRE = "[mestre] ";
+
+/**
+ * Registra uma entrada avulsa no log (ex.: talento mostrado no
+ * balão), inclusive FORA de combate — não é transição de turno,
+ * então não entra na pilha do voltar. Sem sessão de log ainda,
+ * abre uma para a entrada constar; preparar/iniciar/reiniciar
+ * começa sessão nova como sempre (log é do combate atual).
+ */
+export function registrarLog(c: Combate, texto: string, soMestre = false): Combate {
+  const sessaoId = c.logSessaoId || novoIdLog();
+  const entrada = `${prefixoLog(c.logMesaId, sessaoId, c.rodada)}`
+    + `${soMestre ? PREFIXO_LOG_MESTRE : ""}${texto}`;
+  return {
+    ...c,
+    logSessaoId: sessaoId,
+    historico: [...c.historico, entrada.slice(0, MAX_TEXTO_HISTORICO)]
+      .slice(-MAX_HISTORICO),
+  };
+}
+
+/** Entradas do log visíveis para o papel: jogador nunca vê as
+ *  marcadas só-do-mestre (nem o prefixo). */
+export function filtrarLogParaPapel(
+  entradas: string[], papel: "GM" | "PLAYER",
+): string[] {
+  if (papel === "GM") {
+    return entradas.map((h) => h.startsWith(PREFIXO_LOG_MESTRE)
+      ? h.slice(PREFIXO_LOG_MESTRE.length) : h);
+  }
+  return entradas.filter((h) => !h.startsWith(PREFIXO_LOG_MESTRE));
+}
+
 /**
  * Aplica transição registrando foto anterior e motivo no histórico.
  * `novaSessaoLog` (preparar/iniciar/reiniciar/recomeçar após encerrar)
@@ -243,20 +278,21 @@ export function luzVisivel(c: Combate, tokenId: string): boolean {
 }
 
 /**
- * Estilo da luz de iniciativa (v0.8.1): amarelo claro e translúcido,
- * em camadas concêntricas largas de baixa opacidade que se somam no
- * centro da faixa e desvanecem nas bordas — luz difusa sobre a
- * imagem, sem núcleo nítido saturado nem sombra escura (o anel
- * duro da v0.8.0 lia como traço, não como luz).
+ * Luz de iniciativa leve (v0.10.0, pedido do Mestre): a pulsação
+ * contínua interpolada (quadros a cada 80 ms escrevendo na cena)
+ * lia como delay/recurso pesado. Agora é um anel amarelo macio
+ * logo dentro dos arcos, em 2 camadas translúcidas que alternam
+ * só entre DOIS estados de opacidade em ritmo lento — uma escrita
+ * por alternância, sem desfoque nem redesenho quadro a quadro.
+ * Sem elegível, nenhum temporizador roda (quem chama registra só
+ * os anéis que pulsam); o token ativo selecionado continua fixo.
  */
 export const ESTILO_LUZ_INICIATIVA = {
-  camadas: ["#ffedb0", "#ffe98f", "#ffe27a", "#ffd95e"],
+  camadas: ["#ffe98f", "#ffd95e"],
 } as const;
 
-/** Intervalo entre quadros do pulso suave (interpolação, não liga/desliga). */
-export const PULSO_LUZ_MS = 80;
-/** Período completo forte → fraca → forte da luz dos elegíveis. */
-export const PERIODO_PULSO_LUZ_MS = 2000;
+/** Intervalo entre alternâncias forte/fraca da luz (2 estados). */
+export const ALTERNANCIA_LUZ_MS = 900;
 
 export interface CamadaLuzIniciativa {
   cor: string;
@@ -267,32 +303,29 @@ export interface CamadaLuzIniciativa {
 }
 
 /**
- * Geometria da luz de iniciativa (v0.8.1): faixa difusa um nível
- * para DENTRO da roda indicativa recolhida (82% dos limites, dentro
- * da borda preta), sobre a imagem do token. Quatro traços largos e
- * translúcidos, do mais largo/fraco ao mais estreito, compartilham
- * o mesmo centro: a soma cria o brilho e as bordas desvanecem em
- * degraus suaves, sem anel nítido. Elegíveis pulsam suavemente; o
- * ativo selecionado mantém a luz fixa, sem pulsar (quem chama não o
- * registra no pulso).
+ * Geometria da luz: faixa macia um nível para DENTRO da roda de
+ * status (cuja face externa termina na borda do token), sobre a
+ * imagem. Duas camadas concêntricas translúcidas — a larga/fraca
+ * suaviza a borda, a estreita dá presença — sem núcleo nítido.
  */
 export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
   const raioVisivel = (Math.max(0, larguraToken) * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2;
-  const raioArcos = Math.max(7, raioVisivel - 3.5);
+  const espessuraArco = espessuraArcoRecurso(larguraToken);
+  const raioArcos = Math.max(espessuraArco, raioVisivel - espessuraArco / 2);
   const escala = Math.max(0.55, Math.min(1.6, larguraToken / 140 || 1));
-  const espessuras = [16, 12.5, 9, 5.5].map((e) => e * escala);
-  // Centro da faixa recolhido para a camada mais larga terminar
-  // antes da face interna dos arcos de status.
-  const raio = Math.max(4, raioArcos - 3.5 - 2 - espessuras[0] / 2);
-  const base = agindo ? [0.10, 0.14, 0.19, 0.26] : [0.07, 0.10, 0.14, 0.20];
+  const espessuras = [13, 7].map((e) => e * escala);
+  // Centro da faixa: a camada mais larga termina logo antes da
+  // face interna dos arcos de status.
+  const raio = Math.max(4, raioArcos - espessuraArco / 2 - 1.5 - espessuras[0] / 2);
+  const base = agindo ? [0.16, 0.30] : [0.12, 0.24];
   const camadas: CamadaLuzIniciativa[] = espessuras.map((espessura, i) => ({
     cor: ESTILO_LUZ_INICIATIVA.camadas[i],
     raio,
     espessura,
     opacidade: base[i],
-    // Vale do pulso suave dos elegíveis. Agindo não pulsa: fraca =
+    // Estado fraco da alternância. Agindo não alterna: fraca =
     // forte, e o temporizador nunca o registra.
-    opacidadeFraca: agindo ? base[i] : base[i] * 0.45,
+    opacidadeFraca: agindo ? base[i] : base[i] * 0.4,
   }));
   return {
     raio,
@@ -303,17 +336,6 @@ export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
     // Contínuo nos dois estados: nada de tracejado/serrilhado.
     traco: [] as number[],
   };
-}
-
-/**
- * Opacidade interpolada do pulso suave: cosseno entre forte e fraca,
- * sem o liga/desliga duro de duas fases. `fase` é 0..1 do período;
- * 0 e 1 são o pico forte, 0,5 é o vale.
- */
-export function opacidadePulsoSuave(forte: number, fraca: number, fase: number): number {
-  const normalizada = ((fase % 1) + 1) % 1;
-  const mistura = (1 - Math.cos(normalizada * Math.PI * 2)) / 2;
-  return forte + (fraca - forte) * mistura;
 }
 
 /** Selo do ícone superior: rodada em combate; fora dele, sem selo. */

@@ -182,3 +182,106 @@ describe("permissões e normalização", () => {
     expect(f?.exaustao).toBe(3);
   });
 });
+
+import {
+  detectarCopiasFicha, nomeBaseFicha, nomeCopiaFicha, normalizarNotas,
+} from "./ficha";
+
+describe("v0.10.0: duplicar token com ficha", () => {
+  const fichaLobo = (): Ficha => normalizarFicha({
+    tipo: "ameaca", categoria: "comum", nivel: 1,
+    id: "ficha-lobo", tokenId: "tok-lobo",
+    ancestralidade: "Humano", origem: "Isolamento Selvagem",
+    profissao: "Caçador",
+    talentos: [{ id: "t1", nome: "Mordida", texto: "segura" }],
+    notas: [{ id: "n1", titulo: "Matilha", texto: "caça em grupo" }],
+  })!;
+  const token = (tokenId: string, nome: string, ficha: Ficha, modificadoEm: string) =>
+    ({ tokenId, nome, ficha, modificadoEm });
+
+  it("nome da cópia ganha o próximo número livre: Lobo 2, Lobo 3", () => {
+    expect(nomeBaseFicha("Lobo 3")).toBe("Lobo");
+    expect(nomeCopiaFicha("Lobo", ["Lobo"])).toBe("Lobo 2");
+    expect(nomeCopiaFicha("Lobo", ["Lobo", "Lobo 2"])).toBe("Lobo 3");
+    expect(nomeCopiaFicha("Lobo 2", ["Lobo", "Lobo 2", "Lobo 4"])).toBe("Lobo 3");
+    expect(nomeCopiaFicha("Ranger", ["Lobo", "Lobo 2"])).toBe("Ranger 2");
+  });
+
+  it("cópia vira entidade diferente; original intocado, sem loop", () => {
+    const original = fichaLobo();
+    const copia = fichaLobo(); // metadados copiados: mesmo id
+    const detectadas = detectarCopiasFicha([
+      token("tok-lobo", "Lobo", original, "2026-12-24T10:00:00Z"),
+      token("tok-copia", "Lobo", copia, "2026-12-24T11:00:00Z"),
+    ]);
+    expect(detectadas).toHaveLength(1);
+    expect(detectadas[0].tokenId).toBe("tok-copia");
+    expect(detectadas[0].nome).toBe("Lobo 2");
+    expect(detectadas[0].ficha.id).not.toBe(original.id);
+    expect(detectadas[0].ficha.tokenId).toBe("tok-copia");
+    // Ids internos novos: editar uma não afeta a outra.
+    expect(detectadas[0].ficha.talentos[0].id).not.toBe("t1");
+    expect(detectadas[0].ficha.notas[0].id).not.toBe("n1");
+    expect(detectadas[0].ficha.talentos[0].nome).toBe("Mordida");
+    // Depois do clone, ids diferem: nada detectado de novo.
+    expect(detectarCopiasFicha([
+      token("tok-lobo", "Lobo", original, "2026-12-24T10:00:00Z"),
+      token("tok-copia", "Lobo 2", detectadas[0].ficha, "2026-12-24T11:00:00Z"),
+    ])).toEqual([]);
+  });
+
+  it("duas cópias de uma vez numeram em sequência; sem id não renomeia", () => {
+    const detectadas = detectarCopiasFicha([
+      token("tok-lobo", "Lobo", fichaLobo(), "2026-12-24T10:00:00Z"),
+      token("tok-c1", "Lobo", fichaLobo(), "2026-12-24T11:00:00Z"),
+      token("tok-c2", "Lobo", fichaLobo(), "2026-12-24T12:00:00Z"),
+    ]);
+    expect(detectadas.map((d) => d.nome)).toEqual(["Lobo 2", "Lobo 3"]);
+    const semId = { ...fichaLobo(), id: "", tokenId: "" };
+    expect(detectarCopiasFicha([
+      token("a", "Lobo", semId, "2026-12-24T10:00:00Z"),
+      token("b", "Lobo", { ...semId }, "2026-12-24T11:00:00Z"),
+    ])).toEqual([]);
+  });
+});
+
+describe("v0.10.0: notas em lista, RP e descrição persistem", () => {
+  it("nota antiga de texto único migra sem perda", () => {
+    expect(normalizarNotas("lembrar do mapa")).toEqual([
+      expect.objectContaining({ titulo: "Nota", texto: "lembrar do mapa" })]);
+    expect(normalizarNotas("")).toEqual([]);
+    expect(normalizarNotas([{ titulo: "A", texto: "b" }])).toEqual([
+      expect.objectContaining({ titulo: "A", texto: "b" })]);
+    const ficha = normalizarFicha({
+      tipo: "jogador", notas: "texto velho da ficha",
+    })!;
+    expect(ficha.notas[0].texto).toBe("texto velho da ficha");
+  });
+
+  it("RP por característica e descrição de equipamento sobrevivem", () => {
+    const ficha = normalizarFicha({
+      tipo: "jogador",
+      rp: { ancestralidade: "barba trançada", origem: "sotaque do porto",
+        profissao: "mãos de ferreiro" },
+      equipamentos: [{ nome: "Espada", descricao: "lâmina lascada" }],
+      notas: [{ titulo: "Segredo", texto: "não contar" }],
+    })!;
+    expect(ficha.rp.ancestralidade).toBe("barba trançada");
+    expect(ficha.rp.origem).toBe("sotaque do porto");
+    expect(ficha.rp.profissao).toBe("mãos de ferreiro");
+    expect(ficha.equipamentos[0].descricao).toBe("lâmina lascada");
+    // Ida e volta pelos metadados (JSON) sem perder nada.
+    const relida = normalizarFicha(JSON.parse(JSON.stringify(ficha)))!;
+    expect(relida.rp).toEqual(ficha.rp);
+    expect(relida.equipamentos[0].descricao).toBe("lâmina lascada");
+    expect(relida.notas[0]).toMatchObject({ titulo: "Segredo", texto: "não contar" });
+  });
+
+  it("ficha antiga sem RP/descrição ganha campos vazios", () => {
+    const ficha = normalizarFicha({
+      tipo: "jogador", equipamentos: [{ nome: "Corda" }],
+    })!;
+    expect(ficha.rp).toEqual({ ancestralidade: "", origem: "", profissao: "" });
+    expect(ficha.equipamentos[0].descricao).toBe("");
+  });
+});

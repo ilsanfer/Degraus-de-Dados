@@ -18,7 +18,12 @@ export type Atributo = (typeof ATRIBUTOS)[number];
 export type Atributos = Record<Atributo, number>;
 
 export interface Talento { id: string; nome: string; texto: string }
-export interface Equipamento { id: string; nome: string }
+export interface Equipamento { id: string; nome: string; descricao: string }
+export interface Nota { id: string; titulo: string; texto: string }
+/** Caixa de RP abaixo de cada característica (exceto dono). */
+export interface RpPersonagem {
+  ancestralidade: string; origem: string; profissao: string;
+}
 export type DadoRiqueza = "—" | "d4" | "d6" | "d8" | "d10";
 export const DADOS_RIQUEZA: DadoRiqueza[] = ["—", "d4", "d6", "d8", "d10"];
 export const CATEGORIAS_RIQUEZA: { categoria: number; condicao: string }[] = [
@@ -31,6 +36,13 @@ export const CATEGORIAS_RIQUEZA: { categoria: number; condicao: string }[] = [
 
 export interface Ficha {
   versao: 1;
+  /** Identidade da ficha (v0.10.0): duplicar o token pelo Owlbear
+   *  copia os metadados com o MESMO id — é assim que a cópia é
+   *  detectada, clonada com id novo e renomeada (Lobo 2, Lobo 3).
+   *  Vazio = ficha anterior à v0.10.0, ganha id na reconciliação. */
+  id: string;
+  /** Token onde a ficha nasceu: distingue o original da cópia. */
+  tokenId: string;
   tipo: TipoFicha;
   categoria: CategoriaAmeaca | null;
   nivel: number;
@@ -43,7 +55,10 @@ export interface Ficha {
   talentos: Talento[];
   equipamentos: Equipamento[];
   riquezas: Record<number, DadoRiqueza>;
-  notas: string;
+  /** Notas como lista (v0.10.0, botão + como talentos). Ficha
+   *  antiga guardava texto único — a normalização migra sem perda. */
+  notas: Nota[];
+  rp: RpPersonagem;
 }
 
 /* Listas da Beta v1.9 (2.1–2.2). A opção personalizada é da interface;
@@ -86,6 +101,24 @@ const inteiro = (v: unknown, padrao: number, min: number, max: number) => {
 const texto = (v: unknown, padrao = "") =>
   typeof v === "string" ? v.slice(0, 4000) : padrao;
 
+/**
+ * Notas: lista atual ou texto único antigo (pré-v0.10.0). Texto
+ * antigo não vazio vira a primeira nota, sem perda; vazio vira
+ * lista vazia (o + cria a primeira).
+ */
+export function normalizarNotas(bruto: unknown): Nota[] {
+  if (typeof bruto === "string") {
+    return bruto.trim()
+      ? [{ id: novoId("nota"), titulo: "Nota", texto: texto(bruto) }]
+      : [];
+  }
+  if (!Array.isArray(bruto)) return [];
+  return bruto.slice(0, 120).map((n) => ({
+    id: texto(n?.id) || novoId("nota"),
+    titulo: texto(n?.titulo), texto: texto(n?.texto),
+  }));
+}
+
 /** Normaliza ficha lida dos metadados; null se não há ficha válida. */
 export function normalizarFicha(bruto: unknown): Ficha | null {
   if (!bruto || typeof bruto !== "object") return null;
@@ -101,6 +134,8 @@ export function normalizarFicha(bruto: unknown): Ficha | null {
   }
   return {
     versao: 1,
+    id: texto(f.id),
+    tokenId: texto(f.tokenId),
     tipo: f.tipo,
     categoria: f.tipo === "ameaca"
       && ["lacaio", "comum", "elite", "chefe"].includes(f.categoria ?? "")
@@ -119,9 +154,15 @@ export function normalizarFicha(bruto: unknown): Ficha | null {
     equipamentos: Array.isArray(f.equipamentos)
       ? f.equipamentos.slice(0, 120).map((e) => ({
         id: texto(e?.id) || novoId("equipamento"), nome: texto(e?.nome),
+        descricao: texto(e?.descricao),
       })) : [],
     riquezas,
-    notas: texto(f.notas),
+    notas: normalizarNotas(f.notas),
+    rp: {
+      ancestralidade: texto(f.rp?.ancestralidade),
+      origem: texto(f.rp?.origem),
+      profissao: texto(f.rp?.profissao),
+    },
   };
 }
 
@@ -245,6 +286,8 @@ export function fichaDaCriacao(e: EscolhasCriacao): Ficha {
   if (e.tipo === "jogador") riquezas[2] = "d4"; // Riqueza inicial 2 (d4)
   return {
     versao: 1,
+    id: novoId("ficha"),
+    tokenId: "",
     tipo: e.tipo,
     categoria: e.tipo === "ameaca" ? (e.categoria ?? "comum") : null,
     nivel: e.nivel,
@@ -258,10 +301,12 @@ export function fichaDaCriacao(e: EscolhasCriacao): Ficha {
       { length: talentosNoNivel(e.tipo, e.categoria, e.nivel) },
       () => ({ id: novoId("talento"), nome: "", texto: "" })),
     equipamentos: e.tipo === "jogador" && e.kit !== null && KITS_INICIAIS[e.kit]
-      ? KITS_INICIAIS[e.kit].itens.map((nome) => ({ id: novoId("equipamento"), nome }))
+      ? KITS_INICIAIS[e.kit].itens.map((nome) => ({
+        id: novoId("equipamento"), nome, descricao: "" }))
       : [],
     riquezas,
-    notas: "",
+    notas: [],
+    rp: { ancestralidade: "", origem: "", profissao: "" },
   };
 }
 
@@ -336,4 +381,97 @@ export function podeAcessarFicha(
   if (!token.visible) return false;
   if (donoId !== null) return donoId === quem.id;
   return token.createdUserId === quem.id;
+}
+
+/* ---- Duplicar token (v0.10.0) ---- */
+
+/** Nome-base sem o sufixo numérico: "Lobo 3" -> "Lobo". */
+export function nomeBaseFicha(nome: string): string {
+  return nome.trim().replace(/\s+\d+$/, "") || nome.trim();
+}
+
+/**
+ * Próximo nome livre da cópia: Lobo, Lobo 2, Lobo 3... Considera
+ * os nomes das fichas da cena com o mesmo nome-base (o original
+ * sem número conta como 1) e devolve o menor número livre ≥ 2.
+ */
+export function nomeCopiaFicha(nomeOriginal: string, nomesNaCena: string[]): string {
+  const base = nomeBaseFicha(nomeOriginal) || "Token";
+  const usados = new Set<number>();
+  for (const nome of nomesNaCena) {
+    const limpo = nome.trim();
+    if (nomeBaseFicha(limpo) !== base) continue;
+    const sufixo = limpo.match(/\s+(\d+)$/);
+    usados.add(sufixo ? parseInt(sufixo[1], 10) : 1);
+  }
+  let n = 2;
+  while (usados.has(n)) n += 1;
+  return `${base} ${n}`;
+}
+
+export interface TokenComFicha {
+  tokenId: string;
+  nome: string;
+  ficha: Ficha;
+  /** lastModified do item (ISO): a cópia nasce depois do original. */
+  modificadoEm: string;
+}
+
+export interface CopiaDetectada {
+  tokenId: string;
+  /** Ficha clonada: identidade nova, ids internos novos. */
+  ficha: Ficha;
+  /** Nome numerado da cópia (Lobo 2...). */
+  nome: string;
+}
+
+/**
+ * Detecta fichas duplicadas pelo duplicar nativo do Owlbear: dois
+ * tokens com o MESMO id de ficha. O original é o token onde a
+ * ficha nasceu (`tokenId` gravado); sem esse registro, o de
+ * modificação mais antiga. Cada cópia vira entidade diferente:
+ * ficha clonada com id novo (editar uma não afeta a outra) e nome
+ * numerado pelo próximo número livre. Ficha sem id (anterior à
+ * v0.10.0) não entra: ganha id próprio na reconciliação, sem
+ * renomear ninguém por engano. Determinístico e idempotente:
+ * depois do clone os ids diferem e nada é detectado de novo.
+ */
+export function detectarCopiasFicha(tokens: TokenComFicha[]): CopiaDetectada[] {
+  const porId = new Map<string, TokenComFicha[]>();
+  for (const t of tokens) {
+    if (!t.ficha.id) continue;
+    const grupo = porId.get(t.ficha.id) ?? [];
+    grupo.push(t);
+    porId.set(t.ficha.id, grupo);
+  }
+  const nomesNaCena = tokens.map((t) => t.nome);
+  const copias: CopiaDetectada[] = [];
+  for (const grupo of porId.values()) {
+    if (grupo.length < 2) continue;
+    const ordenado = [...grupo].sort((a, b) =>
+      (a.ficha.tokenId === a.tokenId ? 0 : 1)
+        - (b.ficha.tokenId === b.tokenId ? 0 : 1)
+      || a.modificadoEm.localeCompare(b.modificadoEm)
+      || a.tokenId.localeCompare(b.tokenId));
+    for (const copia of ordenado.slice(1)) {
+      const nome = nomeCopiaFicha(copia.nome, nomesNaCena);
+      nomesNaCena.push(nome);
+      copias.push({
+        tokenId: copia.tokenId,
+        nome,
+        ficha: {
+          ...copia.ficha,
+          id: novoId("ficha"),
+          tokenId: copia.tokenId,
+          talentos: copia.ficha.talentos.map((t) => ({ ...t, id: novoId("talento") })),
+          equipamentos: copia.ficha.equipamentos.map((e) => ({ ...e, id: novoId("equipamento") })),
+          notas: copia.ficha.notas.map((n) => ({ ...n, id: novoId("nota") })),
+          rp: { ...copia.ficha.rp },
+          atributos: { ...copia.ficha.atributos },
+          riquezas: { ...copia.ficha.riquezas },
+        },
+      });
+    }
+  }
+  return copias;
 }

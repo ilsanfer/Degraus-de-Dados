@@ -8,7 +8,7 @@ import {
 } from "./recursos";
 import {
   ROTULO_ESTADO, agindoEfetivo, contadores, encerrarCombate, estadoParticipante,
-  historicoRodadaAtual,
+  filtrarLogParaPapel, historicoRodadaAtual, registrarLog,
   iniciarCombate, moverParticipante, outroGrupo, participanteDe,
   podeComandar, podeVerParticipante, podeVerRecursos, reiniciarCombate,
   removerParticipantes, revisaoAceita, rotuloGrupo, selecionarAgindo,
@@ -30,6 +30,7 @@ import {
   type Atributo, type Atributos, type CategoriaAmeaca, type DadoRiqueza,
   type Ficha, type TipoFicha,
 } from "./ficha";
+import { ClienteDicePlus, ErroDicePlus } from "./dice";
 
 /**
  * Painel do plugin (popover customizado hidePaper aberto pelo fundo
@@ -208,6 +209,11 @@ type Quem = { id: string; papel: "GM" | "PLAYER" };
 let subguiaFicha: "jogo" | "personagem" | "itens" | "notas" = "jogo";
 let mensagemFicha = "";
 let buscaBastidores = "";
+/** Rolagem mínima pelo Dice+ (subguia Jogo): notação e último
+ *  resultado/erro sobrevivem ao redesenho da ficha. */
+let notacaoDice = "1d20";
+let resultadoDice = "";
+let rolandoDice = false;
 let identidadeEditando: string | null = null;
 let ultimoHtmlFicha = "";
 let ultimoHtmlBastidores = "";
@@ -449,6 +455,10 @@ function talentosHtml(ficha: Ficha, editavel: boolean) {
       <input class="ficha-campo" data-talento-nome="${i}" value="${escapar(t.nome)}"
         placeholder="Nome do talento" ${dis} />
       <span class="tal-tools">
+        <button class="iconbtn" data-talento-mostrar="${i}"
+          ${t.nome.trim() || t.texto.trim() ? "" : "disabled"}
+          title="Mostrar no token (balão de texto) e registrar no log"
+          aria-label="Mostrar talento no token">💬</button>
         <button class="iconbtn" data-talento-cima="${i}" ${i === 0 || !editavel ? "disabled" : ""} aria-label="Mover para cima">↑</button>
         <button class="iconbtn" data-talento-baixo="${i}" ${i === ficha.talentos.length - 1 || !editavel ? "disabled" : ""} aria-label="Mover para baixo">↓</button>
         <button class="iconbtn" data-talento-excluir="${i}" ${dis} aria-label="Excluir talento">×</button>
@@ -465,13 +475,52 @@ function itensHtml(ficha: Ficha, editavel: boolean) {
   ficha.equipamentos.map((e, i) => `<div class="ficha-cartao"><div class="linha-espaco">
     <input class="ficha-campo" data-equip-nome="${i}" value="${escapar(e.nome)}" ${dis} />
     <button class="iconbtn" data-equip-excluir="${i}" ${dis} aria-label="Excluir equipamento">×</button>
-  </div></div>`).join("") +
+  </div>
+  <textarea class="ficha-campo" data-equip-descricao="${i}"
+    placeholder="Descrição do equipamento" ${dis}>${escapar(e.descricao)}</textarea>
+  </div>`).join("") +
   `<div class="ficha-secao"><strong>Riquezas</strong></div>` +
   CATEGORIAS_RIQUEZA.map(({ categoria, condicao }) => `
     <div class="riqueza-linha"><div><b>Riqueza ${categoria}</b><small>${condicao}</small></div>
     <select data-riqueza="${categoria}" ${dis}>${DADOS_RIQUEZA.map((d) =>
       `<option ${ficha.riquezas[categoria] === d ? "selected" : ""}>${d}</option>`).join("")}
     </select></div>`).join("");
+}
+
+function notasHtml(ficha: Ficha, editavel: boolean) {
+  const dis = editavel ? "" : "disabled";
+  return `<div class="linha-espaco ficha-secao"><strong>Notas</strong>
+    <button class="iconbtn" data-nota-mais ${dis} aria-label="Acrescentar nota">+</button></div>` +
+  (ficha.notas.length ? ficha.notas.map((n, i) => `<div class="ficha-cartao">
+    <div class="linha-espaco">
+      <input class="ficha-campo" data-nota-titulo="${i}" value="${escapar(n.titulo)}"
+        placeholder="Título da nota" ${dis} />
+      <span class="tal-tools">
+        <button class="iconbtn" data-nota-cima="${i}" ${i === 0 || !editavel ? "disabled" : ""} aria-label="Mover para cima">↑</button>
+        <button class="iconbtn" data-nota-baixo="${i}" ${i === ficha.notas.length - 1 || !editavel ? "disabled" : ""} aria-label="Mover para baixo">↓</button>
+        <button class="iconbtn" data-nota-excluir="${i}" ${dis} aria-label="Excluir nota">×</button>
+      </span></div>
+    <textarea class="ficha-campo notas" data-nota-texto="${i}"
+      placeholder="Texto da nota" ${dis}>${escapar(n.texto)}</textarea>
+  </div>`).join("")
+  : `<p class="ficha-dica">Nenhuma nota ainda — o + cria a primeira.</p>`);
+}
+
+/** Entrada mínima e discreta de rolagem pelo Dice+ (plugin suporte;
+ *  macros futuras usam o mesmo módulo src/dice.ts). */
+function diceHtml() {
+  return `<div class="ficha-cartao dice">
+    <div class="linha-espaco"><strong>Rolagem · Dice+</strong>
+    <span class="chip">suporte</span></div>
+    <div class="dice-linha">
+      <input class="ficha-campo" id="dice-notacao" value="${escapar(notacaoDice)}"
+        placeholder="1d20+3" autocomplete="off" spellcheck="false"
+        aria-label="Notação de dados para rolar pelo Dice+" />
+      <button class="controle principal" data-dice-rolar
+        ${rolandoDice ? "disabled" : ""}>${rolandoDice ? "Rolando…" : "🎲 Rolar"}</button>
+    </div>
+    ${resultadoDice ? `<p class="dice-resultado">${escapar(resultadoDice)}</p>` : ""}
+  </div>`;
 }
 
 function subidaHtml(token: Item, ficha: Ficha) {
@@ -543,11 +592,16 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
       const recursos = recursosDoToken(token) ?? { ...PADRAO };
       const editavel = podeEditar(recursos, quem)
         || podeAcessarFicha(token, recursos.donoId, quem);
-      const conteudo = {
-        jogo: `<div class="ficha-cartao"><div class="linha-espaco">
+      // Só a subguia visível é montada (leveza v0.10.0): montar as
+      // quatro e esconder três era DOM e HTML jogados fora a cada
+      // redesenho — colapsar/esconder não economiza se já montou.
+      const conteudo = subguiaFicha === "jogo"
+        ? `<div class="ficha-cartao"><div class="linha-espaco">
             <strong>Estados ativos</strong><span class="chip">Exaustão ${ficha.exaustao}</span></div></div>
-          ${talentosHtml(ficha, editavel)}`,
-        personagem: (quem.papel === "GM" ? `
+          ${diceHtml()}
+          ${talentosHtml(ficha, editavel)}`
+        : subguiaFicha === "personagem"
+        ? (quem.papel === "GM" ? `
           <label class="ficha-rotulo">Dono da ficha (quem detém e edita)</label>
           <select class="ficha-campo" id="ficha-dono">
             <option value="" ${!recursos.donoId ? "selected" : ""}>Mestre</option>
@@ -560,15 +614,18 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
           const valor = ficha[id];
           const ehCustom = identidadeEditando === id
             || !(opcoes as readonly string[]).includes(valor);
-          return seletorIdentidade(`ficha-${id}`,
-            id === "ancestralidade" ? "Ancestralidade" : id === "origem" ? "Origem" : "Profissão",
-            opcoes, ehCustom ? "Personalizada…" : valor, ehCustom ? valor : "");
-        }).join(""),
-        itens: itensHtml(ficha, editavel),
-        notas: `<div class="ficha-cartao"><strong>Notas</strong>
-          <textarea class="ficha-campo notas" id="ficha-notas"
-            placeholder="Texto livre" ${editavel ? "" : "disabled"}>${escapar(ficha.notas)}</textarea></div>`,
-      }[subguiaFicha];
+          const rotulo = id === "ancestralidade" ? "Ancestralidade"
+            : id === "origem" ? "Origem" : "Profissão";
+          // Caixa de RP abaixo de cada característica (exceto dono).
+          return seletorIdentidade(`ficha-${id}`, rotulo,
+            opcoes, ehCustom ? "Personalizada…" : valor, ehCustom ? valor : "")
+            + `<textarea class="ficha-campo rp" data-rp="${id}"
+              placeholder="RP — como ${rotulo.toLowerCase()} aparece no personagem"
+              ${editavel ? "" : "disabled"}>${escapar(ficha.rp[id])}</textarea>`;
+        }).join("")
+        : subguiaFicha === "itens"
+        ? itensHtml(ficha, editavel)
+        : notasHtml(ficha, editavel);
       corpo = `
       <div class="ficha-cabecalho">
         ${retratoGrande(token, token.name || "Token")}
@@ -827,7 +884,34 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     input.addEventListener("blur", confirmar);
   });
 
-  /* Talentos: só nome + texto, +, mover, excluir. Sem automação. */
+  /* Talentos: nome + texto editáveis, +, mover, excluir — e mostrar
+   * no token (💬): balão de texto sobre o token vinculado (some
+   * sozinho) + registro no log, mesmo fora de combate. Ameaça ou
+   * token oculto: balão oculto e entrada só-do-mestre no log, para
+   * nome/texto não vazarem para jogadores. Editar continua nos
+   * campos; mostrar é botão próprio e não rouba o clique da edição. */
+  on("[data-talento-mostrar]", async (el) => {
+    const i = Number(el.dataset.talentoMostrar);
+    const tokensAgora = await tokensDaCena();
+    const tokenAgora = tokensAgora.get(tokenId);
+    const fichaAgora = fichaDoToken(tokenAgora);
+    const talento = fichaAgora?.talentos[i];
+    if (!tokenAgora || !fichaAgora || !talento) return;
+    if (!podeAcessarFicha(tokenAgora, donoIdDoToken(tokenAgora), quem)) {
+      mensagemFicha = "Você não acessa esta ficha.";
+      redesenharFichaForcado();
+      return;
+    }
+    const titulo = talento.nome.trim() || "Talento";
+    await OBR.broadcast.sendMessage(CANAL_UI, {
+      tipo: "talento-balao", tokenId, titulo, texto: talento.texto,
+    }, { destination: "LOCAL" }).catch(() => undefined);
+    const soMestre = !tokenAgora.visible || fichaAgora.tipo === "ameaca";
+    const entrada = `${tokenAgora.name || "Token"} mostrou o talento `
+      + `“${titulo}”${talento.texto.trim() ? `: ${talento.texto.trim()}` : ""}`;
+    await atualizarCombate((atual) => registrarLog(atual, entrada, soMestre))
+      .catch(() => null);
+  });
   const mutarTalentos = (fn: (t: Ficha["talentos"]) => Ficha["talentos"]) =>
     salvarFicha((f) => ({ ficha: { ...f, talentos: fn([...f.talentos]) } }));
   on("[data-talento-mais]", () =>
@@ -857,10 +941,17 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
       return t;
     })));
 
+  /* RP abaixo de cada característica (Personagem) */
+  secao.querySelectorAll<HTMLTextAreaElement>("[data-rp]").forEach((area) =>
+    area.addEventListener("change", () => salvarFicha((f) => ({
+      ficha: { ...f, rp: { ...f.rp,
+        [area.dataset.rp as "ancestralidade"]: area.value } },
+    }))));
+
   /* Itens */
   on("[data-equip-mais]", () => salvarFicha((f) => ({
     ficha: { ...f, equipamentos: [...f.equipamentos,
-      { id: novoId("equipamento"), nome: "Novo equipamento" }] },
+      { id: novoId("equipamento"), nome: "Novo equipamento", descricao: "" }] },
   })));
   on("[data-equip-excluir]", (el) => salvarFicha((f) => ({
     ficha: { ...f, equipamentos: f.equipamentos
@@ -873,14 +964,92 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
       equipamentos[i] = { ...equipamentos[i], nome: input.value };
       return { ficha: { ...f, equipamentos } };
     })));
+  secao.querySelectorAll<HTMLTextAreaElement>("[data-equip-descricao]").forEach((area) =>
+    area.addEventListener("change", () => salvarFicha((f) => {
+      const equipamentos = [...f.equipamentos];
+      const i = Number(area.dataset.equipDescricao);
+      equipamentos[i] = { ...equipamentos[i], descricao: area.value };
+      return { ficha: { ...f, equipamentos } };
+    })));
   secao.querySelectorAll<HTMLSelectElement>("[data-riqueza]").forEach((sel) =>
     sel.addEventListener("change", () => salvarFicha((f) => ({
       ficha: { ...f, riquezas: { ...f.riquezas,
         [Number(sel.dataset.riqueza)]: sel.value as DadoRiqueza } },
     }))));
-  secao.querySelector<HTMLTextAreaElement>("#ficha-notas")
-    ?.addEventListener("change", (e) =>
-      salvarFicha((f) => ({ ficha: { ...f, notas: (e.target as HTMLTextAreaElement).value } })));
+  /* Notas: + cria novas, como talentos (título/texto, mover, excluir) */
+  const mutarNotas = (fn: (n: Ficha["notas"]) => Ficha["notas"]) =>
+    salvarFicha((f) => ({ ficha: { ...f, notas: fn([...f.notas]) } }));
+  on("[data-nota-mais]", () =>
+    mutarNotas((n) => [...n, { id: novoId("nota"), titulo: "", texto: "" }]));
+  on("[data-nota-excluir]", (el) =>
+    mutarNotas((n) => n.filter((_, i) => i !== Number(el.dataset.notaExcluir))));
+  on("[data-nota-cima]", (el) => mutarNotas((n) => {
+    const i = Number(el.dataset.notaCima);
+    [n[i - 1], n[i]] = [n[i], n[i - 1]];
+    return n;
+  }));
+  on("[data-nota-baixo]", (el) => mutarNotas((n) => {
+    const i = Number(el.dataset.notaBaixo);
+    [n[i + 1], n[i]] = [n[i], n[i + 1]];
+    return n;
+  }));
+  secao.querySelectorAll<HTMLInputElement>("[data-nota-titulo]").forEach((input) =>
+    input.addEventListener("change", () => mutarNotas((n) => {
+      const i = Number(input.dataset.notaTitulo);
+      n[i] = { ...n[i], titulo: input.value };
+      return n;
+    })));
+  secao.querySelectorAll<HTMLTextAreaElement>("[data-nota-texto]").forEach((area) =>
+    area.addEventListener("change", () => mutarNotas((n) => {
+      const i = Number(area.dataset.notaTexto);
+      n[i] = { ...n[i], texto: area.value };
+      return n;
+    })));
+
+  /* Rolagem pelo Dice+ (suporte; macros futuras usam o mesmo módulo).
+   * Ameaça/oculto rola só para o mestre, sem vazar resultado. */
+  const campoNotacao = secao.querySelector<HTMLInputElement>("#dice-notacao");
+  campoNotacao?.addEventListener("input", () => {
+    notacaoDice = campoNotacao.value;
+  });
+  const rolarDice = async () => {
+    if (rolandoDice) return;
+    notacaoDice = campoNotacao?.value ?? notacaoDice;
+    rolandoDice = true;
+    resultadoDice = "";
+    redesenharFichaForcado(true);
+    try {
+      const tokensAgora = await tokensDaCena();
+      const tokenAgora = tokensAgora.get(tokenId);
+      const fichaAgora = fichaDoToken(tokenAgora);
+      const cliente = new ClienteDicePlus({
+        enviar: (canal, dados, destino) =>
+          OBR.broadcast.sendMessage(canal, dados, { destination: destino }),
+        ouvir: (canal, cb) => OBR.broadcast.onMessage(canal,
+          (evento) => cb(evento.data)),
+      });
+      const resultado = await cliente.rolar({
+        playerId: quem.id,
+        playerName: await OBR.player.getName().catch(() => "Jogador"),
+        diceNotation: notacaoDice,
+        rollTarget: tokenAgora && (!tokenAgora.visible
+          || fichaAgora?.tipo === "ameaca") ? "gm_only" : "everyone",
+      });
+      resultadoDice = `🎲 ${notacaoDice.trim()} = ${resultado.total}`
+        + (resultado.resumo ? ` (${resultado.resumo})` : "");
+    } catch (erro) {
+      resultadoDice = erro instanceof ErroDicePlus
+        ? erro.message
+        : "Não deu para rolar pelo Dice+ agora.";
+    } finally {
+      rolandoDice = false;
+      redesenharFichaForcado(true);
+    }
+  };
+  on("[data-dice-rolar]", () => { void rolarDice(); });
+  campoNotacao?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); void rolarDice(); }
+  });
 
   /* Subida de N (só com 10 XP) */
   on("[data-subida-pv]", () => { if (subida) subida.pontosPv += 1; redesenharFichaForcado(); });
@@ -999,6 +1168,11 @@ async function desenharUmaVez() {
   ]);
   if (minhaGeracao !== geracaoDesenho) return;
   sincronizarSelo(combate);
+  // Leveza (v0.10.0): só a guia visível é montada. Antes o HTML da
+  // iniciativa era construído a cada redesenho mesmo com a ficha
+  // aberta (e vice-versa via subguias) — esconder/colapsar não
+  // economiza nada se o DOM já foi montado; não montar, sim.
+  if (guiaAtual === "iniciativa") {
   const ehMestre = quem.papel === "GM";
   const selecionados = new Set(selecao ?? []);
   // Oculto do Owlbear: para jogador o participante não existe (lista,
@@ -1105,8 +1279,12 @@ async function desenharUmaVez() {
     .filter((p) => !visivelParaMim(p.tokenId))
     .map((p) => tokens.get(p.tokenId)?.name)
     .filter((n): n is string => !!n);
-  const entradasLog = historicoRodadaAtual(combate, OBR.room.id)
-    .filter((h) => !nomesOcultos.some((nome) => h.includes(nome)));
+  // Log colapsado não monta entradas (leveza): <details> fechado
+  // esconde do olho, mas o DOM já montado continua custando.
+  const entradasLog = opcoesAbertas && logAberto
+    ? filtrarLogParaPapel(historicoRodadaAtual(combate, OBR.room.id)
+      .filter((h) => !nomesOcultos.some((nome) => h.includes(nome))), quem.papel)
+    : [];
 
   const htmlPainel = `
   <div class="painel${listaColapsada ? " lista-colapsada" : ""}">
@@ -1285,7 +1463,8 @@ async function desenharUmaVez() {
   });
   document.querySelector(".log-interno")?.addEventListener("toggle", (e) => {
     logAberto = (e.target as HTMLDetailsElement).open;
-    pedirAlturaDoConteudo();
+    ultimoHtmlPainel = "";
+    desenhar();
   });
 
   // Editar recurso na linha sem selecionar o token por acidente.
@@ -1351,7 +1530,8 @@ async function desenharUmaVez() {
 
   document.querySelector(".opcoes")?.addEventListener("toggle", (e) => {
     opcoesAbertas = (e.target as HTMLDetailsElement).open;
-    pedirAlturaDoConteudo();
+    ultimoHtmlPainel = "";
+    desenhar();
   });
   document.getElementById("ativar")?.addEventListener("click", async () => {
     const selecaoAtual = await OBR.player.getSelection();
@@ -1375,6 +1555,7 @@ async function desenharUmaVez() {
     mensagem = "Recursos removidos do token.";
     desenhar();
   });
+  }
   }
   if (guiaAtual === "ficha") desenharFicha(tokens, quem, selecao, jogadores);
   if (guiaAtual === "bastidores") desenharBastidores(tokens, quem, combate, jogadores);

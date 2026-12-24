@@ -66,29 +66,42 @@ describe("permissão de edição", () => {
 });
 
 import {
-  ESPESSURA_ARCO_RECURSO, SETOR_ARCO_PA, SETOR_ARCO_PAR, SETOR_ARCO_PM,
-  SETOR_ARCO_PV, layoutEditorTela, raioRodaIndicativa,
+  FRACAO_DIAMETRO_VISIVEL_TOKEN, SETOR_ARCO_PA, SETOR_ARCO_PAR,
+  SETOR_ARCO_PM, SETOR_ARCO_PV, espessuraArcoRecurso, layoutEditorTela,
+  raioRodaIndicativa,
 } from "./recursos";
-describe("v0.8.1: roda indicativa dentro da borda preta", () => {
-  it("face externa recolhida a 82% dos limites, por dentro da borda", () => {
+describe("v0.10.0: círculo inteiro = 100% (35/35/20/10)", () => {
+  it("PV 35%, PM 35%, PA 20%, PAr 10% somam 360°, colados sem sobra", () => {
+    const extensao = (s: { inicio: number; fim: number }) => s.fim - s.inicio;
+    expect(extensao(SETOR_ARCO_PV)).toBe(126);
+    expect(extensao(SETOR_ARCO_PM)).toBe(126);
+    expect(extensao(SETOR_ARCO_PA)).toBe(72);
+    expect(extensao(SETOR_ARCO_PAR)).toBe(36);
+    expect(extensao(SETOR_ARCO_PV) + extensao(SETOR_ARCO_PM)
+      + extensao(SETOR_ARCO_PA) + extensao(SETOR_ARCO_PAR)).toBe(360);
+    // Um pedaço colado no outro, na ordem do desenho aprovado
+    // (0° = direita, horário): PA -54..18, PAr 18..54, PM 54..180,
+    // PV 180..306 (= -54, fechando o círculo).
+    expect(SETOR_ARCO_PA).toEqual({ inicio: -54, fim: 18 });
+    expect(SETOR_ARCO_PAR.inicio).toBe(SETOR_ARCO_PA.fim);
+    expect(SETOR_ARCO_PM.inicio).toBe(SETOR_ARCO_PAR.fim);
+    expect(SETOR_ARCO_PV.inicio).toBe(SETOR_ARCO_PM.fim);
+    expect(SETOR_ARCO_PV.fim - 360).toBe(SETOR_ARCO_PA.inicio);
+  });
+  it("face externa termina exatamente na borda do token", () => {
     for (const largura of [70, 140, 280]) {
-      const faceExterna = raioRodaIndicativa(largura) + ESPESSURA_ARCO_RECURSO / 2;
-      expect(faceExterna).toBeCloseTo((largura * 0.82) / 2);
-      // Bem por dentro dos limites do item (respiro transparente):
-      // ancorar neles punha os arcos por fora da borda preta.
-      expect(faceExterna).toBeLessThan(largura / 2 - largura * 0.05);
+      const faceExterna = raioRodaIndicativa(largura)
+        + espessuraArcoRecurso(largura) / 2;
+      expect(faceExterna).toBeCloseTo(
+        (largura * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2);
+      // Não invade o vizinho: dentro dos limites do item, que têm
+      // respiro transparente ao redor do círculo visível.
+      expect(faceExterna).toBeLessThan(largura / 2);
     }
   });
-  it("setores PV/PA/PAr/PM não se sobrepõem na mesma roda", () => {
-    expect(SETOR_ARCO_PV.fim).toBeLessThan(SETOR_ARCO_PA.inicio);
-    expect(SETOR_ARCO_PA.fim).toBeLessThan(360);
-    expect(SETOR_ARCO_PAR.inicio).toBeGreaterThan(0);
-    expect(SETOR_ARCO_PAR.fim).toBeLessThan(SETOR_ARCO_PM.fim);
-    expect(SETOR_ARCO_PM.fim).toBeLessThan(SETOR_ARCO_PM.inicio);
-  });
-  it("barrinhas sobre a roda recolhida, PM acima do menu nativo", () => {
+  it("barrinhas sobre a roda na borda, PM acima do menu nativo", () => {
     const pos = layoutEditorTela({ x: 400, y: 300 }, 70, 1);
-    const r = 70 * 0.82;
+    const r = 70 * FRACAO_DIAMETRO_VISIVEL_TOKEN;
     expect(pos.pv).toEqual({ x: 400, y: 300 - r + 4 });
     expect(pos.pm).toEqual({ x: 400, y: 300 + r - 12 });
     expect(pos.pm.y + 9).toBeLessThan(300 + r);
@@ -126,7 +139,7 @@ describe("auditoria v0.3.6: metadado corrompido não quebra nem explode", () => 
 });
 
 import { segmentosArcosAcoes } from "./recursos";
-describe("v0.8.0: PA/PAr na mesma roda, quadrantes direitos", () => {
+describe("v0.10.0: PA 20% cortado em 2, PAr 10%, à direita", () => {
   it("padrão: 2 arcos laranja de PA e 1 verde de PAr, à direita", () => {
     const segs = segmentosArcosAcoes(PADRAO);
     expect(segs).toHaveLength(3);
@@ -138,12 +151,15 @@ describe("v0.8.0: PA/PAr na mesma roda, quadrantes direitos", () => {
       expect(seg.fim).toBeGreaterThan(seg.inicio);
       expect(seg.aceso).toBe(true);
     }
-    // PA no quadrante superior direito, PAr no inferior direito.
-    expect(segs[0].inicio).toBeGreaterThanOrEqual(SETOR_ARCO_PA.inicio);
-    expect(segs[1].fim).toBeLessThanOrEqual(SETOR_ARCO_PA.fim);
+    // PA à direita em cima (-54..18) cortado em 2 de ~36° (10%
+    // cada, menos a fenda do corte); PAr à direita embaixo (18..54).
+    expect(segs[0].inicio).toBe(SETOR_ARCO_PA.inicio);
+    expect(segs[1].fim).toBe(SETOR_ARCO_PA.fim);
     expect(segs[0].fim).toBeLessThan(segs[1].inicio);
-    expect(segs[2].inicio).toBeGreaterThanOrEqual(SETOR_ARCO_PAR.inicio);
-    expect(segs[2].fim).toBeLessThanOrEqual(SETOR_ARCO_PAR.fim);
+    expect(segs[0].fim - segs[0].inicio).toBeGreaterThan(33);
+    expect(segs[0].fim - segs[0].inicio).toBeLessThan(36);
+    expect(segs[2].inicio).toBe(SETOR_ARCO_PAR.inicio);
+    expect(segs[2].fim).toBe(SETOR_ARCO_PAR.fim);
   });
   it("gasto apaga o arco correspondente, sem mudar a geometria", () => {
     const segs = segmentosArcosAcoes({ ...PADRAO, pa: 1, par: 0 });

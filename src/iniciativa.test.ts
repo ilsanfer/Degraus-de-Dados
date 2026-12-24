@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   COMBATE_VAZIO, ESTILO_LUZ_INICIATIVA, JANELA_PRESERVAR_FOCO_MS,
-  PERIODO_PULSO_LUZ_MS, PULSO_LUZ_MS, adicionarParticipantes, concluirTurno, contadores,
-  devePreservarFocoPainel, encerrarCombate, opacidadePulsoSuave,
+  ALTERNANCIA_LUZ_MS, adicionarParticipantes, concluirTurno, contadores,
+  devePreservarFocoPainel, encerrarCombate, filtrarLogParaPapel,
+  historicoRodadaAtual, registrarLog,
   estadoParticipante, focoRecenteValido, geometriaLuzIniciativa,
   iniciarCombate, luzVisivel, moverParticipante, normalizarCombate,
   podeComandar, reiniciarCombate, removerParticipantes, revisaoAceita,
@@ -252,62 +253,57 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
     expect(revisaoAceita(4, 5)).toBe(false);
   });
 
-  it("luz difusa um nível para dentro da roda recolhida, sobre a imagem", () => {
+  it("anel macio logo dentro dos arcos na borda, sobre a imagem", () => {
     for (const largura of [70, 140, 280]) {
       for (const agindo of [false, true]) {
         const g = geometriaLuzIniciativa(largura, agindo);
-        // Roda de status recolhida: face externa a 82% dos limites.
-        expect(g.raioArcos + 3.5).toBeCloseTo((largura * 0.82) / 2);
-        // Faixa difusa inteira dentro do token e antes dos arcos.
-        expect(g.raioExterno).toBeLessThan(g.raioArcos - 3.5);
+        // Faixa inteira dentro do token e antes da face interna
+        // dos arcos de status (que terminam na borda).
+        expect(g.raioExterno).toBeLessThan(g.raioArcos);
         expect(g.raioInterno).toBeGreaterThan(0);
-        expect(g.camadas).toHaveLength(4);
+        expect(g.camadas).toHaveLength(2);
         for (const camada of g.camadas) {
           expect(camada.raio + camada.espessura / 2)
             .toBeLessThanOrEqual(g.raioExterno + 0.001);
-          // Nenhuma camada é núcleo nítido: tudo translúcido.
-          expect(camada.opacidade).toBeLessThanOrEqual(0.26);
-        }
-        // Da mais larga/fraca à mais estreita: soma = brilho difuso.
-        for (let i = 1; i < g.camadas.length; i++) {
-          expect(g.camadas[i].espessura).toBeLessThan(g.camadas[i - 1].espessura);
-          expect(g.camadas[i].opacidade).toBeGreaterThan(g.camadas[i - 1].opacidade);
+          expect(camada.opacidade).toBeLessThanOrEqual(0.3);
         }
       }
     }
   });
 
-  it("anel contínuo, pulso suave interpolado e agindo fixo", () => {
+  it("luz leve: só 2 estados em ritmo lento, agindo fixo", () => {
     expect(geometriaLuzIniciativa(140, false).traco).toEqual([]);
     expect(geometriaLuzIniciativa(140, true).traco).toEqual([]);
+    // Alternância lenta: uma escrita por troca, nada de quadros
+    // interpolados a cada 80 ms (delay relatado pelo Mestre).
+    expect(ALTERNANCIA_LUZ_MS).toBeGreaterThanOrEqual(700);
     const elegivel = geometriaLuzIniciativa(140, false);
     const agindo = geometriaLuzIniciativa(140, true);
-    const camada = elegivel.camadas[3];
-    expect(PULSO_LUZ_MS).toBeLessThanOrEqual(150);
-    expect(PERIODO_PULSO_LUZ_MS).toBeGreaterThanOrEqual(1400);
-    expect(opacidadePulsoSuave(camada.opacidade, camada.opacidadeFraca, 0))
-      .toBeCloseTo(camada.opacidade);
-    expect(opacidadePulsoSuave(camada.opacidade, camada.opacidadeFraca, 0.5))
-      .toBeCloseTo(camada.opacidadeFraca);
-    const quarto = opacidadePulsoSuave(
-      camada.opacidade, camada.opacidadeFraca, 0.25);
-    expect(quarto).toBeLessThan(camada.opacidade);
-    expect(quarto).toBeGreaterThan(camada.opacidadeFraca);
-    const passo = PERIODO_PULSO_LUZ_MS / PULSO_LUZ_MS;
-    let anterior = opacidadePulsoSuave(camada.opacidade, camada.opacidadeFraca, 0);
-    for (let i = 1; i <= passo; i++) {
-      const atual = opacidadePulsoSuave(
-        camada.opacidade, camada.opacidadeFraca, i / passo);
-      expect(Math.abs(atual - anterior)).toBeLessThan(0.08);
-      anterior = atual;
+    for (const camada of elegivel.camadas) {
+      expect(camada.opacidadeFraca).toBeLessThan(camada.opacidade);
+      expect(camada.opacidadeFraca).toBeGreaterThan(0);
     }
-    // Agindo/selecionado não pulsa: cada camada fraca = forte (fixa),
-    // um pouco mais presente que a do elegível, ainda difusa.
+    // Agindo/selecionado não alterna: fraca = forte (fixa).
     agindo.camadas.forEach((c, i) => {
       expect(c.opacidadeFraca).toBe(c.opacidade);
       expect(c.opacidade).toBeGreaterThan(elegivel.camadas[i].opacidade);
-      expect(c.opacidade).toBeLessThanOrEqual(0.26);
     });
+  });
+
+  it("log avulso (talento) consta fora de combate e filtra p/ jogador", () => {
+    const fora = registrarLog(
+      { ...COMBATE_VAZIO, logMesaId: "mesa1" },
+      "Ranger mostrou o talento “Tiro Certeiro”: +1 degrau");
+    expect(historicoRodadaAtual(fora, "mesa1")).toEqual([
+      "Ranger mostrou o talento “Tiro Certeiro”: +1 degrau"]);
+    const ameaca = registrarLog(fora,
+      "Lobo mostrou o talento “Mordida”: segredo", true);
+    const entradas = historicoRodadaAtual(ameaca, "mesa1");
+    // Jogador não vê nome/texto da ameaça; mestre vê sem o prefixo.
+    expect(filtrarLogParaPapel(entradas, "PLAYER")).toEqual([
+      "Ranger mostrou o talento “Tiro Certeiro”: +1 degrau"]);
+    expect(filtrarLogParaPapel(entradas, "GM")).toContain(
+      "Lobo mostrou o talento “Mordida”: segredo");
   });
 
   it("amarelo claro translúcido, sem saturado nítido nem sombra", () => {

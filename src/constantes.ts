@@ -6,8 +6,10 @@ export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
 /** Ficha (Etapa 3) nos metadados do token. PV/PM/PA/PAr NÃO moram
  *  aqui: continuam na fonte única de CHAVE_RECURSOS. */
 export const CHAVE_FICHA = `${ID}/ficha`;
+/** Balão de texto do talento mostrado sobre o token (v0.10.0). */
+export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.9.1";
+export const VERSAO = "0.10.0";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no

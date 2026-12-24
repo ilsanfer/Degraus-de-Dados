@@ -131,7 +131,7 @@ describe("v0.8.0: ícones sem piscar, sem ☰ de dono e roda interna", () => {
     expect(fundo).not.toContain("pv-numero");
     expect(fundo).not.toContain("pm-numero");
     expect(fundo).toContain("if (agindo) continue;");
-    expect(fundo).toContain("opacidadePulsoSuave");
+    expect(fundo).toContain("ALTERNANCIA_LUZ_MS");
     expect(fundo).toContain("raioRodaIndicativa(largura)");
   });
 });
@@ -178,5 +178,43 @@ describe("v0.9.1: nome personalizado na criação", () => {
     // Resumo e ficha nascem com o nome escrito, não com o rótulo.
     expect(painel).toContain(
       "profissao: nomeEscolhido(c.profissao, c.profissaoCustom)");
+  });
+});
+
+describe("v0.10.0: arcos na borda, luz leve, cópia, balão, Dice+", () => {
+  it("indicador acompanha o token: POSITION não desativado", () => {
+    // Bug "arco desconecta ao mover": POSITION desativado no anexo.
+    expect(fundo).toContain(
+      '.disableAttachmentBehavior(["SCALE", "ROTATION", "COPY"])');
+    expect(fundo).not.toContain('"POSITION", "SCALE"');
+  });
+  it("luz alterna 2 estados em ritmo lento, sem quadros interpolados", () => {
+    expect(fundo).toContain("ALTERNANCIA_LUZ_MS");
+    expect(fundo).toContain("estadoLuzForte ? camada.forte : camada.fraca");
+    expect(fundo).not.toContain("opacidadePulsoSuave");
+  });
+  it("cópia de ficha tratada só pelo mestre, com clone e número", () => {
+    expect(fundo).toContain("tratarCopiasFicha");
+    expect(fundo).toContain("detectarCopiasFicha");
+  });
+  it("talento mostra balão no token e registra no log", () => {
+    expect(painel).toContain("data-talento-mostrar");
+    expect(painel).toContain('tipo: "talento-balao"');
+    expect(painel).toContain("registrarLog");
+    expect(fundo).toContain("mostrarBalaoTalento");
+    expect(fundo).toContain('pointerDirection("DOWN")');
+    // Ameaça/oculto: balão oculto para jogador.
+    expect(fundo).toContain('token.visible && ficha.tipo !== "ameaca"');
+  });
+  it("RP, descrição, notas com + e rolagem Dice+ discreta no Jogo", () => {
+    for (const trecho of ["data-rp", "data-equip-descricao", "data-nota-mais",
+      "data-nota-titulo", "data-dice-rolar", "ClienteDicePlus"]) {
+      expect(painel).toContain(trecho);
+    }
+  });
+  it("leveza: só a guia/subguia visível é montada", () => {
+    expect(painel).toContain('if (guiaAtual === "iniciativa") {');
+    expect(painel).toContain('subguiaFicha === "jogo"');
+    expect(painel).toContain("opcoesAbertas && logAberto");
   });
 });

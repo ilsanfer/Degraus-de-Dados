@@ -276,3 +276,10 @@ button.iconbtn:disabled { opacity:.35; cursor:default; }
 .bastidor-textos { display:flex; flex-direction:column; min-width:0; }
 .bastidor-textos .nome { font-size:13px; font-weight:700; overflow-wrap:anywhere; }
 .bastidor-textos .sub { font-size:11px; color:#cfc3ee; overflow-wrap:anywhere; }
+/* v0.10.0: RP, descrição, notas em lista e rolagem Dice+ */
+textarea.ficha-campo.rp { min-height:30px; margin-bottom:6px; }
+textarea.ficha-campo.notas { min-height:56px; }
+.dice-linha { display:flex; gap:6px; align-items:center; margin-top:4px; }
+.dice-linha .ficha-campo { flex:1; margin-top:0; }
+.dice-resultado { margin:6px 0 0; font-size:12.5px; color:#ffe9a8;
+  overflow-wrap:anywhere; }

@@ -5,9 +5,11 @@ Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
 Etapa 2 (iniciativa dinâmica) auditada e limpa na v0.5.3, com
 correções e arcos PA/PAr na v0.6.0, menu resumido na v0.7.0,
 correções do reteste na v0.7.1/v0.7.2, roda indicativa na v0.8.0,
-correção da roda/luz na v0.8.1 e a primeira versão da Etapa 3
-(ficha) na v0.9.0, com correções do reteste na v0.9.1 (campo de
-nome personalizado na criação): guias Ficha | Iniciativa |
+correção da roda/luz na v0.8.1, a primeira versão da Etapa 3
+(ficha) na v0.9.0, correções do reteste na v0.9.1 (campo de
+nome personalizado na criação) e ajustes do Mestre na v0.10.0
+(arcos 35/35/20/10 na borda, luz leve, cópia de token, balão de
+talento, RP/descrição/notas e suporte Dice+): guias Ficha | Iniciativa |
 Bastidores no mesmo plugin, criação guiada, talentos simples,
 itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, recursos
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
@@ -80,6 +82,63 @@ antigos nunca são apagados nos pushes):
   `contextMenu.create/remove` (remover desregistra o item, não fecha
   o menu) — não há forma suportada de fechá-lo por código, e
   desselecionar o token quebraria seleção/editor/iniciativa.
+
+
+## v0.10.0 — ajustes do Mestre
+
+- **Arcos de status (desenho aprovado):** círculo inteiro = 100% —
+  PV 35% (126°), PM 35% (126°), PA 20% cortado em 2 arcos de 10%
+  e PAr 10% (36°), um pedaço colado no outro sem sobra. PA à
+  direita em cima, PAr à direita embaixo, PM base/esquerda, PV
+  esquerda/topo. A face externa termina exatamente na borda do
+  token (87% dos limites do item, que têm respiro transparente;
+  antes 82% lia "muito dentro"). Cada arco esvazia no seu pedaço;
+  Chefe sem PAr mantém a trilha do pedaço.
+- **Luz leve:** fim da pulsação interpolada a cada 80 ms (delay
+  relatado). Anel amarelo macio logo dentro dos arcos alternando
+  só 2 estados de opacidade a cada 900 ms; ativo selecionado
+  fixo; sem elegível, nenhum temporizador roda.
+- **Bug do arco que desconectava ao mover:** os indicadores
+  estavam com `POSITION` desativado no comportamento de anexo —
+  ficavam para trás e só reencaixavam na reconciliação seguinte.
+  Agora o anexo acompanha o token nativamente (SCALE/ROTATION/
+  COPY seguem desativados: reconciliação redesenha no tamanho
+  certo e duplicar não copia indicadores).
+- **Duplicar token com ficha:** a cópia do duplicar nativo herda o
+  id da ficha; o cliente do mestre detecta, clona com identidade
+  nova (entidade diferente, edição independente) e numera o nome
+  pelo próximo número livre entre as fichas da cena (Lobo,
+  Lobo 2, Lobo 3). Ficha anterior à v0.10.0 ganha id sem renomear
+  ninguém — ressalva: cópia feita antes desta versão, ainda sem
+  id, não é detectável como cópia.
+- **Talento clicável (💬):** mostra nome+texto como balão sobre o
+  token vinculado (some sozinho em 6 s) e registra no log da
+  iniciativa, mesmo fora de combate. Ameaça/oculto: balão oculto
+  e entrada só-do-mestre no log — nome/texto não vazam para
+  jogadores. Editar nome/texto continua nos campos.
+- **Personagem:** caixa de RP editável abaixo de Ancestralidade,
+  Origem e Profissão (dono não tem). **Itens:** cada equipamento
+  ganha descrição além do nome. **Notas:** lista com + (título/
+  texto, mover, excluir, como talentos); nota antiga de texto
+  único migra sem perda. Ressalva: versão antiga do plugin não lê
+  notas em lista (volta vazia nela) — não voltar de versão com
+  notas novas sem exportar.
+- **Leveza:** só a guia visível é montada (antes o HTML da
+  iniciativa era construído mesmo com a ficha aberta), só a
+  subguia visível da ficha, log colapsado não monta entradas e a
+  impressão digital de itens ignora indicadores/balão (são
+  consequência, não causa) em vez de serializar a cena inteira a
+  cada evento. Estudo da ideia do Mestre: colapsar/esconder por si
+  só NÃO economiza — o DOM já montado continua custando memória e
+  redesenho; o que economiza é não montar o que está escondido,
+  que é o que foi aplicado. Timers só quando necessários (luz só
+  com elegível, balão com prazo, Dice+ só durante o pedido).
+- **Dice+ como suporte de rolagem:** módulo reutilizável
+  `src/dice.ts` pela API oficial de broadcast (pronto/validar/
+  rolar com timeout e erro claro se ausente; macros futuras usam
+  o mesmo módulo). Entrada mínima na subguia Jogo: notação +
+  Rolar, resultado na ficha; Ameaça/oculto rola só para o mestre.
+  Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
 
 ## Etapa 2 — Iniciativa dinâmica por grupos
 
@@ -251,6 +310,8 @@ quase simultâneas não se sobrescreverem com valor velho.
   iniciativa consolidada (combate, recursos editáveis, ☰ opções + log).
 - `src/ficha.ts` — lógica pura da ficha: criação, cálculos, subida
   de N e permissões (Beta v1.9 no escopo criação/subida).
+- `src/dice.ts` — cliente Dice+ (broadcast oficial, transporte
+  injetável; macros futuras de rolagem usam este módulo).
 - `src/combate.ts` — persistência da iniciativa, Preparar e fôlego;
   escrita relê e valida o estado mais novo.
 - `src/camada.ts` — máquina de estados da ordem painel/barrinhas.

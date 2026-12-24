@@ -22,29 +22,35 @@ export interface MarcaIndicador {
  * entrar no mapa de existentes (onde poderia escapar da limpeza).
  */
 /**
- * Impressão digital dos itens ignorando o pulso do anel de iniciativa
- * (opacidade das camadas iniciativa-luz + carimbos de modificação).
- * O pulso escreve na cena a cada fase; sem isto, cada escrita
- * dispararia reconciliação e redesenho de painel/editor em loop.
- * Qualquer outra mudança (posição, recursos, outro item) muda a
- * impressão e o evento é tratado normalmente.
+ * Impressão digital leve dos itens (v0.10.0): só o que pode mudar
+ * desenho/decisão — id, camada, nome, visibilidade, posição,
+ * escala e metadados. Indicadores nossos (arcos/luz) e o balão de
+ * talento ficam FORA: eles são consequência do estado, não causa;
+ * incluí-los fazia cada alternância da luz e cada arrasto (anexo
+ * acompanhando o token) disparar reconciliação/redesenho em loop,
+ * com JSON.stringify da cena inteira a cada evento.
  */
 export function impressaoItensSemPulso(
   itens: readonly Record<string, unknown>[],
   chaveIndicador: string,
 ): string {
-  const partes = itens.map((item) => {
-    const copia: Record<string, unknown> = { ...item };
-    delete copia.lastModified;
-    delete copia.lastModifiedUserId;
-    const marca = (item.metadata as Record<string, unknown> | undefined)?.[chaveIndicador] as
-      Partial<MarcaIndicador> | undefined;
-    if (marca?.papel === "iniciativa-luz") {
-      const estilo = copia.style as Record<string, unknown> | undefined;
-      if (estilo) { copia.style = { ...estilo }; delete (copia.style as Record<string, unknown>).strokeOpacity; }
-    }
-    return `${String(item.id)}=${JSON.stringify(copia)}`;
-  });
+  const partes: string[] = [];
+  for (const item of itens) {
+    const metadados = item.metadata as Record<string, unknown> | undefined;
+    if (metadados?.[chaveIndicador]) continue;
+    // Balão de talento também é consequência, não causa de redesenho.
+    if (metadados && Object.keys(metadados)
+      .some((k) => k.endsWith("/balao-talento"))) continue;
+    const pos = item.position as { x?: number; y?: number } | undefined;
+    const escala = item.scale as { x?: number; y?: number } | undefined;
+    partes.push([
+      String(item.id), String(item.layer), String(item.name ?? ""),
+      item.visible ? "1" : "0",
+      pos ? `${Math.round(pos.x ?? 0)},${Math.round(pos.y ?? 0)}` : "",
+      escala ? `${escala.x},${escala.y}` : "",
+      JSON.stringify(metadados ?? {}),
+    ].join("|"));
+  }
   partes.sort();
   return partes.join("\n");
 }

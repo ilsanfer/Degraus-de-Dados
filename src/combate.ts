@@ -1,6 +1,6 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { CHAVE_FICHA, CHAVE_INICIATIVA, CHAVE_RECURSOS } from "./constantes";
-import { normalizarFicha, podeAcessarFicha, type Ficha } from "./ficha";
+import { normalizarFicha, novoId, podeAcessarFicha, type Ficha } from "./ficha";
 import {
   concluirTurno, normalizarCombate, novoIdLog, prepararParticipantes, serializarCombate,
   voltarTurno, type Combate, type FolegoAntes, type Grupo, type ModoConcluir,
@@ -129,6 +129,11 @@ export async function editarFichaToken(
       if (!podeAcessarFicha(item, recursos.donoId, quem)) return;
       const resultado = mutacao(normalizarFicha(item.metadata[CHAVE_FICHA]), recursos);
       if (!resultado) return;
+      // Identidade da ficha (v0.10.0): nasce com id e o token onde
+      // nasceu gravados — é o que permite detectar a cópia feita
+      // pelo duplicar nativo e distinguir original de duplicata.
+      if (!resultado.ficha.id) resultado.ficha.id = novoId("ficha");
+      if (!resultado.ficha.tokenId) resultado.ficha.tokenId = item.id;
       item.metadata[CHAVE_FICHA] = resultado.ficha;
       if (resultado.recursos) {
         item.metadata[CHAVE_RECURSOS] = normalizar(resultado.recursos);
