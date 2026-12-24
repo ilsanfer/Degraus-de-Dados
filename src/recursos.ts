@@ -106,21 +106,29 @@ export const ESTILO_ARCO_RECURSO = {
 } as const;
 
 /**
- * Roda indicativa única (v0.8.0): PV, PM, PA e PAr ocupam o mesmo
- * raio, exatamente no limite da borda interior do token. Com espessura
- * 7, o centro do traço fica 3,5 para dentro da borda e a face externa
- * do arco encosta nela — nada atravessa para os tokens vizinhos.
+ * Roda indicativa única (v0.8.1): PV, PM, PA e PAr ocupam o mesmo
+ * raio, dentro da borda preta visível do token. Os limites do item
+ * no Owlbear incluem respiro transparente ao redor do círculo, então
+ * ancorar a face externa neles (v0.8.0) punha os arcos POR FORA da
+ * borda preta. A roda usa 82% do diâmetro dos limites: a face externa
+ * fica recolhida para dentro da borda, sem atravessar vizinhos.
  * Setores sem sobreposição: PV no topo/esquerda, PA no quadrante
  * superior direito, PAr no inferior direito e PM na base/esquerda.
  */
 export const ESPESSURA_ARCO_RECURSO = 7;
+/** Fração do diâmetro dos limites ocupada pelo círculo visível/roda. */
+export const FRACAO_DIAMETRO_VISIVEL_TOKEN = 0.82;
 export const SETOR_ARCO_PV = { inicio: 180, fim: 282 } as const;
 export const SETOR_ARCO_PM = { inicio: 180, fim: 78 } as const;
 export const SETOR_ARCO_PA = { inicio: 286, fim: 354 } as const;
 export const SETOR_ARCO_PAR = { inicio: 6, fim: 74 } as const;
 
 export function raioRodaIndicativa(larguraToken: number): number {
-  return Math.max(ESPESSURA_ARCO_RECURSO, larguraToken / 2 - ESPESSURA_ARCO_RECURSO / 2);
+  return Math.max(
+    ESPESSURA_ARCO_RECURSO,
+    (larguraToken * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2
+      - ESPESSURA_ARCO_RECURSO / 2,
+  );
 }
 
 /**
@@ -134,7 +142,9 @@ export function layoutEditorTela(
   raioTokenTela: number,
   escala = 1,
 ) {
-  const r = Math.max(24, raioTokenTela);
+  // Barrinhas sobre a roda recolhida (82% dos limites), não sobre o
+  // respiro transparente ao redor do círculo visível do token.
+  const r = Math.max(24, raioTokenTela * FRACAO_DIAMETRO_VISIVEL_TOKEN);
   return {
     pv: { x: centro.x, y: centro.y - r + 4 * escala },
     pm: { x: centro.x, y: centro.y + r - 12 * escala },

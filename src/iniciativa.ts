@@ -9,6 +9,8 @@
  * rodada anterior: passar mantém o grupo dele, perder entrega ao outro.
  */
 
+import { FRACAO_DIAMETRO_VISIVEL_TOKEN } from "./recursos";
+
 export type Grupo = "aliados" | "ameacas";
 export type FaseCombate = "preparando" | "combate" | "encerrado";
 export type ModoConcluir = "passar" | "perder";
@@ -227,9 +229,6 @@ function transitar(
 export const participanteDe = (c: Combate, tokenId: string) =>
   c.participantes.find((p) => p.tokenId === tokenId);
 
-export const elegiveis = (c: Combate, grupo: Grupo) =>
-  c.participantes.filter((p) => p.grupo === grupo && !p.agiu);
-
 export function contadores(c: Combate, grupo: Grupo) {
   const doGrupo = c.participantes.filter((p) => p.grupo === grupo);
   return { podemAgir: doGrupo.filter((p) => !p.agiu).length, total: doGrupo.length };
@@ -244,17 +243,14 @@ export function luzVisivel(c: Combate, tokenId: string): boolean {
 }
 
 /**
- * Estilo da luz de iniciativa (v0.7.1): amarelo saturado e
- * semitransparente. O amarelo pálido anterior (#ffe9a8/#fff3c4, fino)
- * se confundia com as linhas do grid tático; saturação + halo largo
- * + núcleo grosso separam o anel do grid sem sair do espaço contido.
- * A sombra escura atrás do halo dá contraste sobre mapa claro.
+ * Estilo da luz de iniciativa (v0.8.1): amarelo claro e translúcido,
+ * em camadas concêntricas largas de baixa opacidade que se somam no
+ * centro da faixa e desvanecem nas bordas — luz difusa sobre a
+ * imagem, sem núcleo nítido saturado nem sombra escura (o anel
+ * duro da v0.8.0 lia como traço, não como luz).
  */
 export const ESTILO_LUZ_INICIATIVA = {
-  sombra: "#1a1200",
-  halo: "#ffcf1f",
-  nucleoElegivel: "#ffd21f",
-  nucleoAgindo: "#ffe14d",
+  camadas: ["#ffedb0", "#ffe98f", "#ffe27a", "#ffd95e"],
 } as const;
 
 /** Intervalo entre quadros do pulso suave (interpolação, não liga/desliga). */
@@ -262,39 +258,50 @@ export const PULSO_LUZ_MS = 80;
 /** Período completo forte → fraca → forte da luz dos elegíveis. */
 export const PERIODO_PULSO_LUZ_MS = 2000;
 
+export interface CamadaLuzIniciativa {
+  cor: string;
+  raio: number;
+  espessura: number;
+  opacidade: number;
+  opacidadeFraca: number;
+}
+
 /**
- * Geometria da luz de iniciativa (v0.8.0): anel amarelo contínuo um
- * nível para DENTRO da roda indicativa de status, sobre a imagem do
- * token. A roda tem face externa na borda do token e face interna a
- * -7; o halo da luz termina a -8, sem tocar os arcos nem sair do
- * token. Elegíveis pulsam suavemente; o ativo selecionado mantém a
- * luz amarela fixa, sem pulsar (quem chama não o registra no pulso).
+ * Geometria da luz de iniciativa (v0.8.1): faixa difusa um nível
+ * para DENTRO da roda indicativa recolhida (82% dos limites, dentro
+ * da borda preta), sobre a imagem do token. Quatro traços largos e
+ * translúcidos, do mais largo/fraco ao mais estreito, compartilham
+ * o mesmo centro: a soma cria o brilho e as bordas desvanecem em
+ * degraus suaves, sem anel nítido. Elegíveis pulsam suavemente; o
+ * ativo selecionado mantém a luz fixa, sem pulsar (quem chama não o
+ * registra no pulso).
  */
 export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
-  const raioToken = Math.max(0, larguraToken) / 2;
-  const raioArcos = Math.max(7, raioToken - 3.5);
-  const espessuraHalo = 10;
-  const raio = Math.max(4, raioArcos - 9.5);
-  const espessuraNucleo = agindo ? 5.5 : 4.5;
+  const raioVisivel = (Math.max(0, larguraToken) * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2;
+  const raioArcos = Math.max(7, raioVisivel - 3.5);
+  const escala = Math.max(0.55, Math.min(1.6, larguraToken / 140 || 1));
+  const espessuras = [16, 12.5, 9, 5.5].map((e) => e * escala);
+  // Centro da faixa recolhido para a camada mais larga terminar
+  // antes da face interna dos arcos de status.
+  const raio = Math.max(4, raioArcos - 3.5 - 2 - espessuras[0] / 2);
+  const base = agindo ? [0.10, 0.14, 0.19, 0.26] : [0.07, 0.10, 0.14, 0.20];
+  const camadas: CamadaLuzIniciativa[] = espessuras.map((espessura, i) => ({
+    cor: ESTILO_LUZ_INICIATIVA.camadas[i],
+    raio,
+    espessura,
+    opacidade: base[i],
+    // Vale do pulso suave dos elegíveis. Agindo não pulsa: fraca =
+    // forte, e o temporizador nunca o registra.
+    opacidadeFraca: agindo ? base[i] : base[i] * 0.45,
+  }));
   return {
     raio,
-    raioInterno: raio - espessuraHalo / 2,
-    raioExterno: raio + espessuraHalo / 2,
+    raioInterno: raio - espessuras[0] / 2,
+    raioExterno: raio + espessuras[0] / 2,
     raioArcos,
-    espessuraHalo,
-    espessuraNucleo,
-    espessuraSombra: espessuraHalo + 1,
+    camadas,
     // Contínuo nos dois estados: nada de tracejado/serrilhado.
     traco: [] as number[],
-    opacidadeSombra: agindo ? 0.45 : 0.35,
-    opacidadeHalo: agindo ? 0.55 : 0.42,
-    opacidadeNucleo: agindo ? 0.95 : 0.85,
-    // Vale do pulso suave dos elegíveis. Agindo não pulsa: os valores
-    // fracos dele só existem para a geometria ser completa e nunca são
-    // escritos pelo temporizador.
-    opacidadeSombraFraca: agindo ? 0.45 : 0.14,
-    opacidadeHaloFraca: agindo ? 0.55 : 0.10,
-    opacidadeNucleoFraca: agindo ? 0.95 : 0.25,
   };
 }
 

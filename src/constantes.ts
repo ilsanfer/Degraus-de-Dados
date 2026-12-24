@@ -4,10 +4,10 @@ export const CHAVE_INDICADOR = `${ID}/indicador`;
 /** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
 export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
 
-export const VERSAO = "0.8.0";
+export const VERSAO = "0.8.1";
 
 /**
- * Editor sobre a roda indicativa interna do token (v0.8.0): PV no
+ * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
  * topo, PM na base acima do menu nativo e PA/PAr como pips clicáveis
  * na borda direita. Sem submenu ☰ de dono: atribuir dono ficou
  * obsoleto com o Preparar (dono = quem detém a ficha).

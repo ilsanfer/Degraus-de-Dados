@@ -4,8 +4,8 @@ Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
 Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
 Etapa 2 (iniciativa dinâmica) auditada e limpa na v0.5.3, com
 correções e arcos PA/PAr na v0.6.0, menu resumido na v0.7.0,
-correções do reteste na v0.7.1/v0.7.2 e roda indicativa interna
-na v0.8.0:
+correções do reteste na v0.7.1/v0.7.2, roda indicativa na v0.8.0
+e correção local ainda NÃO publicada na v0.8.1:
 fôlego de combate, botão Preparar, recursos editáveis na iniciativa,
 ocultos/ameaças protegidos para jogadores e painel compacto
 semitransparente na frente das barrinhas do token.
@@ -13,7 +13,7 @@ semitransparente na frente das barrinhas do token.
 ## Versão estável de referência — v0.7.2 (retorno)
 
 A **v0.7.2 está funcionando e é a nova versão estável de referência**
-(observação do usuário em 2026-12-24): se a v0.8.0 quebrar, volta-se
+(observação do usuário em 2026-12-24): se uma versão nova quebrar, volta-se
 para ela. Caminho de retorno preservado no repositório (assets
 antigos nunca são apagados nos pushes):
 
@@ -44,8 +44,10 @@ antigos nunca são apagados nos pushes):
   **iniciar** (com escolha do grupo que abre), **reiniciar**,
   **encerrar**, **passar turno** e **voltar turno** (desfaz inclusive
   a virada automática de rodada).
-- **Luz de iniciativa amarela contínua (v0.8.0):** um nível para
-  dentro da roda de status, sobre a imagem do token. Elegíveis do
+- **Luz de iniciativa amarela difusa (v0.8.1 local):** um nível
+  para dentro da roda de status, sobre a imagem do token, em
+  camadas largas translúcidas que se somam e desvanecem — sem
+  núcleo nítido saturado nem sombra. Elegíveis do
   grupo detentor pulsam suavemente (opacidade interpolada por
   cosseno, período de 2 s); selecionar o ativo mantém a luz só
   nele, fixa, sem pulsar; quem já agiu fica sem luz até a próxima
@@ -142,6 +144,18 @@ antigos nunca são apagados nos pushes):
   mesma roda indicativa e mesmo raio, cada um no seu setor/status;
   luz amarela um nível para dentro, antes dos arcos, sobre a
   imagem; números PV/PM sobre os arcos removidos (redundantes).
+  Ressalva do reteste: os arcos ficaram por fora da borda preta
+  (limites do item incluem respiro transparente) e a luz lia como
+  anel nítido saturado, não luz difusa.
+- **v0.8.1 (correção local, aguardando permissão para publicar):**
+  roda recolhida a 82% dos limites, dentro da borda preta visível,
+  barrinhas e filtro de PV 0 acompanhando o círculo visível; luz
+  em 4 camadas concêntricas translúcidas de amarelo claro, sem
+  núcleo/sombra, pulso suave nos elegíveis e fixa no ativo.
+  Auditoria/limpeza da etapa: função morta removida, comentários
+  desatualizados corrigidos, assinatura de indicadores v11.
+  Colapso/ícones/sem ☰/sem números da v0.8.0 confirmados no
+  reteste e mantidos. Falta reteste visual após publicar.
 - Estado nos metadados da
   cena como JSON atômico; toda escrita relê e valida o estado mais
   novo. Token apagado sai da iniciativa na reconciliação do mestre.
@@ -154,7 +168,7 @@ antigos nunca são apagados nos pushes):
   borda direita** só como pips clicáveis. Desselecionar fecha.
 - Clicar no número, digitar `-3`, `+2`, um valor ou `10/20`, Enter:
   cálculo automático e arco atualiza. Sinais −/+ nas pontas.
-- No mapa: uma única roda na borda interior do token com PV, PM,
+- No mapa: uma única roda dentro da borda preta do token com PV, PM,
   PA (laranja) e PAr (verde), cada arco com seu status, sem números
   sobre os arcos. PV em 0 escurece o token (imagem ainda visível).
 - Permissão: mestre edita todos; jogador edita só o token do qual é

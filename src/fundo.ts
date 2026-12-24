@@ -11,11 +11,12 @@ import {
 import {
   ESPESSURA_ARCO_RECURSO, ESTILO_ARCO_RECURSO, SETOR_ARCO_PM, SETOR_ARCO_PV,
   layoutEditorTela, fracao, normalizar, raioRodaIndicativa,
+  FRACAO_DIAMETRO_VISIVEL_TOKEN,
   segmentosArcosAcoes, type Recursos,
 } from "./recursos";
 import {
   adicionarParticipantes, agindoEfetivo, devePreservarFocoPainel,
-  ESTILO_LUZ_INICIATIVA, PERIODO_PULSO_LUZ_MS, PULSO_LUZ_MS, focoRecenteValido,
+  PERIODO_PULSO_LUZ_MS, PULSO_LUZ_MS, focoRecenteValido,
   geometriaLuzIniciativa, luzVisivel, normalizarCombate, opacidadePulsoSuave,
   participanteDe, participantesSumidos, podeComandar,
   removerParticipantes,
@@ -53,13 +54,14 @@ async function indicadoresDoToken(
   const cx = (limites.min.x + limites.max.x) / 2;
   const cy = (limites.min.y + limites.max.y) / 2;
   const largura = limites.max.x - limites.min.x;
-  // Roda indicativa única na borda interior do token (v0.8.0):
-  // PV/PM/PA/PAr no mesmo raio, face externa encostando na borda.
+  // Roda indicativa única dentro da borda preta do token (v0.8.1):
+  // PV/PM/PA/PAr no mesmo raio recolhido (82% dos limites, que têm
+  // respiro transparente ao redor do círculo visível).
   const raio = raioRodaIndicativa(largura);
   const visivel = token.visible;
-  // v10: força redesenho — roda interna, sem números PV/PM no mapa
-  // e luz amarela um nível para dentro dos arcos de status.
-  const sig = (extra: string) => ["v10", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  // v11: força redesenho — roda recolhida para dentro da borda
+  // preta e luz difusa em camadas, sem anel nítido saturado.
+  const sig = (extra: string) => ["v11", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const camadaBase = Date.now();
   const marcar = (construtor: Construtor, papel: string, assinatura: string, camada = 20): Item =>
@@ -107,27 +109,25 @@ async function indicadoresDoToken(
   // PV 0: só token escurecido, imagem ainda visível (decisão do usuário:
   // recurso removido por decisão do usuário).
   if (r.pv === 0) {
-    itens.push(marcar(buildShape().shapeType("CIRCLE").width(largura).height(largura)
+    itens.push(marcar(buildShape().shapeType("CIRCLE").width(largura * FRACAO_DIAMETRO_VISIVEL_TOKEN).height(largura * FRACAO_DIAMETRO_VISIVEL_TOKEN)
       .position({ x: cx, y: cy })
       .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte"), 15));
   }
   }
 
-  // Luz de iniciativa: anel amarelo contínuo um nível para dentro
-  // da roda de status, sobre a imagem. Elegíveis pulsam suavemente;
-  // selecionar o ativo mantém a luz só nele, fixa, sem pulsar.
+  // Luz de iniciativa: faixa amarela difusa um nível para dentro
+  // da roda de status, sobre a imagem — camadas largas translúcidas
+  // que se somam e desvanecem, sem núcleo nítido nem sombra.
+  // Elegíveis pulsam suavemente; selecionar o ativo mantém a luz só
+  // nele, fixa, sem pulsar.
   if (luz) {
     const g = geometriaLuzIniciativa(largura, luz.agindo);
-    itens.push(arco("iniciativa-luz", 0, 360, ESTILO_LUZ_INICIATIVA.sombra,
-      g.espessuraSombra, sig(`iniciativa-luz-sombra-${luz.grupo}-${luz.agindo}`),
-      g.raio, g.traco, g.opacidadeSombra, 4));
-    itens.push(arco("iniciativa-luz", 0, 360, ESTILO_LUZ_INICIATIVA.halo,
-      g.espessuraHalo, sig(`iniciativa-luz-halo-${luz.grupo}-${luz.agindo}`),
-      g.raio, g.traco, g.opacidadeHalo, 5));
-    itens.push(arco("iniciativa-luz", 0, 360,
-      luz.agindo ? ESTILO_LUZ_INICIATIVA.nucleoAgindo : ESTILO_LUZ_INICIATIVA.nucleoElegivel,
-      g.espessuraNucleo, sig(`iniciativa-luz-nucleo-${luz.grupo}-${luz.agindo}`),
-      g.raio, g.traco, g.opacidadeNucleo, 6));
+    g.camadas.forEach((camada, indice) => {
+      itens.push(arco("iniciativa-luz", 0, 360, camada.cor,
+        camada.espessura,
+        sig(`iniciativa-luz-camada${indice}-${luz.grupo}-${luz.agindo}`),
+        camada.raio, g.traco, camada.opacidade, 4 + indice));
+    });
   }
   return itens;
 }
@@ -302,12 +302,10 @@ async function reconciliarUmaVez() {
     const agindo = marca.assinatura.endsWith("-true");
     // Ativo selecionado: luz amarela fixa, sem pulsar.
     if (agindo) continue;
-    const g = geometriaLuzIniciativa(0, agindo);
-    const camada = marca.assinatura.includes("iniciativa-luz-sombra")
-      ? { forte: g.opacidadeSombra, fraca: g.opacidadeSombraFraca }
-      : marca.assinatura.includes("iniciativa-luz-halo")
-        ? { forte: g.opacidadeHalo, fraca: g.opacidadeHaloFraca }
-        : { forte: g.opacidadeNucleo, fraca: g.opacidadeNucleoFraca };
+    const g = geometriaLuzIniciativa(140, agindo);
+    const indice = Number(/iniciativa-luz-camada(\d+)/.exec(marca.assinatura)?.[1] ?? 0);
+    const camadaLuz = g.camadas[Math.min(indice, g.camadas.length - 1)];
+    const camada = { forte: camadaLuz.opacidade, fraca: camadaLuz.opacidadeFraca };
     const existente = mapaExistentes.get(k);
     const idFinal = existente && existente.type === novo.type ? existente.id : novo.id;
     novosAneis.set(idFinal, camada);

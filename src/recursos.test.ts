@@ -69,11 +69,14 @@ import {
   ESPESSURA_ARCO_RECURSO, SETOR_ARCO_PA, SETOR_ARCO_PAR, SETOR_ARCO_PM,
   SETOR_ARCO_PV, layoutEditorTela, raioRodaIndicativa,
 } from "./recursos";
-describe("v0.8.0: roda indicativa única na borda interior", () => {
-  it("face externa do arco encosta na borda, sem atravessar vizinhos", () => {
+describe("v0.8.1: roda indicativa dentro da borda preta", () => {
+  it("face externa recolhida a 82% dos limites, por dentro da borda", () => {
     for (const largura of [70, 140, 280]) {
-      expect(raioRodaIndicativa(largura) + ESPESSURA_ARCO_RECURSO / 2)
-        .toBeCloseTo(largura / 2);
+      const faceExterna = raioRodaIndicativa(largura) + ESPESSURA_ARCO_RECURSO / 2;
+      expect(faceExterna).toBeCloseTo((largura * 0.82) / 2);
+      // Bem por dentro dos limites do item (respiro transparente):
+      // ancorar neles punha os arcos por fora da borda preta.
+      expect(faceExterna).toBeLessThan(largura / 2 - largura * 0.05);
     }
   });
   it("setores PV/PA/PAr/PM não se sobrepõem na mesma roda", () => {
@@ -83,12 +86,13 @@ describe("v0.8.0: roda indicativa única na borda interior", () => {
     expect(SETOR_ARCO_PAR.fim).toBeLessThan(SETOR_ARCO_PM.fim);
     expect(SETOR_ARCO_PM.fim).toBeLessThan(SETOR_ARCO_PM.inicio);
   });
-  it("barrinhas sobre a roda interna, PM acima do menu nativo", () => {
+  it("barrinhas sobre a roda recolhida, PM acima do menu nativo", () => {
     const pos = layoutEditorTela({ x: 400, y: 300 }, 70, 1);
-    expect(pos.pv).toEqual({ x: 400, y: 300 - 70 + 4 });
-    expect(pos.pm).toEqual({ x: 400, y: 300 + 70 - 12 });
-    expect(pos.pm.y + 9).toBeLessThan(300 + 70);
-    expect(pos.acoes).toEqual({ x: 400 + 70 - 4, y: 300 });
+    const r = 70 * 0.82;
+    expect(pos.pv).toEqual({ x: 400, y: 300 - r + 4 });
+    expect(pos.pm).toEqual({ x: 400, y: 300 + r - 12 });
+    expect(pos.pm.y + 9).toBeLessThan(300 + r);
+    expect(pos.acoes).toEqual({ x: 400 + r - 4, y: 300 });
   });
 });
 

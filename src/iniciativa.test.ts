@@ -252,16 +252,27 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
     expect(revisaoAceita(4, 5)).toBe(false);
   });
 
-  it("luz um nível para dentro da roda de status, sobre a imagem", () => {
+  it("luz difusa um nível para dentro da roda recolhida, sobre a imagem", () => {
     for (const largura of [70, 140, 280]) {
       for (const agindo of [false, true]) {
         const g = geometriaLuzIniciativa(largura, agindo);
-        // Roda de status: face externa na borda, interna a -7.
-        expect(g.raioArcos + 3.5).toBeCloseTo(largura / 2);
-        // Luz inteira dentro do token e antes dos arcos.
-        expect(g.raioExterno).toBeLessThan(largura / 2 - 7);
+        // Roda de status recolhida: face externa a 82% dos limites.
+        expect(g.raioArcos + 3.5).toBeCloseTo((largura * 0.82) / 2);
+        // Faixa difusa inteira dentro do token e antes dos arcos.
+        expect(g.raioExterno).toBeLessThan(g.raioArcos - 3.5);
         expect(g.raioInterno).toBeGreaterThan(0);
-        expect(g.raio + g.espessuraSombra / 2).toBeLessThanOrEqual(largura / 2 - 7);
+        expect(g.camadas).toHaveLength(4);
+        for (const camada of g.camadas) {
+          expect(camada.raio + camada.espessura / 2)
+            .toBeLessThanOrEqual(g.raioExterno + 0.001);
+          // Nenhuma camada é núcleo nítido: tudo translúcido.
+          expect(camada.opacidade).toBeLessThanOrEqual(0.26);
+        }
+        // Da mais larga/fraca à mais estreita: soma = brilho difuso.
+        for (let i = 1; i < g.camadas.length; i++) {
+          expect(g.camadas[i].espessura).toBeLessThan(g.camadas[i - 1].espessura);
+          expect(g.camadas[i].opacidade).toBeGreaterThan(g.camadas[i - 1].opacidade);
+        }
       }
     }
   });
@@ -271,54 +282,43 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
     expect(geometriaLuzIniciativa(140, true).traco).toEqual([]);
     const elegivel = geometriaLuzIniciativa(140, false);
     const agindo = geometriaLuzIniciativa(140, true);
-    // Quadros curtos interpolando um período calmo: nada de liga/desliga.
+    const camada = elegivel.camadas[3];
     expect(PULSO_LUZ_MS).toBeLessThanOrEqual(150);
     expect(PERIODO_PULSO_LUZ_MS).toBeGreaterThanOrEqual(1400);
-    expect(opacidadePulsoSuave(elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, 0))
-      .toBeCloseTo(elegivel.opacidadeNucleo);
-    expect(opacidadePulsoSuave(elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, 0.5))
-      .toBeCloseTo(elegivel.opacidadeNucleoFraca);
+    expect(opacidadePulsoSuave(camada.opacidade, camada.opacidadeFraca, 0))
+      .toBeCloseTo(camada.opacidade);
+    expect(opacidadePulsoSuave(camada.opacidade, camada.opacidadeFraca, 0.5))
+      .toBeCloseTo(camada.opacidadeFraca);
     const quarto = opacidadePulsoSuave(
-      elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, 0.25);
-    expect(quarto).toBeLessThan(elegivel.opacidadeNucleo);
-    expect(quarto).toBeGreaterThan(elegivel.opacidadeNucleoFraca);
-    // Passos vizinhos mudam pouco: pulsação suave, não dura.
+      camada.opacidade, camada.opacidadeFraca, 0.25);
+    expect(quarto).toBeLessThan(camada.opacidade);
+    expect(quarto).toBeGreaterThan(camada.opacidadeFraca);
     const passo = PERIODO_PULSO_LUZ_MS / PULSO_LUZ_MS;
-    let anterior = opacidadePulsoSuave(
-      elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, 0);
+    let anterior = opacidadePulsoSuave(camada.opacidade, camada.opacidadeFraca, 0);
     for (let i = 1; i <= passo; i++) {
       const atual = opacidadePulsoSuave(
-        elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, i / passo);
+        camada.opacidade, camada.opacidadeFraca, i / passo);
       expect(Math.abs(atual - anterior)).toBeLessThan(0.08);
       anterior = atual;
     }
-    // Agindo/selecionado não pulsa: geometria fraca = forte (fixa).
-    expect(agindo.opacidadeNucleoFraca).toBe(agindo.opacidadeNucleo);
-    expect(agindo.opacidadeHaloFraca).toBe(agindo.opacidadeHalo);
-    expect(agindo.opacidadeNucleo).toBeGreaterThan(elegivel.opacidadeNucleo);
+    // Agindo/selecionado não pulsa: cada camada fraca = forte (fixa),
+    // um pouco mais presente que a do elegível, ainda difusa.
+    agindo.camadas.forEach((c, i) => {
+      expect(c.opacidadeFraca).toBe(c.opacidade);
+      expect(c.opacidade).toBeGreaterThan(elegivel.camadas[i].opacidade);
+      expect(c.opacidade).toBeLessThanOrEqual(0.26);
+    });
   });
 
-  it("anel amarelo saturado semitransparente, sem confundir com o grid", () => {
-    for (const cor of [ESTILO_LUZ_INICIATIVA.halo,
-      ESTILO_LUZ_INICIATIVA.nucleoElegivel, ESTILO_LUZ_INICIATIVA.nucleoAgindo]) {
-      expect(["#ffe9a8", "#fff3c4", "#ffffff"]).not.toContain(cor);
+  it("amarelo claro translúcido, sem saturado nítido nem sombra", () => {
+    for (const cor of ESTILO_LUZ_INICIATIVA.camadas) {
+      expect(["#ffd21f", "#ffe14d", "#ffcf1f", "#1a1200"]).not.toContain(cor);
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16));
       expect(r).toBeGreaterThan(240);
-      expect(g).toBeGreaterThan(190);
-      expect(b).toBeLessThan(90);
+      expect(g).toBeGreaterThan(200);
+      // Azul presente = amarelo claro/pastel, não saturado duro.
+      expect(b).toBeGreaterThan(80);
     }
-    const elegivel = geometriaLuzIniciativa(140, false);
-    const agindo = geometriaLuzIniciativa(140, true);
-    for (const geo of [elegivel, agindo]) {
-      expect(geo.opacidadeHalo).toBeGreaterThan(0.35);
-      expect(geo.opacidadeHalo).toBeLessThan(0.65);
-      expect(geo.opacidadeNucleo).toBeGreaterThan(0.8);
-      expect(geo.opacidadeNucleo).toBeLessThanOrEqual(0.95);
-    }
-    expect(agindo.espessuraNucleo).toBeGreaterThan(elegivel.espessuraNucleo);
-    expect(agindo.opacidadeHalo).toBeGreaterThan(elegivel.opacidadeHalo);
-    expect(elegivel.espessuraHalo).toBeGreaterThanOrEqual(10);
-    expect(elegivel.espessuraNucleo).toBeGreaterThanOrEqual(4.5);
   });
 });
 
