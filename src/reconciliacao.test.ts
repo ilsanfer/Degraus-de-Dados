@@ -15,7 +15,7 @@ describe("limpeza de indicadores antigos", () => {
     expect(marcaObsoleta({ tokenId: "t1" })).toBe(true);
   });
   it("papéis atuais não são obsoletos", () => {
-    for (const papel of ["pv-trilha", "pv-arco", "pm-trilha", "pm-arco", "pv-numero", "pm-numero", "pa-pip", "par-pip", "morte-filtro"]) {
+    for (const papel of ["pv-trilha", "pv-arco", "pm-trilha", "pm-arco", "pv-numero", "pm-numero", "pa-pip", "par-pip", "morte-filtro", "iniciativa-circulo"]) {
       expect(marcaObsoleta({ tokenId: "t1", papel, assinatura: "v5" })).toBe(false);
     }
   });

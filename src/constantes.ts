@@ -1,8 +1,10 @@
 export const ID = "com.degraus-de-dados.recursos";
 export const CHAVE_RECURSOS = `${ID}/recursos`;
 export const CHAVE_INDICADOR = `${ID}/indicador`;
+/** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
+export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
 
-export const VERSAO = "0.3.6";
+export const VERSAO = "0.4.0";
 
 /**
  * Editor aprovado (v0.3.5, auditoria v0.3.6 sem mudar design):

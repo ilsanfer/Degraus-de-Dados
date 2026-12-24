@@ -46,3 +46,64 @@ button.expandir{width:16px;height:16px;padding:0;cursor:pointer;font-size:11px;f
 .secundarios select{flex:1;min-width:0;height:20px;padding:0 4px;font-size:11px;font-weight:700;
  color:#fff;background:#120b22;border:1px solid #6b529e;border-radius:9px}
 .secundarios button.expandir{flex:0 0 16px}
+
+/* Painel de iniciativa (Etapa 2): minimalista, semitransparente com
+   contraste garantido, cabeçalho fixo e linhas baixas para caber o
+   máximo antes de rolar. */
+body.painel-iniciativa { background: rgba(16,12,28,.88); overflow: hidden; }
+.painel { display:flex; flex-direction:column; height:100vh; }
+.topo { flex:0 0 auto; padding:8px 10px 6px; border-bottom:1px solid rgba(255,255,255,.14);
+  background:rgba(24,18,42,.72); }
+.titulo { display:flex; justify-content:space-between; align-items:baseline; gap:8px;
+  font-size:13px; font-weight:800; letter-spacing:.02em; }
+.estado-combate { font-size:12px; font-weight:600; color:#d8ccff; text-align:right; }
+.controles, .acoes-turno { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+button.controle { min-height:28px; padding:3px 9px; font-size:12px; font-weight:700; cursor:pointer;
+  color:#fff; background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:8px; }
+button.controle:hover:not(:disabled) { background:rgba(255,255,255,.20); }
+button.controle:disabled { opacity:.38; cursor:default; }
+button.controle.principal { background:#5b3ea8; border-color:#8a6fe0; }
+button.controle.passar { background:rgba(46,160,90,.55); border-color:rgba(120,255,180,.5); flex:1; }
+button.controle.perder { background:rgba(180,50,60,.55); border-color:rgba(255,150,150,.5); flex:1; }
+.segmentado { display:inline-flex; border:1px solid rgba(255,255,255,.22); border-radius:8px; overflow:hidden; }
+button.segmento { min-height:28px; padding:3px 9px; font-size:12px; font-weight:700; cursor:pointer;
+  color:#cfc3ee; background:transparent; border:0; }
+button.segmento.ativo { background:#ffd166; color:#241640; }
+button.segmento:disabled { opacity:.38; cursor:default; }
+.dica-turno { margin-top:6px; font-size:11.5px; color:#d8ccff; }
+.mensagem { margin-top:6px; font-size:12px; color:#ffd166; }
+.lista-combate { flex:1; overflow-y:auto; padding:6px 10px 10px; scrollbar-width:thin; }
+.grupo { margin-top:8px; }
+.grupo h2 { position:sticky; top:-6px; display:flex; align-items:baseline; gap:7px;
+  margin:0; padding:4px 2px; font-size:12px; text-transform:uppercase; letter-spacing:.06em;
+  background:rgba(16,12,28,.92); color:#e9e2ff; }
+.grupo.detem h2 { color:#ffd166; }
+.contador { font-size:11px; font-weight:600; text-transform:none; letter-spacing:0; color:#b9a9e8; }
+.selo { font-size:10px; font-weight:800; text-transform:none; letter-spacing:0;
+  padding:1px 6px; border-radius:7px; background:#ffd166; color:#241640; }
+.linha-participante { display:flex; align-items:center; gap:7px; min-height:30px; padding:2px 6px;
+  border-radius:8px; cursor:pointer; border:1px solid transparent; }
+.linha-participante:hover { background:rgba(255,255,255,.07); }
+.linha-participante.selecionado { border-color:rgba(255,209,102,.65); background:rgba(255,209,102,.10); }
+.linha-participante.estado-ja-agiu { opacity:.45; }
+.linha-participante.estado-agindo { background:rgba(255,209,102,.16); }
+.retrato { flex:0 0 24px; width:24px; height:24px; border-radius:50%; object-fit:cover;
+  background:#2a1a4a; border:1px solid rgba(255,255,255,.25); }
+.retrato-letra { display:flex; align-items:center; justify-content:center;
+  font-size:12px; font-weight:800; color:#ffd166; }
+.linha-participante .nome { flex:1; min-width:0; font-size:13px; font-weight:600;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.linha-participante .estado { flex:0 0 auto; font-size:11px; color:#cfc3ee; }
+.estado-pode-agir .estado, .estado-agindo .estado { color:#ffd166; font-weight:800; }
+button.mini { flex:0 0 24px; width:24px; height:24px; padding:0; font-size:13px; font-weight:800;
+  cursor:pointer; color:#fff; background:rgba(255,255,255,.10);
+  border:1px solid rgba(255,255,255,.20); border-radius:7px; }
+button.mini:hover { background:rgba(255,255,255,.22); }
+.vazio { font-size:12px; color:#a894d8; padding:2px 6px; }
+.vazio.grande { font-size:12.5px; line-height:1.5; padding:8px 6px; }
+.historico { margin:10px 0 0; padding:6px 8px 6px 22px; font-size:11px; color:#a894d8;
+  border-top:1px solid rgba(255,255,255,.10); }
+.opcoes { margin-top:10px; border-top:1px solid rgba(255,255,255,.10); padding-top:7px; }
+.opcoes summary { font-size:12px; font-weight:800; cursor:pointer; color:#d8ccff; }
+.opcoes p { margin-top:6px; font-size:12px; }
+.opcoes .linha { margin-top:7px; flex-wrap:wrap; }

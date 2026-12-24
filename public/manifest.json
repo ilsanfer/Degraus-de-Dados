@@ -1,17 +1,17 @@
 {
   "action": {
-    "height": 320,
+    "height": 640,
     "icon": "/Degraus-de-Dados/icon.svg",
-    "popover": "/Degraus-de-Dados/index.html?v=0.3.6",
-    "title": "Degraus de Dados — Recursos",
-    "width": 340
+    "popover": "/Degraus-de-Dados/index.html?v=0.4.0",
+    "title": "Degraus de Dados — Iniciativa",
+    "width": 380
   },
   "author": "Degraus de Dados",
-  "background_url": "/Degraus-de-Dados/background.html?v=0.3.6",
-  "description": "PV, PM, PA e PAr editáveis direto no token. Etapa 1.",
+  "background_url": "/Degraus-de-Dados/background.html?v=0.4.0",
+  "description": "Recursos editáveis no token e iniciativa dinâmica por grupos. Etapas 1 e 2.",
   "homepage_url": "https://github.com/ilsanfer/Degraus-de-Dados",
   "icon": "/Degraus-de-Dados/icon.svg",
   "manifest_version": 1,
-  "name": "Degraus de Dados — Recursos",
-  "version": "0.3.6"
+  "name": "Degraus de Dados",
+  "version": "0.4.0"
 }

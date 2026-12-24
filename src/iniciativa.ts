@@ -1,0 +1,369 @@
+/**
+ * Etapa 2 — iniciativa dinâmica por grupos (lógica pura, sem Owlbear).
+ *
+ * A posse da iniciativa é do GRUPO, não uma ordem numérica: vários
+ * círculos = grupo escolhendo quem age; um círculo = token agindo;
+ * nenhum = já agiu, grupo sem iniciativa ou fora de combate.
+ * Passar iniciativa mantém a escolha no mesmo grupo; perder entrega ao
+ * outro. Quem detém a nova rodada é decidido pelo último token da
+ * rodada anterior: passar mantém o grupo dele, perder entrega ao outro.
+ */
+
+export type Grupo = "aliados" | "ameacas";
+export type FaseCombate = "preparando" | "combate" | "encerrado";
+export type ModoConcluir = "passar" | "perder";
+
+export interface Participante {
+  tokenId: string;
+  grupo: Grupo;
+  agiu: boolean;
+}
+
+/** Foto do núcleo do estado, para o voltar turno desfazer a transição. */
+export interface FotoCombate {
+  fase: FaseCombate;
+  rodada: number;
+  detentor: Grupo | null;
+  agindoId: string | null;
+  participantes: Participante[];
+}
+
+export interface Combate extends FotoCombate {
+  versao: 1;
+  /** Revisão monotônica da escrita (quem grava incrementa relendo). */
+  revisao: number;
+  /** Histórico curto e legível das últimas transições, com motivo. */
+  historico: string[];
+  /** Pilha de fotos para voltar turno (limitada). */
+  pilha: FotoCombate[];
+}
+
+export const COMBATE_VAZIO: Combate = {
+  versao: 1,
+  fase: "preparando",
+  rodada: 1,
+  detentor: null,
+  agindoId: null,
+  participantes: [],
+  revisao: 0,
+  historico: [],
+  pilha: [],
+};
+
+const MAX_HISTORICO = 12;
+const MAX_PILHA = 24;
+const MAX_PARTICIPANTES = 200;
+
+export const outroGrupo = (g: Grupo): Grupo => (g === "aliados" ? "ameacas" : "aliados");
+export const rotuloGrupo = (g: Grupo) => (g === "aliados" ? "Aliados" : "Ameaças");
+
+const grupoValido = (v: unknown): v is Grupo => v === "aliados" || v === "ameacas";
+const faseValida = (v: unknown): v is FaseCombate =>
+  v === "preparando" || v === "combate" || v === "encerrado";
+
+function normalizarParticipantes(bruto: unknown): Participante[] {
+  if (!Array.isArray(bruto)) return [];
+  const vistos = new Set<string>();
+  const saida: Participante[] = [];
+  for (const item of bruto) {
+    if (!item || typeof item !== "object") continue;
+    const p = item as Partial<Participante>;
+    if (typeof p.tokenId !== "string" || !p.tokenId || vistos.has(p.tokenId)) continue;
+    if (!grupoValido(p.grupo)) continue;
+    vistos.add(p.tokenId);
+    saida.push({ tokenId: p.tokenId, grupo: p.grupo, agiu: p.agiu === true });
+    if (saida.length >= MAX_PARTICIPANTES) break;
+  }
+  return saida;
+}
+
+function normalizarFoto(bruto: unknown): FotoCombate | null {
+  if (!bruto || typeof bruto !== "object") return null;
+  const b = bruto as Partial<FotoCombate>;
+  const participantes = normalizarParticipantes(b.participantes);
+  const detentor = grupoValido(b.detentor) ? b.detentor : null;
+  const fase = faseValida(b.fase) ? b.fase : "preparando";
+  const rodadaBruta = Math.round(Number(b.rodada));
+  const rodada = Number.isFinite(rodadaBruta) ? Math.max(1, Math.min(999, rodadaBruta)) : 1;
+  // Agindo só existe em combate, no grupo detentor e sem ter agido.
+  const agindo = participantes.find((p) => p.tokenId === b.agindoId);
+  const agindoId =
+    fase === "combate" && agindo && detentor && agindo.grupo === detentor && !agindo.agiu
+      ? agindo.tokenId
+      : null;
+  return { fase, rodada, detentor: fase === "combate" ? detentor : null, agindoId, participantes };
+}
+
+/** Aceita objeto, string JSON (forma gravada) ou lixo: sempre devolve válido. */
+export function normalizarCombate(bruto: unknown): Combate {
+  let valor = bruto;
+  if (typeof bruto === "string") {
+    try { valor = JSON.parse(bruto); } catch { valor = null; }
+  }
+  const foto = normalizarFoto(valor) ?? {
+    fase: "preparando" as FaseCombate, rodada: 1, detentor: null, agindoId: null, participantes: [],
+  };
+  const b = (valor && typeof valor === "object" ? valor : {}) as Partial<Combate>;
+  const revisaoBruta = Math.round(Number(b.revisao));
+  const historico = Array.isArray(b.historico)
+    ? b.historico.filter((h): h is string => typeof h === "string" && !!h).slice(-MAX_HISTORICO)
+    : [];
+  const pilha = Array.isArray(b.pilha)
+    ? b.pilha.map(normalizarFoto).filter((f): f is FotoCombate => f !== null).slice(-MAX_PILHA)
+    : [];
+  return {
+    versao: 1,
+    ...foto,
+    revisao: Number.isFinite(revisaoBruta) ? Math.max(0, revisaoBruta) : 0,
+    historico,
+    pilha,
+  };
+}
+
+export const serializarCombate = (c: Combate) => JSON.stringify(c);
+
+const fotoDe = (c: FotoCombate): FotoCombate => ({
+  fase: c.fase,
+  rodada: c.rodada,
+  detentor: c.detentor,
+  agindoId: c.agindoId,
+  participantes: c.participantes.map((p) => ({ ...p })),
+});
+
+/** Aplica transição registrando foto anterior e motivo no histórico. */
+function transitar(c: Combate, foto: FotoCombate, motivo: string): Combate {
+  return {
+    versao: 1,
+    ...fotoDe(foto),
+    revisao: c.revisao,
+    historico: [...c.historico, motivo].slice(-MAX_HISTORICO),
+    pilha: [...c.pilha, fotoDe(c)].slice(-MAX_PILHA),
+  };
+}
+
+export const participanteDe = (c: Combate, tokenId: string) =>
+  c.participantes.find((p) => p.tokenId === tokenId);
+
+export const elegiveis = (c: Combate, grupo: Grupo) =>
+  c.participantes.filter((p) => p.grupo === grupo && !p.agiu);
+
+export function contadores(c: Combate, grupo: Grupo) {
+  const doGrupo = c.participantes.filter((p) => p.grupo === grupo);
+  return { podemAgir: doGrupo.filter((p) => !p.agiu).length, total: doGrupo.length };
+}
+
+/** Círculo visível: elegível do grupo detentor; com agindo, só ele. */
+export function circuloVisivel(c: Combate, tokenId: string): boolean {
+  if (c.fase !== "combate" || !c.detentor) return false;
+  const p = participanteDe(c, tokenId);
+  if (!p || p.grupo !== c.detentor || p.agiu) return false;
+  return c.agindoId === null || c.agindoId === tokenId;
+}
+
+export type EstadoParticipante = "agindo" | "pode-agir" | "aguardando" | "ja-agiu" | "preparando";
+
+export function estadoParticipante(c: Combate, tokenId: string): EstadoParticipante {
+  const p = participanteDe(c, tokenId);
+  if (!p) return "preparando";
+  if (c.fase !== "combate") return "preparando";
+  if (p.agiu) return "ja-agiu";
+  if (c.agindoId === tokenId) return "agindo";
+  return p.grupo === c.detentor ? "pode-agir" : "aguardando";
+}
+
+export const ROTULO_ESTADO: Record<EstadoParticipante, string> = {
+  agindo: "agindo",
+  "pode-agir": "pode agir",
+  aguardando: "aguardando",
+  "ja-agiu": "já agiu",
+  preparando: "preparando",
+};
+
+/**
+ * Adiciona tokens selecionados, todos como Ameaças, sem duplicar e sem
+ * rebaixar quem já era Aliado. Reforço no meio do combate ficou fora
+ * desta etapa por decisão do usuário: em combate, token novo não entra.
+ */
+export function adicionarParticipantes(c: Combate, tokenIds: string[]): Combate | null {
+  const novos = [...new Set(tokenIds.filter((id) => typeof id === "string" && !!id))]
+    .filter((id) => !participanteDe(c, id));
+  if (!novos.length) return null;
+  if (c.fase === "combate") return null;
+  const foto = fotoDe(c);
+  if (foto.fase === "encerrado") {
+    foto.fase = "preparando";
+    foto.rodada = 1;
+    foto.detentor = null;
+    foto.agindoId = null;
+    foto.participantes = foto.participantes.map((p) => ({ ...p, agiu: false }));
+  }
+  foto.participantes = [
+    ...foto.participantes,
+    ...novos.map((tokenId) => ({ tokenId, grupo: "ameacas" as Grupo, agiu: false })),
+  ].slice(0, MAX_PARTICIPANTES);
+  return transitar(c, foto, `${novos.length} token(s) entraram como Ameaças`);
+}
+
+/**
+ * Evita beco sem saída: se o grupo detentor ficou sem elegível e o outro
+ * tem, a iniciativa vai para o outro. Devolve nota para o histórico.
+ */
+function corrigirDetentor(foto: FotoCombate): string {
+  if (foto.fase !== "combate" || !foto.detentor) return "";
+  const temElegivel = (g: Grupo) => foto.participantes.some((p) => p.grupo === g && !p.agiu);
+  if (temElegivel(foto.detentor)) return "";
+  const outro = outroGrupo(foto.detentor);
+  if (!temElegivel(outro)) return "";
+  foto.detentor = outro;
+  foto.agindoId = null;
+  return `; sem elegíveis, iniciativa com ${rotuloGrupo(outro)}`;
+}
+
+/** Mover de grupo mantém o "já agiu" da rodada (decisão do usuário). */
+export function moverParticipante(c: Combate, tokenId: string, grupo: Grupo): Combate | null {
+  const atual = participanteDe(c, tokenId);
+  if (!atual || atual.grupo === grupo) return null;
+  const foto = fotoDe(c);
+  foto.participantes = foto.participantes.map((p) =>
+    p.tokenId === tokenId ? { ...p, grupo } : p);
+  if (foto.agindoId === tokenId && grupo !== foto.detentor) foto.agindoId = null;
+  const nota = corrigirDetentor(foto);
+  return transitar(c, foto, `Token movido para ${rotuloGrupo(grupo)}${nota}`);
+}
+
+export function removerParticipantes(c: Combate, tokenIds: string[]): Combate | null {
+  const ids = new Set(tokenIds);
+  if (!c.participantes.some((p) => ids.has(p.tokenId))) return null;
+  const foto = fotoDe(c);
+  foto.participantes = foto.participantes.filter((p) => !ids.has(p.tokenId));
+  if (foto.agindoId && ids.has(foto.agindoId)) foto.agindoId = null;
+  const nota = corrigirDetentor(foto);
+  return transitar(c, foto, `Participante removido da iniciativa${nota}`);
+}
+
+/** Preparar ≠ iniciar: círculos só nascem aqui, com detentor explícito. */
+export function iniciarCombate(c: Combate, detentor: Grupo): Combate | null {
+  if (c.fase === "combate" || !c.participantes.length) return null;
+  if (!c.participantes.some((p) => p.grupo === detentor)) return null;
+  const foto: FotoCombate = {
+    fase: "combate",
+    rodada: 1,
+    detentor,
+    agindoId: null,
+    participantes: c.participantes.map((p) => ({ ...p, agiu: false })),
+  };
+  return transitar(c, foto, `Combate iniciado — iniciativa com ${rotuloGrupo(detentor)}`);
+}
+
+/** Reiniciar mantém participantes/grupos e volta à rodada 1. */
+export function reiniciarCombate(c: Combate): Combate | null {
+  if (!c.participantes.length) return null;
+  const emCombate = c.fase === "combate";
+  const detentor = emCombate
+    ? c.detentor ?? (c.participantes.some((p) => p.grupo === "aliados") ? "aliados" : "ameacas")
+    : null;
+  const foto: FotoCombate = {
+    fase: emCombate ? "combate" : "preparando",
+    rodada: 1,
+    detentor,
+    agindoId: null,
+    participantes: c.participantes.map((p) => ({ ...p, agiu: false })),
+  };
+  return transitar(c, foto, "Combate reiniciado na rodada 1");
+}
+
+/** Encerrar remove círculos e sai de combate, sem apagar participantes. */
+export function encerrarCombate(c: Combate): Combate | null {
+  if (c.fase === "encerrado") return null;
+  const foto: FotoCombate = {
+    fase: "encerrado",
+    rodada: c.rodada,
+    detentor: null,
+    agindoId: null,
+    participantes: c.participantes.map((p) => ({ ...p, agiu: false })),
+  };
+  return transitar(c, foto, "Combate encerrado");
+}
+
+/**
+ * Seleção é foco: selecionar elegível mantém o círculo só nele;
+ * desselecionar devolve os círculos ao grupo sem marcar "já agiu".
+ * Não entra na pilha do voltar turno (foco não é transição de turno).
+ */
+export function selecionarAgindo(c: Combate, tokenId: string | null): Combate | null {
+  if (c.fase !== "combate") return null;
+  if (tokenId === null) {
+    if (c.agindoId === null) return null;
+    return { ...c, agindoId: null };
+  }
+  const p = participanteDe(c, tokenId);
+  if (!p || p.grupo !== c.detentor || p.agiu || c.agindoId === tokenId) return null;
+  return { ...c, agindoId: tokenId };
+}
+
+/**
+ * Passar: termina o turno e o mesmo grupo continua escolhendo.
+ * Perder: termina o turno e o outro grupo escolhe.
+ * Se era o último da rodada, a rodada vira sozinha e o detentor da
+ * nova rodada segue a resposta dele (passar = grupo dele continua;
+ * perder = outro grupo abre). Grupo desejado sem elegível não cria
+ * beco: quem ainda pode agir fica com a iniciativa.
+ */
+export function concluirTurno(
+  c: Combate,
+  tokenId: string,
+  modo: ModoConcluir,
+  nome = "Token",
+): Combate | null {
+  if (c.fase !== "combate" || !c.detentor) return null;
+  const atual = participanteDe(c, tokenId);
+  if (!atual || atual.grupo !== c.detentor || atual.agiu) return null;
+  if (c.agindoId !== null && c.agindoId !== tokenId) return null;
+
+  const foto = fotoDe(c);
+  foto.participantes = foto.participantes.map((p) =>
+    p.tokenId === tokenId ? { ...p, agiu: true } : p);
+  foto.agindoId = null;
+  const desejado = modo === "passar" ? atual.grupo : outroGrupo(atual.grupo);
+  const verbo = modo === "passar" ? "passou a iniciativa" : "perdeu a iniciativa";
+
+  if (foto.participantes.every((p) => p.agiu)) {
+    foto.rodada = Math.min(999, foto.rodada + 1);
+    foto.participantes = foto.participantes.map((p) => ({ ...p, agiu: false }));
+    foto.detentor = foto.participantes.some((p) => p.grupo === desejado)
+      ? desejado
+      : outroGrupo(desejado);
+    return transitar(c, foto,
+      `Rodada ${foto.rodada} — ${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor)}`);
+  }
+
+  foto.detentor = desejado;
+  const nota = corrigirDetentor(foto);
+  return transitar(c, foto,
+    `${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor ?? desejado)}${nota}`);
+}
+
+/** Voltar turno desfaz a última transição, inclusive a virada de rodada. */
+export function voltarTurno(c: Combate): Combate | null {
+  const anterior = c.pilha[c.pilha.length - 1];
+  if (!anterior) return null;
+  return {
+    versao: 1,
+    ...fotoDe(anterior),
+    revisao: c.revisao,
+    historico: [...c.historico, "Voltou o turno"].slice(-MAX_HISTORICO),
+    pilha: c.pilha.slice(0, -1),
+  };
+}
+
+export interface QuemComanda { id: string; papel: "GM" | "PLAYER"; }
+
+/**
+ * Dono do token é quem detém a ficha (campo donoId dos recursos);
+ * sem dono, só o mestre. Mestre comanda todos. É trava de interface,
+ * revalidada na escrita — sem servidor não é segredo técnico.
+ */
+export function podeComandar(donoId: string | null, quem: QuemComanda): boolean {
+  if (quem.papel === "GM") return true;
+  return donoId !== null && donoId === quem.id;
+}

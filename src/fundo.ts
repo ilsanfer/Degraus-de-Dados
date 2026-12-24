@@ -7,6 +7,12 @@ import {
 import {
   layoutEditorTela, caixaTextoCentrado, fracao, normalizar, type Recursos,
 } from "./recursos";
+import {
+  adicionarParticipantes, circuloVisivel, concluirTurno, participanteDe,
+  podeComandar, removerParticipantes, rotuloGrupo, selecionarAgindo,
+  type Combate, type Grupo, type ModoConcluir,
+} from "./iniciativa";
+import { atualizarCombate, donoIdDoToken, lerCombate, quemAtual } from "./combate";
 import { marcaObsoleta, type MarcaIndicador as Marca } from "./reconciliacao";
 
 const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: number) => {
@@ -20,7 +26,11 @@ const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: n
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Construtor = any;
 
-async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
+async function indicadoresDoToken(
+  token: Item,
+  r: Recursos | null,
+  circulo: { grupo: Grupo; agindo: boolean } | null,
+): Promise<Item[]> {
   const limites = await OBR.scene.items.getItemBounds([token.id]);
   const cx = (limites.min.x + limites.max.x) / 2;
   const cy = (limites.min.y + limites.max.y) / 2;
@@ -41,10 +51,11 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
       .metadata({ [CHAVE_INDICADOR]: { tokenId: token.id, papel, assinatura } satisfies Marca })
       .build();
 
-  const arco = (papel: string, inicio: number, fim: number, cor: string, larguraLinha: number, assinatura: string) =>
-    marcar(buildCurve().points(pontosArco(cx, cy, raio, inicio, fim))
+  const arco = (papel: string, inicio: number, fim: number, cor: string, larguraLinha: number, assinatura: string, raioArco = raio) =>
+    marcar(buildCurve().points(pontosArco(cx, cy, raioArco, inicio, fim))
       .fillOpacity(0).strokeColor(cor).strokeOpacity(0.95).strokeWidth(larguraLinha).tension(0), papel, assinatura);
 
+  if (r) {
   // Trilhas + arcos de valor: PV por cima (vermelho), PM por baixo (azul).
   itens.push(arco("pv-trilha", 180, 360, "#3a2a55", 7, sig("pv-trilha")));
   if (r.pv > 0) itens.push(arco("pv-arco", 180, 180 + 180 * fracao(r.pv, r.pvMax), "#e5484d", 7, sig(`pv${r.pv}/${r.pvMax}`)));
@@ -79,6 +90,21 @@ async function indicadoresDoToken(token: Item, r: Recursos): Promise<Item[]> {
       .position({ x: cx, y: cy })
       .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte")));
   }
+  }
+
+  // Círculo de iniciativa (Etapa 2): anel dourado FORA dos arcos PV/PM e
+  // dos pips, forma distinta da seleção nativa. Agindo ganha segundo
+  // anel branco externo — estado não depende só de cor.
+  if (circulo) {
+    const raioCirculo = largura / 2 + 34;
+    const espessura = Math.max(4, largura / 28);
+    itens.push(arco("iniciativa-circulo", 0, 360, "#ffd166", espessura,
+      sig(`iniciativa-${circulo.grupo}-${circulo.agindo}`), raioCirculo));
+    if (circulo.agindo) {
+      itens.push(arco("iniciativa-circulo", 0, 360, "#ffffff", 2,
+        sig(`iniciativa-agindo-anel-${circulo.grupo}`), raioCirculo + 11));
+    }
+  }
   return itens;
 }
 
@@ -110,11 +136,30 @@ async function reconciliarUmaVez() {
   if (!(await OBR.scene.isReady())) return;
   if ((await OBR.player.getRole()) !== "GM") return; // só o mestre desenha, para não duplicar
   const todos = await OBR.scene.items.getItems<Item>();
-  const tokens = todos.filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_RECURSOS]);
+  const personagens = new Map(
+    todos.filter((i) => i.layer === "CHARACTER").map((i) => [i.id, i]));
+  // Token apagado não pode travar a rodada: participante sem token sai
+  // da iniciativa (só o cliente do mestre poda, como quem desenha).
+  let combate = await lerCombate();
+  const sumidos = combate.participantes
+    .filter((p) => !personagens.has(p.tokenId)).map((p) => p.tokenId);
+  if (sumidos.length) {
+    combate = await atualizarCombate((atual) => removerParticipantes(atual, sumidos))
+      ?? await lerCombate();
+  }
+  const tokens = [...personagens.values()].filter((i) =>
+    i.metadata[CHAVE_RECURSOS] || participanteDe(combate, i.id));
   const existentes = todos.filter((i) => i.metadata[CHAVE_INDICADOR]);
   const desejados: Item[] = [];
   for (const token of tokens) {
-    desejados.push(...await indicadoresDoToken(token, normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>)));
+    const recursos = token.metadata[CHAVE_RECURSOS]
+      ? normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>)
+      : null;
+    const participante = participanteDe(combate, token.id);
+    const circulo = participante && circuloVisivel(combate, token.id)
+      ? { grupo: participante.grupo, agindo: combate.agindoId === token.id }
+      : null;
+    desejados.push(...await indicadoresDoToken(token, recursos, circulo));
   }
   const chave = (i: Item) => {
     const m = i.metadata[CHAVE_INDICADOR] as Marca;
@@ -176,6 +221,32 @@ async function reconciliarUmaVez() {
 // disableClickAway: clicar numa barrinha não fecha as outras; quem fecha
 // é desselecionar o token.
 let ultimaSelecao = "";
+// Foco de iniciativa posto por ESTE cliente ao selecionar um elegível:
+// desselecionar devolve os círculos ao grupo sem marcar "já agiu".
+let focoLocal: string | null = null;
+
+async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
+  if (!(await OBR.scene.isReady())) return;
+  const combate = await lerCombate();
+  if (combate.fase !== "combate") { focoLocal = null; return; }
+  const unico = selecao?.length === 1 ? selecao[0] : null;
+  if (unico && circuloVisivel({ ...combate, agindoId: null }, unico)) {
+    const [token] = await OBR.scene.items.getItems<Item>([unico]);
+    const quem = await quemAtual();
+    if (token && podeComandar(donoIdDoToken(token), quem)) {
+      if (combate.agindoId !== unico) {
+        await atualizarCombate((atual) => selecionarAgindo(atual, unico));
+      }
+      focoLocal = unico;
+      return;
+    }
+  }
+  if (focoLocal && combate.agindoId === focoLocal && unico !== focoLocal) {
+    await atualizarCombate((atual) =>
+      atual.agindoId === focoLocal ? selecionarAgindo(atual, null) : null);
+  }
+  if (unico !== focoLocal) focoLocal = null;
+}
 
 async function fecharEditor() {
   await Promise.all(POPOVERS_EDITOR.map((id) =>
@@ -224,6 +295,7 @@ async function aoMudarSelecao(selecao: string[] | undefined) {
   const chave = (selecao ?? []).join(",");
   if (chave === ultimaSelecao) return;
   ultimaSelecao = chave;
+  await sincronizarFocoIniciativa(selecao);
   if (!selecao || selecao.length !== 1 || !(await OBR.scene.isReady())) {
     await fecharEditor();
     return;
@@ -236,7 +308,71 @@ async function aoMudarSelecao(selecao: string[] | undefined) {
   await abrirEditor(token);
 }
 
+async function concluirPeloMenu(token: Item, modo: ModoConcluir) {
+  const quem = await quemAtual();
+  if (!podeComandar(donoIdDoToken(token), quem)) {
+    await OBR.notification.show("Só o dono do token ou o mestre comanda este turno.", "WARNING");
+    return;
+  }
+  const novo = await atualizarCombate((atual) =>
+    concluirTurno(atual, token.id, modo, token.name || "Token"));
+  if (!novo) {
+    await OBR.notification.show(
+      "Este token não pode concluir o turno agora (sem iniciativa ou já agiu).", "WARNING");
+  }
+}
+
 OBR.onReady(async () => {
+  // Menu nativo do Owlbear: adicionar seleção à iniciativa (mestre),
+  // passar/perder do token selecionado e ☰ opções do plugin.
+  await OBR.contextMenu.create({
+    id: `${ID}/iniciativa-adicionar`,
+    icons: [{
+      icon: "/Degraus-de-Dados/icon.svg",
+      label: "Adicionar à iniciativa",
+      filter: { roles: ["GM"], every: [{ key: "layer", value: "CHARACTER" }] },
+    }],
+    onClick: async (contexto) => {
+      const ids = contexto.items.filter((i) => i.layer === "CHARACTER").map((i) => i.id);
+      const antes = await lerCombate();
+      const novo = await atualizarCombate((atual) => adicionarParticipantes(atual, ids));
+      if (novo) {
+        const entraram = novo.participantes.length - antes.participantes.length;
+        await OBR.notification.show(
+          `${entraram} token(s) entraram como Ameaças. Mova os personagens para Aliados no painel.`,
+          "SUCCESS");
+      } else if (antes.fase === "combate") {
+        await OBR.notification.show(
+          "Combate em andamento: reforço ainda não entra nesta etapa.", "WARNING");
+      } else {
+        await OBR.notification.show("Estes tokens já estão na iniciativa.", "INFO");
+      }
+      await OBR.action.open().catch(() => undefined);
+    },
+  });
+  for (const modo of ["passar", "perder"] as ModoConcluir[]) {
+    await OBR.contextMenu.create({
+      id: `${ID}/iniciativa-${modo}`,
+      icons: [{
+        icon: "/Degraus-de-Dados/icon.svg",
+        label: modo === "passar" ? "Passar iniciativa" : "Perder iniciativa",
+        filter: { max: 1, every: [{ key: "layer", value: "CHARACTER" }] },
+      }],
+      onClick: async (contexto) => {
+        const token = contexto.items.find((i) => i.layer === "CHARACTER");
+        if (token) await concluirPeloMenu(token, modo);
+      },
+    });
+  }
+  await OBR.contextMenu.create({
+    id: `${ID}/opcoes`,
+    icons: [{
+      icon: "/Degraus-de-Dados/icon.svg",
+      label: "☰ Opções do plugin",
+      filter: { every: [{ key: "layer", value: "CHARACTER" }] },
+    }],
+    onClick: async () => { await OBR.action.open().catch(() => undefined); },
+  });
   await OBR.contextMenu.create({
     id: `${ID}/editor`,
     icons: [{
@@ -253,5 +389,24 @@ OBR.onReady(async () => {
   OBR.player.onChange((jogador) => { aoMudarSelecao(jogador.selection); });
   await reconciliar();
   OBR.scene.items.onChange(() => { reconciliar(); });
+  // Iniciativa mudou: redesenha círculos, mostra a rodada no ícone da
+  // barra superior e avisa curto quando a rodada vira (automático não
+  // pode ser invisível).
+  let ultimaRodada: number | null = null;
+  const aoMudarCombate = async (combate: Combate) => {
+    await OBR.action.setBadgeText(
+      combate.fase === "combate" ? String(combate.rodada) : undefined,
+    ).catch(() => undefined);
+    if (ultimaRodada !== null && combate.fase === "combate"
+        && combate.rodada > ultimaRodada && combate.detentor) {
+      await OBR.notification.show(
+        `Rodada ${combate.rodada} — iniciativa com ${rotuloGrupo(combate.detentor)}`,
+        "INFO").catch(() => undefined);
+    }
+    ultimaRodada = combate.rodada;
+    reconciliar();
+  };
+  OBR.scene.onMetadataChange(() => { lerCombate().then(aoMudarCombate); });
+  lerCombate().then(aoMudarCombate).catch(() => undefined);
   OBR.scene.onReadyChange((pronta) => { if (pronta) reconciliar(); });
 });

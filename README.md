@@ -1,10 +1,35 @@
-# Degraus de Dados — Etapa 1: Recursos no token
+# Degraus de Dados — Recursos no token + Iniciativa dinâmica
 
 Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
-Etapa 1 aprovada na v0.3.5; v0.3.6 é auditoria/limpeza sem mudar
-comportamento nem design.
+Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
+Etapa 2 (iniciativa dinâmica) na v0.4.0, aguardando teste do usuário.
 
-## O que faz
+## Etapa 2 — Iniciativa dinâmica por grupos
+
+- Mestre seleciona os tokens, abre o menu nativo do Owlbear e usa
+  **Adicionar à iniciativa**: todos entram como **Ameaças**, sem
+  duplicar. Donos dos personagens e o mestre movem para **Aliados**
+  no painel (mover mantém o "já agiu"). Dono do token é quem detém a
+  ficha (`donoId` dos recursos) — não se pergunta dono de novo.
+- Painel na barra superior (ação do plugin), minimalista e
+  semitransparente: grupos fixos Aliados/Ameaças com contadores
+  "podem agir/total", retrato, nome e estado em texto. No topo:
+  **iniciar** (com escolha do grupo que abre), **reiniciar**,
+  **encerrar**, **passar turno** e **voltar turno** (desfaz inclusive
+  a virada automática de rodada).
+- **Círculo dourado** ao redor dos elegíveis do grupo com a
+  iniciativa; selecionar um mantém o círculo só nele (anel branco
+  extra); quem já agiu fica sem círculo até a próxima rodada.
+- **Passar iniciativa**: o mesmo grupo continua escolhendo.
+  **Perder iniciativa**: o outro grupo escolhe. Também pelo menu
+  nativo do token. Rodada vira sozinha quando todos agiram; quem abre
+  a nova rodada depende do último token (passar = grupo dele continua,
+  perder = outro grupo abre). Aviso curto e rodada no ícone superior.
+- Sem reforço no meio do combate nesta etapa. Estado nos metadados da
+  cena como JSON atômico; toda escrita relê e valida o estado mais
+  novo. Token apagado sai da iniciativa na reconciliação do mestre.
+
+## Etapa 1 — O que faz
 
 - Selecionar um token abre três barrinhas minimalistas sem descrições,
   exatamente sobre os números representativos do mapa: **PV acima**
@@ -34,11 +59,14 @@ quase simultâneas não se sobrescreverem com valor velho.
 
 - `src/recursos.ts` — lógica pura (cálculo, pips, permissão, layout).
 - `src/editor.ts` — três barrinhas (`?parte=pv|pm|acoes`) + ☰.
-- `src/fundo.ts` — seleção abre barrinhas; só o cliente do mestre
+- `src/fundo.ts` — seleção abre barrinhas e foca o círculo; menu
+  nativo (adicionar/passar/perder/☰ opções); só o cliente do mestre
   desenha indicadores (sem mestre na sala, indicadores não redesenham).
 - `src/reconciliacao.ts` — papéis válidos; item antigo/malformado é
   apagado na reconciliação.
-- `src/painel.ts` — painel da ação: instruções, ativar/remover.
+- `src/iniciativa.ts` — máquina de estados pura da iniciativa.
+- `src/combate.ts` — estado nos metadados da cena; escrita relê/valida.
+- `src/painel.ts` — painel da ação: combate + ☰ opções (recursos).
 - `src/constantes.ts` — versão e dimensões aprovadas. Ao subir versão,
   atualizar também `public/manifest.json` e `package.json`
   (teste `versao.test.ts` trava divergência/cache velho).
