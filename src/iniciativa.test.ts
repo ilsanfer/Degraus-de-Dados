@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   COMBATE_VAZIO, ESTILO_LUZ_INICIATIVA, JANELA_PRESERVAR_FOCO_MS,
-  PULSO_LUZ_MS, adicionarParticipantes, concluirTurno, contadores,
-  devePreservarFocoPainel, encerrarCombate, opacidadePulso,
+  PERIODO_PULSO_LUZ_MS, PULSO_LUZ_MS, adicionarParticipantes, concluirTurno, contadores,
+  devePreservarFocoPainel, encerrarCombate, opacidadePulsoSuave,
   estadoParticipante, focoRecenteValido, geometriaLuzIniciativa,
   iniciarCombate, luzVisivel, moverParticipante, normalizarCombate,
   podeComandar, reiniciarCombate, removerParticipantes, revisaoAceita,
@@ -252,44 +252,56 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
     expect(revisaoAceita(4, 5)).toBe(false);
   });
 
-  it("luz fica entre a borda do token e os arcos PV/PM, sem passar", () => {
+  it("luz um nível para dentro da roda de status, sobre a imagem", () => {
     for (const largura of [70, 140, 280]) {
       for (const agindo of [false, true]) {
         const g = geometriaLuzIniciativa(largura, agindo);
-        expect(g.raioInterno).toBeGreaterThan(largura / 2);
-        // Arcos representativos: centro a +16, espessura 7 (início +12,5).
-        expect(g.raioExterno).toBeLessThan(largura / 2 + 12.5);
-        expect(g.raioExterno).toBeLessThan(g.raioArcos);
+        // Roda de status: face externa na borda, interna a -7.
+        expect(g.raioArcos + 3.5).toBeCloseTo(largura / 2);
+        // Luz inteira dentro do token e antes dos arcos.
+        expect(g.raioExterno).toBeLessThan(largura / 2 - 7);
+        expect(g.raioInterno).toBeGreaterThan(0);
+        expect(g.raio + g.espessuraSombra / 2).toBeLessThanOrEqual(largura / 2 - 7);
       }
     }
   });
 
-  it("anel contínuo nos dois estados, pulsante no tempo sem tracejado", () => {
-    // Correção do usuário: nada de anel serrilhado/tracejado.
+  it("anel contínuo, pulso suave interpolado e agindo fixo", () => {
     expect(geometriaLuzIniciativa(140, false).traco).toEqual([]);
     expect(geometriaLuzIniciativa(140, true).traco).toEqual([]);
-    expect(geometriaLuzIniciativa(140, true).opacidadeNucleo)
-      .toBeGreaterThan(geometriaLuzIniciativa(140, false).opacidadeNucleo);
-    // Pulso: fase forte e fraca bem distintas; agindo com piso maior.
     const elegivel = geometriaLuzIniciativa(140, false);
     const agindo = geometriaLuzIniciativa(140, true);
-    expect(PULSO_LUZ_MS).toBeGreaterThanOrEqual(400);
-    expect(PULSO_LUZ_MS).toBeLessThanOrEqual(1000);
-    expect(opacidadePulso(elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, true))
-      .toBe(elegivel.opacidadeNucleo);
-    expect(opacidadePulso(elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, false))
-      .toBe(elegivel.opacidadeNucleoFraca);
-    expect(elegivel.opacidadeNucleoFraca).toBeLessThan(elegivel.opacidadeNucleo * 0.5);
-    expect(agindo.opacidadeNucleoFraca).toBeGreaterThan(elegivel.opacidadeNucleoFraca);
-    expect(agindo.opacidadeHaloFraca).toBeGreaterThan(elegivel.opacidadeHaloFraca);
+    // Quadros curtos interpolando um período calmo: nada de liga/desliga.
+    expect(PULSO_LUZ_MS).toBeLessThanOrEqual(150);
+    expect(PERIODO_PULSO_LUZ_MS).toBeGreaterThanOrEqual(1400);
+    expect(opacidadePulsoSuave(elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, 0))
+      .toBeCloseTo(elegivel.opacidadeNucleo);
+    expect(opacidadePulsoSuave(elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, 0.5))
+      .toBeCloseTo(elegivel.opacidadeNucleoFraca);
+    const quarto = opacidadePulsoSuave(
+      elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, 0.25);
+    expect(quarto).toBeLessThan(elegivel.opacidadeNucleo);
+    expect(quarto).toBeGreaterThan(elegivel.opacidadeNucleoFraca);
+    // Passos vizinhos mudam pouco: pulsação suave, não dura.
+    const passo = PERIODO_PULSO_LUZ_MS / PULSO_LUZ_MS;
+    let anterior = opacidadePulsoSuave(
+      elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, 0);
+    for (let i = 1; i <= passo; i++) {
+      const atual = opacidadePulsoSuave(
+        elegivel.opacidadeNucleo, elegivel.opacidadeNucleoFraca, i / passo);
+      expect(Math.abs(atual - anterior)).toBeLessThan(0.08);
+      anterior = atual;
+    }
+    // Agindo/selecionado não pulsa: geometria fraca = forte (fixa).
+    expect(agindo.opacidadeNucleoFraca).toBe(agindo.opacidadeNucleo);
+    expect(agindo.opacidadeHaloFraca).toBe(agindo.opacidadeHalo);
+    expect(agindo.opacidadeNucleo).toBeGreaterThan(elegivel.opacidadeNucleo);
   });
 
   it("anel amarelo saturado semitransparente, sem confundir com o grid", () => {
-    // Nada do amarelo pálido anterior, que lia como linha do grid.
     for (const cor of [ESTILO_LUZ_INICIATIVA.halo,
       ESTILO_LUZ_INICIATIVA.nucleoElegivel, ESTILO_LUZ_INICIATIVA.nucleoAgindo]) {
       expect(["#ffe9a8", "#fff3c4", "#ffffff"]).not.toContain(cor);
-      // Amarelo saturado: R e G altos, B baixo.
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16));
       expect(r).toBeGreaterThan(240);
       expect(g).toBeGreaterThan(190);
@@ -297,19 +309,14 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
     }
     const elegivel = geometriaLuzIniciativa(140, false);
     const agindo = geometriaLuzIniciativa(140, true);
-    // Semitransparente nos dois estados, agindo mais evidente.
     for (const geo of [elegivel, agindo]) {
       expect(geo.opacidadeHalo).toBeGreaterThan(0.35);
       expect(geo.opacidadeHalo).toBeLessThan(0.65);
       expect(geo.opacidadeNucleo).toBeGreaterThan(0.8);
       expect(geo.opacidadeNucleo).toBeLessThanOrEqual(0.95);
-      // Sombra de contraste também contida antes dos arcos (+12,5).
-      expect(geo.raio + geo.espessuraSombra / 2).toBeLessThan(70 + 12.5);
-      expect(geo.raio - geo.espessuraSombra / 2).toBeGreaterThan(70);
     }
     expect(agindo.espessuraNucleo).toBeGreaterThan(elegivel.espessuraNucleo);
     expect(agindo.opacidadeHalo).toBeGreaterThan(elegivel.opacidadeHalo);
-    // Halo largo e núcleo grosso: não lê como linha fina do grid.
     expect(elegivel.espessuraHalo).toBeGreaterThanOrEqual(10);
     expect(elegivel.espessuraNucleo).toBeGreaterThanOrEqual(4.5);
   });

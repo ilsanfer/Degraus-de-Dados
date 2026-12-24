@@ -65,24 +65,30 @@ describe("permissão de edição", () => {
   });
 });
 
-import { caixaTextoCentrado } from "./recursos";
-describe("caixaTextoCentrado", () => {
-  it("recua metade da caixa para centrar o texto no token", () => {
-    expect(caixaTextoCentrado(100, 100, 150, 150)).toEqual({ x: 25, y: 25 });
-    expect(caixaTextoCentrado(100, 50, 120, 40)).toEqual({ x: 40, y: 30 });
+import {
+  ESPESSURA_ARCO_RECURSO, SETOR_ARCO_PA, SETOR_ARCO_PAR, SETOR_ARCO_PM,
+  SETOR_ARCO_PV, layoutEditorTela, raioRodaIndicativa,
+} from "./recursos";
+describe("v0.8.0: roda indicativa única na borda interior", () => {
+  it("face externa do arco encosta na borda, sem atravessar vizinhos", () => {
+    for (const largura of [70, 140, 280]) {
+      expect(raioRodaIndicativa(largura) + ESPESSURA_ARCO_RECURSO / 2)
+        .toBeCloseTo(largura / 2);
+    }
   });
-});
-
-
-import { layoutEditorTela } from "./recursos";
-describe("layoutEditorTela", () => {
-  it("PV/PM exatamente nos números do mapa, PM acima do menu nativo", () => {
-    // raio 48, fonte 20: números em cy ∓ 48 ∓ 14 (mesma fórmula do mapa)
-    const pos = layoutEditorTela({ x: 400, y: 300 }, 48, 20, 1);
-    expect(pos.pv).toEqual({ x: 400, y: 300 - 48 - 14 });
-    expect(pos.pm).toEqual({ x: 400, y: 300 + 48 - 14 });
-    expect(pos.pm.y + 7).toBeLessThan(300 + 48); // base antes do menu nativo
-    expect(pos.acoes).toEqual({ x: 400 + 48 + 8, y: 300 }); // coluna de pips
+  it("setores PV/PA/PAr/PM não se sobrepõem na mesma roda", () => {
+    expect(SETOR_ARCO_PV.fim).toBeLessThan(SETOR_ARCO_PA.inicio);
+    expect(SETOR_ARCO_PA.fim).toBeLessThan(360);
+    expect(SETOR_ARCO_PAR.inicio).toBeGreaterThan(0);
+    expect(SETOR_ARCO_PAR.fim).toBeLessThan(SETOR_ARCO_PM.fim);
+    expect(SETOR_ARCO_PM.fim).toBeLessThan(SETOR_ARCO_PM.inicio);
+  });
+  it("barrinhas sobre a roda interna, PM acima do menu nativo", () => {
+    const pos = layoutEditorTela({ x: 400, y: 300 }, 70, 1);
+    expect(pos.pv).toEqual({ x: 400, y: 300 - 70 + 4 });
+    expect(pos.pm).toEqual({ x: 400, y: 300 + 70 - 12 });
+    expect(pos.pm.y + 9).toBeLessThan(300 + 70);
+    expect(pos.acoes).toEqual({ x: 400 + 70 - 4, y: 300 });
   });
 });
 
@@ -116,7 +122,7 @@ describe("auditoria v0.3.6: metadado corrompido não quebra nem explode", () => 
 });
 
 import { segmentosArcosAcoes } from "./recursos";
-describe("v0.6.0: PA/PAr como arcos à direita", () => {
+describe("v0.8.0: PA/PAr na mesma roda, quadrantes direitos", () => {
   it("padrão: 2 arcos laranja de PA e 1 verde de PAr, à direita", () => {
     const segs = segmentosArcosAcoes(PADRAO);
     expect(segs).toHaveLength(3);
@@ -125,14 +131,15 @@ describe("v0.6.0: PA/PAr como arcos à direita", () => {
     expect(segs[0].cor).toBe("#f59e0b");
     expect(segs[2].cor).toBe("#22c55e");
     for (const seg of segs) {
-      expect(seg.inicio).toBeGreaterThan(-90);
-      expect(seg.fim).toBeLessThan(90);
       expect(seg.fim).toBeGreaterThan(seg.inicio);
       expect(seg.aceso).toBe(true);
     }
+    // PA no quadrante superior direito, PAr no inferior direito.
+    expect(segs[0].inicio).toBeGreaterThanOrEqual(SETOR_ARCO_PA.inicio);
+    expect(segs[1].fim).toBeLessThanOrEqual(SETOR_ARCO_PA.fim);
     expect(segs[0].fim).toBeLessThan(segs[1].inicio);
-    expect(segs[1].fim).toBeLessThan(0);
-    expect(segs[2].inicio).toBeGreaterThan(0);
+    expect(segs[2].inicio).toBeGreaterThanOrEqual(SETOR_ARCO_PAR.inicio);
+    expect(segs[2].fim).toBeLessThanOrEqual(SETOR_ARCO_PAR.fim);
   });
   it("gasto apaga o arco correspondente, sem mudar a geometria", () => {
     const segs = segmentosArcosAcoes({ ...PADRAO, pa: 1, par: 0 });

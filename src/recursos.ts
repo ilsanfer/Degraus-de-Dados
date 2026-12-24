@@ -106,35 +106,39 @@ export const ESTILO_ARCO_RECURSO = {
 } as const;
 
 /**
- * Posição de item de texto no Owlbear é o canto superior-esquerdo da caixa
- * (largura/altura), não o centro como nas formas. Para o texto ficar centrado
- * em (cx, cy) com textAlign CENTER / textAlignVertical MIDDLE, a posição
- * precisa recuar metade da caixa.
+ * Roda indicativa única (v0.8.0): PV, PM, PA e PAr ocupam o mesmo
+ * raio, exatamente no limite da borda interior do token. Com espessura
+ * 7, o centro do traço fica 3,5 para dentro da borda e a face externa
+ * do arco encosta nela — nada atravessa para os tokens vizinhos.
+ * Setores sem sobreposição: PV no topo/esquerda, PA no quadrante
+ * superior direito, PAr no inferior direito e PM na base/esquerda.
  */
-export function caixaTextoCentrado(cx: number, cy: number, largura: number, altura: number) {
-  return { x: cx - largura / 2, y: cy - altura / 2 };
+export const ESPESSURA_ARCO_RECURSO = 7;
+export const SETOR_ARCO_PV = { inicio: 180, fim: 282 } as const;
+export const SETOR_ARCO_PM = { inicio: 180, fim: 78 } as const;
+export const SETOR_ARCO_PA = { inicio: 286, fim: 354 } as const;
+export const SETOR_ARCO_PAR = { inicio: 6, fim: 74 } as const;
+
+export function raioRodaIndicativa(larguraToken: number): number {
+  return Math.max(ESPESSURA_ARCO_RECURSO, larguraToken / 2 - ESPESSURA_ARCO_RECURSO / 2);
 }
 
-
 /**
- * Layout em pixels de TELA das três barrinhas ao redor do token.
- * PV/PM centradas EXATAMENTE onde estão os números representativos no
- * mapa (mesma fórmula de fundo.ts: cy ∓ raio ∓ fonte*0.7; o número de
- * PM fica logo acima do arco da base para não cair atrás do menu
- * nativo). Ações centradas na coluna de pips (cx + raio + 8).
+ * Layout em pixels de TELA das três barrinhas ao redor do token,
+ * sobre a roda indicativa interna: PV no topo, PM na base (recuada
+ * para não cair atrás do menu nativo) e PA/PAr na borda direita.
  * anchorOrigin/transformOrigin CENTER nos popovers (docs Popover API).
  */
 export function layoutEditorTela(
   centro: { x: number; y: number },
-  raioTela: number,
-  fonteTela: number,
+  raioTokenTela: number,
   escala = 1,
 ) {
-  const r = Math.max(24, raioTela);
+  const r = Math.max(24, raioTokenTela);
   return {
-    pv: { x: centro.x, y: centro.y - r - fonteTela * 0.7 },
-    pm: { x: centro.x, y: centro.y + r - fonteTela * 0.7 },
-    acoes: { x: centro.x + r + 8 * escala, y: centro.y },
+    pv: { x: centro.x, y: centro.y - r + 4 * escala },
+    pm: { x: centro.x, y: centro.y + r - 12 * escala },
+    acoes: { x: centro.x + r - 4 * escala, y: centro.y },
   };
 }
 
@@ -167,44 +171,31 @@ export interface SegmentoArcoAcao {
 }
 
 /**
- * PA/PAr integrados aos arcos representativos (design do usuário):
- * nada de pips soltos destoando ao lado do token. No padrão são 3
- * arcos à direita, na mesma estética/espessura de PV/PM — 2 laranja
- * de PA na metade superior direita e 1 verde de PAr na inferior —
- * concêntricos e logo fora dos arcos PV/PM, sem cobri-los. Máximos
- * diferentes dividem a faixa angular do recurso em segmentos iguais
- * com respiro entre eles. Os menus do editor não mudam (pips
- * clicáveis continuam lá).
+ * PA/PAr na mesma roda indicativa de PV/PM (v0.8.0): ocupam os
+ * quadrantes direitos do mesmo raio, cada segmento com seu status.
+ * No padrão são 2 arcos laranja de PA e 1 verde de PAr. Máximos
+ * diferentes dividem o setor do recurso em segmentos iguais com
+ * respiro; os menus do editor seguem com pips clicáveis.
  */
 export function segmentosArcosAcoes(r: Recursos): SegmentoArcoAcao[] {
   const faixa = (
     recurso: "pa" | "par", atual: number, max: number,
-    inicioFaixa: number, fimFaixa: number, cor: string,
+    setor: { inicio: number; fim: number }, cor: string,
   ): SegmentoArcoAcao[] => {
     const total = Math.max(1, Math.min(12, Math.round(max) || 1));
-    const respiro = total > 1 ? 6 : 0;
-    const largura = (fimFaixa - inicioFaixa - respiro * (total - 1)) / total;
+    const extensao = setor.fim - setor.inicio;
+    const respiro = total > 1 ? Math.min(6, extensao / (total * 4)) : 0;
+    const largura = (extensao - respiro * (total - 1)) / total;
     return Array.from({ length: total }, (_, indice) => {
-      const inicio = inicioFaixa + indice * (largura + respiro);
+      const inicio = setor.inicio + indice * (largura + respiro);
       return {
         recurso, indice, aceso: indice < atual,
         inicio, fim: inicio + largura, cor,
       };
     });
   };
-  // Cada arco nasce com ~32° (2 PA + 1 PAr no padrão); máximos
-  // maiores expandem a faixa até perto do topo/base, sem invadir
-  // os números de PV/PM.
-  const extensao = (max: number) => {
-    const total = Math.max(1, Math.min(12, Math.round(max) || 1));
-    return Math.min(78, total * 32 + (total - 1) * 6);
-  };
   return [
-    // Ângulos Owlbear/canvas: 0 = direita, -90 = topo, 90 = base.
-    ...faixa("pa", r.pa, r.paMax, -4 - extensao(r.paMax), -4, ESTILO_ARCO_RECURSO.pa),
-    ...faixa("par", r.par, r.parMax, 4, 4 + extensao(r.parMax), ESTILO_ARCO_RECURSO.par),
+    ...faixa("pa", r.pa, r.paMax, SETOR_ARCO_PA, ESTILO_ARCO_RECURSO.pa),
+    ...faixa("par", r.par, r.parMax, SETOR_ARCO_PAR, ESTILO_ARCO_RECURSO.par),
   ];
 }
-
-/** Raio dos arcos PA/PAr: concêntrico, logo fora dos arcos PV/PM. */
-export const DESLOCAMENTO_RAIO_ARCOS_ACOES = 11;

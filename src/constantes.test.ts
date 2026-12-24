@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  ALTURA_BARRA_ACOES_ABERTA,
-  ALTURA_BARRA_ACOES_FECHADA,
+  ALTURA_BARRA_ACOES,
   ALTURA_BARRA_RECURSO,
   LARGURA_BARRA_ACOES,
-  LARGURA_BARRA_ACOES_ABERTA,
   ALTURA_PAINEL_INICIAL, ALTURA_PAINEL_MAXIMA, ALTURA_PAINEL_MINIMA,
   LARGURA_BARRA_RECURSO, LARGURA_PAINEL,
   VERSAO,
@@ -12,20 +10,17 @@ import {
 
 describe("tamanho aprovado das barras", () => {
   it("barras um pouco maiores que a v0.3.4 (76×14), sem voltar ao cartão", () => {
-    expect(VERSAO).toBe("0.7.2");
+    expect(VERSAO).toBe("0.8.0");
     expect(LARGURA_BARRA_RECURSO).toBeGreaterThan(76);
     expect(LARGURA_BARRA_RECURSO).toBeLessThanOrEqual(92);
     expect(ALTURA_BARRA_RECURSO).toBeGreaterThan(14);
     expect(ALTURA_BARRA_RECURSO).toBeLessThanOrEqual(18);
   });
 
-  it("coluna de pips acompanha o aumento e a expansão ☰ é pílula baixa", () => {
+  it("coluna de pips sem submenu ☰ de dono (obsoleto com o Preparar)", () => {
     expect(LARGURA_BARRA_ACOES).toBeGreaterThan(20);
-    expect(ALTURA_BARRA_ACOES_FECHADA).toBeGreaterThan(56);
-    expect(LARGURA_BARRA_ACOES_ABERTA).toBeLessThanOrEqual(124);
-    expect(ALTURA_BARRA_ACOES_ABERTA).toBeLessThanOrEqual(28);
-    expect(ALTURA_BARRA_ACOES_ABERTA).toBeLessThan(ALTURA_BARRA_ACOES_FECHADA);
-    expect(ALTURA_BARRA_ACOES_ABERTA).toBeGreaterThanOrEqual(24); // seletor legível
+    expect(ALTURA_BARRA_ACOES).toBeGreaterThanOrEqual(47);
+    expect(ALTURA_BARRA_ACOES).toBeLessThanOrEqual(56);
   });
 
   it("painel um terço mais estreito que 320 e colapsável até só o topo", () => {

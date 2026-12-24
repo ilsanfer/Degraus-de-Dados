@@ -4,7 +4,7 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #1d1430; color
 p { margin: 0; font-size: 13px; line-height: 1.45; color: #cfc3ee; }
 .linha { display: flex; align-items: center; gap: 8px; }
 
-/* Editor: barrinhas minimalistas sobre os números representativos. */
+/* Editor: barrinhas minimalistas sobre a roda indicativa interna. */
 body.editor-flutuante { background: transparent; overflow: hidden; }
 .barrinhas { display:flex; flex-direction:column; align-items:center; gap:4px; padding:0; }
 .barrinha { display:flex; align-items:center; gap:3px; width:84px; height:16px; padding:0 2px;
@@ -29,17 +29,8 @@ input.valor-mini.invalido{outline:2px solid #ff7a7a;outline-offset:-2px}
 .pips-mini{display:flex;flex-direction:column;align-items:center;gap:4px}
 button.pip-mini{width:13px;height:13px;padding:0;cursor:pointer;border-radius:50%;
  border:1.5px solid rgba(255,255,255,.45);background:rgba(20,16,36,.8);box-shadow:0 1px 3px rgba(0,0,0,.4)}
-button.pip-mini.aceso.pa{background:#ffd97a;border-color:#ffd97a}
-button.pip-mini.aceso.par{background:#7affd4;border-color:#7affd4}
-button.expandir{width:16px;height:16px;padding:0;cursor:pointer;font-size:11px;font-weight:800;line-height:1;color:#fff;
- background:rgba(31,35,43,.94);border:1px solid rgba(255,255,255,.25);border-radius:50%}
-.barrinhas.acoes.expandida{width:116px;height:24px;padding:1px}
-.secundarios{display:flex;align-items:center;gap:4px;width:116px;height:24px;padding:2px 4px;
- background:rgba(31,35,43,.96);border:1px solid rgba(255,255,255,.22);border-radius:13px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
-.secundarios select{flex:1;min-width:0;height:20px;padding:0 4px;font-size:11px;font-weight:700;
- color:#fff;background:#120b22;border:1px solid #6b529e;border-radius:9px}
-.secundarios button.expandir{flex:0 0 16px}
-
+button.pip-mini.aceso.pa{background:#f59e0b;border-color:#f59e0b}
+button.pip-mini.aceso.par{background:#22c55e;border-color:#22c55e}
 /* Painel de iniciativa: v0.7.1 um terço mais estreito (213 px),
    lista colapsável pela linha divisória, recursos editáveis na linha
    e log dentro das opções. Semitransparente de verdade como as
@@ -52,6 +43,8 @@ body.painel-iniciativa { overflow: hidden; }
   border-radius:12px; box-shadow:0 4px 18px rgba(0,0,0,.30); overflow:hidden;
   backdrop-filter:blur(10px) saturate(1.15); -webkit-backdrop-filter:blur(10px) saturate(1.15);
   text-shadow:0 1px 3px rgba(0,0,0,.75); }
+/* Colapsado: só o topo, sem área vazia enquanto o popover encolhe. */
+.painel.lista-colapsada { height:auto; }
 .topo { flex:0 0 auto; padding:6px 6px 5px; background:rgba(255,255,255,.04); }
 /* Grade proporcional aos 213 px: nenhuma largura herdada dos 320 px.
    Interno útil = 201 px; toda linha fecha a grade, sem espaço morto. */

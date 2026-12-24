@@ -1,6 +1,6 @@
-import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildCurve, buildShape, type Item } from "@owlbear-rodeo/sdk";
 import {
-  ALTURA_BARRA_ACOES_FECHADA, ALTURA_BARRA_RECURSO,
+  ALTURA_BARRA_ACOES, ALTURA_BARRA_RECURSO,
   ALTURA_PAINEL_INICIAL,
   ALTURA_PAINEL_MAXIMA, ALTURA_PAINEL_MINIMA, CANAL_UI, CHAVE_INDICADOR,
   CHAVE_INICIATIVA, CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES,
@@ -9,13 +9,14 @@ import {
   POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
 import {
-  DESLOCAMENTO_RAIO_ARCOS_ACOES, ESTILO_ARCO_RECURSO, layoutEditorTela,
-  caixaTextoCentrado, fracao, normalizar, segmentosArcosAcoes, type Recursos,
+  ESPESSURA_ARCO_RECURSO, ESTILO_ARCO_RECURSO, SETOR_ARCO_PM, SETOR_ARCO_PV,
+  layoutEditorTela, fracao, normalizar, raioRodaIndicativa,
+  segmentosArcosAcoes, type Recursos,
 } from "./recursos";
 import {
   adicionarParticipantes, agindoEfetivo, devePreservarFocoPainel,
-  ESTILO_LUZ_INICIATIVA, PULSO_LUZ_MS, focoRecenteValido,
-  geometriaLuzIniciativa, luzVisivel, normalizarCombate, opacidadePulso,
+  ESTILO_LUZ_INICIATIVA, PERIODO_PULSO_LUZ_MS, PULSO_LUZ_MS, focoRecenteValido,
+  geometriaLuzIniciativa, luzVisivel, normalizarCombate, opacidadePulsoSuave,
   participanteDe, participantesSumidos, podeComandar,
   removerParticipantes,
   revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada,
@@ -52,12 +53,13 @@ async function indicadoresDoToken(
   const cx = (limites.min.x + limites.max.x) / 2;
   const cy = (limites.min.y + limites.max.y) / 2;
   const largura = limites.max.x - limites.min.x;
-  const raio = largura / 2 + 16;
-  const fonte = Math.max(15, Math.min(30, largura / 5));
+  // Roda indicativa única na borda interior do token (v0.8.0):
+  // PV/PM/PA/PAr no mesmo raio, face externa encostando na borda.
+  const raio = raioRodaIndicativa(largura);
   const visivel = token.visible;
-  // v9: força redesenho — anel de iniciativa amarelo saturado
-  // semitransparente (o pálido se confundia com o grid tático).
-  const sig = (extra: string) => ["v9", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  // v10: força redesenho — roda interna, sem números PV/PM no mapa
+  // e luz amarela um nível para dentro dos arcos de status.
+  const sig = (extra: string) => ["v10", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const camadaBase = Date.now();
   const marcar = (construtor: Construtor, papel: string, assinatura: string, camada = 20): Item =>
@@ -79,37 +81,25 @@ async function indicadoresDoToken(
       .strokeDash(traco).tension(0), papel, assinatura, camada);
 
   if (r) {
-  // Trilhas + arcos de valor: PV por cima (vermelho), PM por baixo (azul).
-  // Valor sempre acima da trilha e opaco; trilha apagada só marca o gasto.
-  itens.push(arco("pv-trilha", 180, 360, ESTILO_ARCO_RECURSO.trilha, 7, sig("pv-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
-  if (r.pv > 0) itens.push(arco("pv-arco", 180, 180 + 180 * fracao(r.pv, r.pvMax), ESTILO_ARCO_RECURSO.pv, 7, sig(`pv${r.pv}/${r.pvMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
-  itens.push(arco("pm-trilha", 180, 0, ESTILO_ARCO_RECURSO.trilha, 7, sig("pm-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
-  if (r.pm > 0) itens.push(arco("pm-arco", 180, 180 - 180 * fracao(r.pm, r.pmMax), ESTILO_ARCO_RECURSO.pm, 7, sig(`pm${r.pm}/${r.pmMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
+  // Trilhas + arcos de valor na mesma roda: PV no topo (vermelho),
+  // PM na base (azul), PA/PAr nos quadrantes direitos. Valor sempre
+  // acima da trilha e opaco; trilha apagada só marca o gasto. Sem
+  // números sobre os arcos (redundantes com tantos indicativos).
+  const extensaoPv = SETOR_ARCO_PV.fim - SETOR_ARCO_PV.inicio;
+  const extensaoPm = SETOR_ARCO_PM.inicio - SETOR_ARCO_PM.fim;
+  itens.push(arco("pv-trilha", SETOR_ARCO_PV.inicio, SETOR_ARCO_PV.fim, ESTILO_ARCO_RECURSO.trilha, ESPESSURA_ARCO_RECURSO, sig("pv-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
+  if (r.pv > 0) itens.push(arco("pv-arco", SETOR_ARCO_PV.inicio, SETOR_ARCO_PV.inicio + extensaoPv * fracao(r.pv, r.pvMax), ESTILO_ARCO_RECURSO.pv, ESPESSURA_ARCO_RECURSO, sig(`pv${r.pv}/${r.pvMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
+  itens.push(arco("pm-trilha", SETOR_ARCO_PM.inicio, SETOR_ARCO_PM.fim, ESTILO_ARCO_RECURSO.trilha, ESPESSURA_ARCO_RECURSO, sig("pm-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
+  if (r.pm > 0) itens.push(arco("pm-arco", SETOR_ARCO_PM.inicio, SETOR_ARCO_PM.inicio - extensaoPm * fracao(r.pm, r.pmMax), ESTILO_ARCO_RECURSO.pm, ESPESSURA_ARCO_RECURSO, sig(`pm${r.pm}/${r.pmMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
 
-  // Texto precisa de textType PLAIN para usar plainText; a posição do texto é o
-  // canto superior-esquerdo da caixa, por isso caixaTextoCentrado recua metade.
-  // (o padrão RICH ignora plainText e renderiza vazio).
-  const numero = (papel: string, texto: string, y: number, cor: string) =>
-    marcar(buildText().plainText(texto).textType("PLAIN").fontSize(fonte).fontWeight(700).fillColor(cor)
-      .strokeColor("#120b22").strokeWidth(4).textAlign("CENTER").textAlignVertical("MIDDLE")
-      .position(caixaTextoCentrado(cx, y, 120, fonte * 2)).width(120).height(fonte * 2), papel, sig(texto + y));
-  itens.push(numero("pv-numero", `${r.pv}/${r.pvMax}`, cy - raio - fonte * 0.7, "#ff9a9a"));
-  itens.push(numero("pm-numero", `${r.pm}/${r.pmMax}`, cy + raio - fonte * 0.7, "#9ac6ff"));
-
-  // PA/PAr integrados aos arcos representativos: 3 arcos à direita
-  // no padrão (2 laranja de PA, 1 verde de PAr), mesma espessura e
-  // estética de PV/PM, concêntricos logo fora deles. Gasto lê como
-  // trilha apagada; aceso, cor sólida acima da trilha. Os menus do
-  // editor seguem iguais, com pips clicáveis.
-  const raioAcoes = raio + DESLOCAMENTO_RAIO_ARCOS_ACOES;
   for (const seg of segmentosArcosAcoes(r)) {
     const papel = seg.recurso === "pa" ? "pa-arco" : "par-arco";
-    itens.push(arco(papel, seg.inicio, seg.fim, ESTILO_ARCO_RECURSO.trilha, 7,
-      sig(`${papel}${seg.indice}-trilha`), raioAcoes, [],
+    itens.push(arco(papel, seg.inicio, seg.fim, ESTILO_ARCO_RECURSO.trilha, ESPESSURA_ARCO_RECURSO,
+      sig(`${papel}${seg.indice}-trilha`), raio, [],
       ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
     if (seg.aceso) {
-      itens.push(arco(papel, seg.inicio, seg.fim, seg.cor, 7,
-        sig(`${papel}${seg.indice}-aceso`), raioAcoes, [],
+      itens.push(arco(papel, seg.inicio, seg.fim, seg.cor, ESPESSURA_ARCO_RECURSO,
+        sig(`${papel}${seg.indice}-aceso`), raio, [],
         ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
     }
   }
@@ -123,12 +113,9 @@ async function indicadoresDoToken(
   }
   }
 
-  // Luz de iniciativa: anel amarelo semitransparente contínuo e
-  // pulsante no tempo, contido entre a borda do token e os arcos PV/PM
-  // representativos — não passa dos arcos nem afeta vizinhos.
-  // Amarelo saturado + sombra escura atrás para não se confundir
-  // com as linhas do grid tático (v0.7.1). Selecionar o ativo
-  // mantém o anel só nele, contínuo, mais grosso e mais evidente.
+  // Luz de iniciativa: anel amarelo contínuo um nível para dentro
+  // da roda de status, sobre a imagem. Elegíveis pulsam suavemente;
+  // selecionar o ativo mantém a luz só nele, fixa, sem pulsar.
   if (luz) {
     const g = geometriaLuzIniciativa(largura, luz.agindo);
     itens.push(arco("iniciativa-luz", 0, 360, ESTILO_LUZ_INICIATIVA.sombra,
@@ -145,32 +132,31 @@ async function indicadoresDoToken(
   return itens;
 }
 
-// Pulso do anel de iniciativa: contínuo, intermitente no tempo por
-// opacidade (forte ↔ fraca a cada PULSO_LUZ_MS), sem tracejado.
+// Pulso suave do anel dos ELEGÍVEIS: opacidade interpolada por
+// cosseno em quadros curtos, sem liga/desliga duro. O token ativo
+// selecionado (agindo) NÃO entra no registro: a luz dele fica fixa.
 // Só o cliente do mestre pulsa (é quem desenha os indicadores) e só
-// enquanto há anel na cena. A escrita de cada fase NÃO pode disparar
-// reconciliação/redesenhos em loop: fundo, painel e editor ignoram
-// eventos cuja impressão digital só mudou pelo pulso
-// (impressaoItensSemPulso). Selecionado/agindo: o registro só contém
-// as camadas dele, porque luzVisivel já apaga os demais elegíveis.
+// enquanto há elegível com luz. A escrita de cada quadro NÃO pode
+// disparar reconciliação/redesenhos em loop: fundo, painel e editor
+// ignoram eventos cuja impressão digital só mudou pelo pulso
+// (impressaoItensSemPulso).
 interface CamadaPulso { forte: number; fraca: number }
 let aneisPulso = new Map<string, CamadaPulso>();
 let temporizadorPulso: ReturnType<typeof setInterval> | null = null;
-let faseFortePulso = true;
+let inicioPulsoEm = 0;
 let pulsando = false;
 
 function pararPulso() {
   if (temporizadorPulso !== null) clearInterval(temporizadorPulso);
   temporizadorPulso = null;
   aneisPulso = new Map();
-  faseFortePulso = true;
 }
 
 async function pulsar() {
   if (pulsando || aneisPulso.size === 0) return;
   pulsando = true;
-  faseFortePulso = !faseFortePulso;
-  const fase = faseFortePulso;
+  const fase = ((Date.now() - inicioPulsoEm) % PERIODO_PULSO_LUZ_MS)
+    / PERIODO_PULSO_LUZ_MS;
   try {
     await OBR.scene.items.updateItems([...aneisPulso.keys()], (rascunhos) => {
       for (const rascunho of rascunhos) {
@@ -180,7 +166,7 @@ async function pulsar() {
           // gravar no topo do item era ignorado e o anel não piscava.
           const estilo = (rascunho as { style?: { strokeOpacity?: number } }).style;
           if (estilo) estilo.strokeOpacity =
-            opacidadePulso(camada.forte, camada.fraca, fase);
+            opacidadePulsoSuave(camada.forte, camada.fraca, fase);
         }
       }
     });
@@ -198,7 +184,7 @@ function registrarAneisPulso(novos: Map<string, CamadaPulso>) {
   aneisPulso = novos;
   if (aneisPulso.size === 0) { pararPulso(); return; }
   if (temporizadorPulso === null) {
-    faseFortePulso = true;
+    inicioPulsoEm = Date.now();
     temporizadorPulso = setInterval(() => { void pulsar(); }, PULSO_LUZ_MS);
   }
 }
@@ -314,6 +300,8 @@ async function reconciliarUmaVez() {
     const marca = novo.metadata[CHAVE_INDICADOR] as Marca;
     if (marca.papel !== "iniciativa-luz") continue;
     const agindo = marca.assinatura.endsWith("-true");
+    // Ativo selecionado: luz amarela fixa, sem pulsar.
+    if (agindo) continue;
     const g = geometriaLuzIniciativa(0, agindo);
     const camada = marca.assinatura.includes("iniciativa-luz-sombra")
       ? { forte: g.opacidadeSombra, fraca: g.opacidadeSombraFraca }
@@ -331,8 +319,8 @@ async function reconciliarUmaVez() {
 // selecionar com clique simples não o abre. Para o editor abrir junto ao
 // token ao selecionar, ouvimos a seleção e abrimos TRÊS popovers
 // ancorados nas posições de tela do token, conversando com o desenho dos
-// indicadores: PV acima (arco vermelho), PM abaixo (arco azul) e PA/PAr
-// à direita (pips), com o botão ☰ pequeno na barrinha da direita.
+// indicadores: PV no topo, PM na base e PA/PAr como pips na borda
+// direita, todos sobre a roda indicativa interna do token.
 // hidePaper: só as barrinhas aparecem sobre o mapa, sem cartão do Owlbear.
 // disableClickAway: clicar numa barrinha não fecha as outras; quem fecha
 // é desselecionar o token.
@@ -525,13 +513,11 @@ async function abrirEditorInterno(token: Item) {
     OBR.viewport.transformPoint(limites.max),
   ]);
   const centro = { x: (minTela.x + maxTela.x) / 2, y: (minTela.y + maxTela.y) / 2 };
-  // Mesma geometria dos indicadores no mapa, convertida para tela, para
-  // as barrinhas caírem exatamente sobre os números representativos.
+  // Barrinhas sobre a roda indicativa interna, convertida para tela.
   const larguraCena = limites.max.x - limites.min.x;
   const escala = larguraCena > 0 ? Math.abs(maxTela.x - minTela.x) / larguraCena : 1;
-  const raioTela = (larguraCena / 2 + 16) * escala;
-  const fonteTela = Math.max(15, Math.min(30, larguraCena / 5)) * escala;
-  const pos = layoutEditorTela(centro, raioTela, fonteTela, escala);
+  const raioTela = (larguraCena / 2) * escala;
+  const pos = layoutEditorTela(centro, raioTela, escala);
   const base = {
     anchorReference: "POSITION" as const,
     hidePaper: true,
@@ -551,7 +537,7 @@ async function abrirEditorInterno(token: Item) {
       anchorPosition: { left: pos.pm.x, top: pos.pm.y } }),
     OBR.popover.open({ ...base, id: POPOVER_ACOES,
       url: `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=acoes`,
-      width: LARGURA_BARRA_ACOES, height: ALTURA_BARRA_ACOES_FECHADA,
+      width: LARGURA_BARRA_ACOES, height: ALTURA_BARRA_ACOES,
       anchorPosition: { left: pos.acoes.x, top: pos.acoes.y } }),
   ]);
   camada = editorAbriu(camada);
@@ -722,9 +708,9 @@ OBR.onReady(async () => {
   });
   OBR.broadcast.onMessage(CANAL_UI, (evento) => {
     const tipo = (evento.data as { tipo?: string } | null)?.tipo;
-    // Editor carregou/redimensionou: setWidth/setHeight tardio da
-    // barrinha de ações pode reempilhá-la acima do painel. Avisos das
-    // três partes são coalescidos num único levantamento.
+    // Editor carregou: abrir as barrinhas pode reempilhá-las acima
+    // do painel. Avisos das três partes são coalescidos num único
+    // levantamento.
     if (tipo === "editor-pronto") {
       if (precisaLevantarPainel(camada)) agendarLevantarPainel(80);
       return;
@@ -737,7 +723,7 @@ OBR.onReady(async () => {
     enfileirarUI(async () => {
       if (tipo === "painel-altura") {
         const dados = evento.data as {
-          altura?: unknown; forcarReabrir?: unknown;
+          altura?: unknown;
           colapsado?: unknown; opcoes?: unknown; log?: unknown;
         } | null;
         painelColapsadoAtual = dados?.colapsado === true;
@@ -748,16 +734,12 @@ OBR.onReady(async () => {
           const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
           const altura = Math.round(Math.max(ALTURA_PAINEL_MINIMA,
             Math.min(pedida, ALTURA_PAINEL_MAXIMA, alturaTela - 72)));
-          if (dados?.forcarReabrir === true) {
-            // Colapsar/expandir: setHeight mantinha a altura vazia no
-            // reteste da v0.7.0. Reabrir popover novo já encolhido/
-            // expandido, com o estado visual na URL, encolhe de fato.
-            alturaPainelAtual = altura;
-            await abrirPainelInterno();
-          } else if (Math.abs(altura - alturaPainelAtual) > 2) {
+          // Colapsar/expandir redimensiona o MESMO popover: nada de
+          // fechar, recarregar e reabrir (bug relatado na v0.7.2).
+          if (altura !== alturaPainelAtual) {
             alturaPainelAtual = altura;
             await OBR.popover.setHeight(idPainelAtual, altura)
-              .catch(() => undefined);
+              .catch((erro) => console.error("Degraus: painel não redimensionou", erro));
           }
         }
       }

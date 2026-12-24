@@ -18,7 +18,7 @@ describe("limpeza de indicadores antigos", () => {
     expect(marcaObsoleta({ tokenId: "t1" })).toBe(true);
   });
   it("papéis atuais não são obsoletos", () => {
-    for (const papel of ["pv-trilha", "pv-arco", "pm-trilha", "pm-arco", "pv-numero", "pm-numero", "pa-arco", "par-arco", "morte-filtro", "iniciativa-luz"]) {
+    for (const papel of ["pv-trilha", "pv-arco", "pm-trilha", "pm-arco", "pa-arco", "par-arco", "morte-filtro", "iniciativa-luz"]) {
       expect(marcaObsoleta({ tokenId: "t1", papel, assinatura: "v5" })).toBe(false);
     }
   });
@@ -28,6 +28,13 @@ describe("auditoria v0.3.6", () => {
   it("marca sem assinatura é obsoleta", () => {
     expect(marcaObsoleta({ tokenId: "t1", papel: "pv-arco" })).toBe(true);
     expect(marcaObsoleta({ tokenId: "t1", papel: "pv-arco", assinatura: "" })).toBe(true);
+  });
+});
+
+describe("v0.8.0: números PV/PM do mapa somem", () => {
+  it("pv-numero/pm-numero são obsoletos e a reconciliação apaga", () => {
+    expect(marcaObsoleta({ tokenId: "t1", papel: "pv-numero", assinatura: "v9" })).toBe(true);
+    expect(marcaObsoleta({ tokenId: "t1", papel: "pm-numero", assinatura: "v9" })).toBe(true);
   });
 });
 

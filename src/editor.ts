@@ -1,9 +1,7 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import "./estilo.css";
 import {
-  ALTURA_BARRA_ACOES_ABERTA, ALTURA_BARRA_ACOES_FECHADA, CANAL_UI,
-  CHAVE_INDICADOR, CHAVE_RECURSOS,
-  LARGURA_BARRA_ACOES, LARGURA_BARRA_ACOES_ABERTA, POPOVER_ACOES,
+  CANAL_UI, CHAVE_INDICADOR, CHAVE_RECURSOS,
 } from "./constantes";
 import { impressaoItensSemPulso } from "./reconciliacao";
 import {
@@ -13,10 +11,10 @@ import {
 
 /**
  * Editor dividido em três barrinhas, uma por popover (?parte=...):
- *  pv    -> barrinha acima do token, junto ao arco vermelho
- *  pm    -> barrinha abaixo do token, junto ao arco azul
- *  acoes -> PA/PAr à direita, junto aos pips, com o botão ☰ que troca a
- *           coluna por uma pílula baixa só com o seletor de dono.
+ *  pv    -> barrinha no topo da roda indicativa interna
+ *  pm    -> barrinha na base, acima do menu nativo
+ *  acoes -> PA/PAr como pips clicáveis na borda direita.
+ * Sem submenu ☰: atribuir dono ficou obsoleto com o Preparar.
  * Cada popover é um iframe próprio; todos leem o mesmo token selecionado
  * e salvam nos mesmos metadados, então qualquer edição reflete nas três.
  */
@@ -29,7 +27,7 @@ document.body.classList.add("editor-flutuante");
 
 let tokenId: string | null = null;
 let salvando = false;
-let expandido = false;
+let ultimoHtml = "";
 // Verdadeiro do pointerdown/focus no número até confirmar/cancelar.
 // Enquanto isso, nenhum redesenho substitui o DOM: trocar o innerHTML
 // destruía o <input> no meio do clique e o campo nunca focava para
@@ -99,14 +97,6 @@ function barrinhaPips(rotulo: string, recurso: "pa" | "par", r: Recursos, editav
   return `<div class="pips-mini ${recurso}${editavel ? "" : " somente-leitura"}">${pips}</div>`;
 }
 
-async function ajustarAlturaAcoes() {
-  if (parte !== "acoes") return;
-  await Promise.all([
-    OBR.popover.setWidth(POPOVER_ACOES, expandido ? LARGURA_BARRA_ACOES_ABERTA : LARGURA_BARRA_ACOES),
-    OBR.popover.setHeight(POPOVER_ACOES, expandido ? ALTURA_BARRA_ACOES_ABERTA : ALTURA_BARRA_ACOES_FECHADA),
-  ]).catch(() => undefined);
-}
-
 async function desenhar() {
   if (ignorarRedesenho()) return;
   const minhaGeracao = ++geracaoDesenho;
@@ -115,15 +105,15 @@ async function desenhar() {
   // enquanto buscávamos dados: não substituir o DOM agora.
   if (minhaGeracao !== geracaoDesenho || ignorarRedesenho()) return;
   const novoTokenId = selecao?.[0] ?? null;
-  if (novoTokenId !== tokenId) expandido = false;
+  if (novoTokenId !== tokenId) ultimoHtml = "";
   tokenId = novoTokenId;
   if (!tokenId) {
-    app.innerHTML = `<div class="barrinhas"><div class="barrinha aviso">Selecione um token.</div></div>`;
+    ultimoHtml = ""; app.innerHTML = `<div class="barrinhas"><div class="barrinha aviso">Selecione um token.</div></div>`;
     return;
   }
   const [token] = await OBR.scene.items.getItems<Item>([tokenId]);
   if (!token) {
-    app.innerHTML = `<div class="barrinhas"><div class="barrinha aviso">Token não encontrado.</div></div>`;
+    ultimoHtml = ""; app.innerHTML = `<div class="barrinhas"><div class="barrinha aviso">Token não encontrado.</div></div>`;
     return;
   }
 
@@ -137,46 +127,17 @@ async function desenhar() {
   // editar. Só a barrinha de PV faz isso, para as três não gravarem juntas.
   if (!bruto && editavel && parte === "pv") await salvar(() => ({ ...PADRAO }));
 
-  if (parte === "pv" || parte === "pm") {
-    app.innerHTML = `<div class="barrinhas">${barrinha(parte.toUpperCase(), parte, r, editavel)}</div>`;
-  } else {
-    // O ☰ não abre um cartão: ele substitui temporariamente a coluna de
-    // pips por uma única pílula baixa com o seletor de dono e o botão de
-    // fechar. Sem nome do token, pips repetidos ou textos explicativos.
-    if (expandido && eu.papel === "GM") {
-      const jogadores = await OBR.party.getPlayers();
-      const opcoes = [`<option value="" ${r.donoId === null ? "selected" : ""}>Mestre</option>`]
-        .concat(jogadores.filter((j) => j.role === "PLAYER").map((j) =>
-          `<option value="${j.id}" ${r.donoId === j.id ? "selected" : ""}>${escapar(j.name)}</option>`)).join("");
-      app.innerHTML = `
-      <div class="barrinhas acoes expandida">
-        <section class="secundarios">
-          <select id="dono" aria-label="Dono do token">${opcoes}</select>
-          <button class="expandir" id="expandir" aria-expanded="true"
-            aria-label="Fechar seletor de dono">☰</button>
-        </section>
-      </div>`;
-    } else {
-      expandido = false;
-      app.innerHTML = `
-      <div class="barrinhas acoes">
+  const html = parte === "pv" || parte === "pm"
+    ? `<div class="barrinhas">${barrinha(parte.toUpperCase(), parte, r, editavel)}</div>`
+    : `<div class="barrinhas acoes">
         ${barrinhaPips("PA", "pa", r, editavel)}
         ${barrinhaPips("PAr", "par", r, editavel)}
-        ${eu.papel === "GM" ? `<button class="expandir" id="expandir" aria-expanded="false"
-          aria-label="Abrir mais opções">☰</button>` : ""}
       </div>`;
-    }
-    await ajustarAlturaAcoes();
-  }
-
-  document.getElementById("expandir")?.addEventListener("click", async () => {
-    expandido = !expandido;
-    await desenhar();
-    // Redimensionar a barrinha pode reempilhá-la acima do painel
-    // (a API não tem z-index): avisa o fundo para levantar o painel.
-    await OBR.broadcast.sendMessage(CANAL_UI, { tipo: "editor-redimensionou" },
-      { destination: "LOCAL" }).catch(() => undefined);
-  });
+  // Redesenho idêntico não substitui o DOM: eventos repetidos (ex.:
+  // pulso da luz) faziam os pips/ícones piscarem sem mudança real.
+  if (html === ultimoHtml) return;
+  ultimoHtml = html;
+  app.innerHTML = html;
 
   app.querySelectorAll<HTMLInputElement>("input.valor-mini").forEach((input) => {
     let confirmado = false;
@@ -247,11 +208,6 @@ async function desenhar() {
       await salvar((atual) => clicarPip(atual, recurso as "pa" | "par", Number(indice)));
       desenhar();
     }));
-  document.getElementById("dono")?.addEventListener("change", async (e) => {
-    const valor = (e.target as HTMLSelectElement).value;
-    await salvar((atual) => ({ ...atual, donoId: valor === "" ? null : valor }));
-    desenhar();
-  });
 }
 
 OBR.onReady(async () => {

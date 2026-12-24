@@ -3,8 +3,6 @@ export const PAPEIS_INDICADOR = new Set([
   "pv-arco",
   "pm-trilha",
   "pm-arco",
-  "pv-numero",
-  "pm-numero",
   "pa-arco",
   "par-arco",
   "morte-filtro",

@@ -4,13 +4,13 @@ export const CHAVE_INDICADOR = `${ID}/indicador`;
 /** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
 export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
 
-export const VERSAO = "0.7.2";
+export const VERSAO = "0.8.0";
 
 /**
- * Editor aprovado (v0.3.5, auditoria v0.3.6 sem mudar design):
- * números exatamente sobre os representativos do mapa (sinais −/+ podem
- * passar das bordas), pips sobre os pips do mapa, PM acima do menu
- * nativo e menu de mais opções em 3 traços (☰), sem confundir com o +.
+ * Editor sobre a roda indicativa interna do token (v0.8.0): PV no
+ * topo, PM na base acima do menu nativo e PA/PAr como pips clicáveis
+ * na borda direita. Sem submenu ☰ de dono: atribuir dono ficou
+ * obsoleto com o Preparar (dono = quem detém a ficha).
  */
 export const POPOVER_PV = `${ID}/editor-pv`;
 export const POPOVER_PM = `${ID}/editor-pm`;
@@ -21,12 +21,9 @@ export const POPOVERS_EDITOR = [POPOVER_PV, POPOVER_PM, POPOVER_ACOES] as const;
 export const LARGURA_BARRA_RECURSO = 86;
 export const ALTURA_BARRA_RECURSO = 17;
 
-/** Direita: só pips clicáveis em coluna e ☰ mínimo. Aberto, vira apenas
- *  uma pílula baixa com o seletor de dono, sem repetir pips nem textos. */
+/** Direita: só pips clicáveis em coluna (2 PA + 1 PAr no padrão). */
 export const LARGURA_BARRA_ACOES = 24;
-export const LARGURA_BARRA_ACOES_ABERTA = 118;
-export const ALTURA_BARRA_ACOES_FECHADA = 72;
-export const ALTURA_BARRA_ACOES_ABERTA = 26;
+export const ALTURA_BARRA_ACOES = 52;
 
 /**
  * Painel e log como popovers customizados hidePaper (não o popover da

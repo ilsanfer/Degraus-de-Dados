@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync("src/estilo.css", "utf8");
 const painel = readFileSync("src/painel.ts", "utf8");
 const fundo = readFileSync("src/fundo.ts", "utf8");
+const editor = readFileSync("src/editor.ts", "utf8");
 
 describe("título do painel estreito", () => {
   it("título e estado empilhados em 213 px, sem truncar", () => {
@@ -89,12 +90,14 @@ describe("v0.7.1: correções do reteste", () => {
     expect(css).not.toContain(".controles, .acoes-turno { display:flex; flex-wrap:wrap;");
   });
 
-  it("colapsar reabre o popover encolhido, preservando o estado", () => {
-    expect(painel).toContain("forcarReabrirProximaAltura = true");
+  it("colapsar redimensiona o mesmo popover, sem fechar/recarregar/reabrir", () => {
+    expect(painel).not.toContain("forcarReabrir");
+    expect(fundo).not.toContain("forcarReabrir");
+    expect(painel).toContain("listaEl.hidden = listaColapsada");
+    expect(painel).toContain("pedirAlturaDoConteudo()");
+    expect(fundo).toContain("OBR.popover.setHeight(idPainelAtual, altura)");
+    expect(css).toContain(".painel.lista-colapsada { height:auto; }");
     expect(painel).toContain('parametrosPainel.get("colapsado")');
-    expect(fundo).toContain("forcarReabrir");
-    expect(fundo).toContain("painelColapsadoAtual");
-    expect(fundo).toMatch(/forcarReabrir === true[\s\S]*abrirPainelInterno\(\)/);
   });
 });
 
@@ -109,5 +112,26 @@ describe("v0.7.2: pulso real e painel sem cortes", () => {
   });
   it("altura colapsada tem folga para o Agindo não cortar", () => {
     expect(painel).toContain("Math.ceil(painel.offsetHeight) + 12");
+  });
+});
+
+describe("v0.8.0: ícones sem piscar, sem ☰ de dono e roda interna", () => {
+  it("redesenho idêntico não recria retratos/ícones nem pips", () => {
+    expect(painel).toContain("if (htmlPainel === ultimoHtmlPainel) return;");
+    expect(editor).toContain("if (html === ultimoHtml) return;");
+    expect(painel).toContain('loading="eager"');
+  });
+  it("submenu ☰ de atribuir dono removido do editor de pips", () => {
+    expect(editor).not.toContain('id="expandir"');
+    expect(editor).not.toContain('id="dono"');
+    expect(css).not.toContain("button.expandir");
+    expect(css).not.toContain(".secundarios");
+  });
+  it("sem números PV/PM sobre os arcos e agindo fora do pulso", () => {
+    expect(fundo).not.toContain("pv-numero");
+    expect(fundo).not.toContain("pm-numero");
+    expect(fundo).toContain("if (agindo) continue;");
+    expect(fundo).toContain("opacidadePulsoSuave");
+    expect(fundo).toContain("raioRodaIndicativa(largura)");
   });
 });

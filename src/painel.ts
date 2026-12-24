@@ -32,7 +32,9 @@ import {
  * fecham toda linha, PV/PM em linhas de largura total, nome com o
  * espaço que sobra) — nada de largura herdada dos 320 px gerando
  * espaço morto ou texto oculto;
- * colapsar reabre o popover já encolhido e log só desta mesa/sessão.
+ * colapsar redimensiona o mesmo popover (sem fechar/recarregar) e
+ * log só desta mesa/sessão. v0.8.0: redesenho idêntico é ignorado
+ * para os retratos/ícones dos tokens não piscarem a cada evento.
  * Token oculto não aparece para jogador; recurso de Ameaça também não.
  */
 
@@ -44,8 +46,8 @@ document.body.classList.add("painel-iniciativa");
 // ou falhar, ficava assim até fechar e reabrir (bug do teste v0.5.0).
 // O desenho de verdade substitui este esqueleto, sem mudar o design.
 function desenharCarregando() {
-  app.innerHTML = `
-  <div class="painel">
+  const htmlPainel = `
+  <div class="painel${listaColapsada ? " lista-colapsada" : ""}">
     <header class="topo">
       <div class="titulo"><span class="titulo-textos"><span class="nome-plugin">Degraus de Dados</span>
       <span class="estado-combate">Carregando…</span></span></div>
@@ -77,12 +79,10 @@ function pedirAlturaDoConteudo() {
     painel.style.height = alturaAnterior;
     lista.style.flex = flexAnterior;
     lista.style.overflowY = overflowAnterior;
-    const forcarReabrir = forcarReabrirProximaAltura;
-    if (!forcarReabrir && Math.abs(altura - ultimaAlturaPedida) <= 2) return;
-    forcarReabrirProximaAltura = false;
+    if (Math.abs(altura - ultimaAlturaPedida) <= 2) return;
     ultimaAlturaPedida = altura;
     OBR.broadcast.sendMessage(CANAL_UI,
-      { tipo: "painel-altura", altura, forcarReabrir,
+      { tipo: "painel-altura", altura,
         colapsado: listaColapsada, opcoes: opcoesAbertas, log: logAberto },
       { destination: "LOCAL" })
       .catch(() => undefined);
@@ -96,7 +96,7 @@ const parametrosPainel = new URLSearchParams(location.search);
 let opcoesAbertas = parametrosPainel.get("opcoes") === "1";
 let listaColapsada = parametrosPainel.get("colapsado") === "1";
 let logAberto = parametrosPainel.get("log") === "1";
-let forcarReabrirProximaAltura = false;
+let ultimoHtmlPainel = "";
 // Editando um número de recurso na linha: redesenho não pode trocar
 // o DOM e destruir o input focado (mesmo cuidado do editor do token).
 let editandoRecurso = false;
@@ -121,7 +121,7 @@ function retrato(token: Item | undefined, nome: string) {
   const url = token && token.type === "IMAGE"
     ? (token as Item & { image?: { url?: string } }).image?.url
     : undefined;
-  if (url) return `<img class="retrato" src="${escapar(url)}" alt="" />`;
+  if (url) return `<img class="retrato" src="${escapar(url)}" alt="" loading="eager" decoding="sync" />`;
   return `<span class="retrato retrato-letra">${escapar((nome || "?").slice(0, 1).toUpperCase())}</span>`;
 }
 
@@ -279,8 +279,8 @@ async function desenharUmaVez() {
   const entradasLog = historicoRodadaAtual(combate, OBR.room.id)
     .filter((h) => !nomesOcultos.some((nome) => h.includes(nome)));
 
-  app.innerHTML = `
-  <div class="painel">
+  const htmlPainel = `
+  <div class="painel${listaColapsada ? " lista-colapsada" : ""}">
     <header class="topo">
       <div class="titulo"><span class="titulo-textos"><span class="nome-plugin">Degraus de Dados</span><span class="estado-combate">${cabecalhoEstado}</span></span><button class="controle icone fechar" id="fechar" title="Fechar o painel" aria-label="Fechar o painel">✕</button></div>
       ${controles}
@@ -321,6 +321,12 @@ async function desenharUmaVez() {
       </details>
     </main>
   </div>`;
+  // Ícones/retratos piscando: eventos repetidos sem mudança real
+  // (pulso da luz, player.onChange) redesenhavam o painel inteiro e
+  // recriavam os <img>. HTML idêntico não toca no DOM nem nos ouvintes.
+  if (htmlPainel === ultimoHtmlPainel) return;
+  ultimoHtmlPainel = htmlPainel;
+  app.innerHTML = htmlPainel;
 
   const lista = document.querySelector(".lista-combate");
   if (lista) lista.scrollTop = rolagemAnterior;
@@ -425,12 +431,28 @@ async function desenharUmaVez() {
     }));
 
   document.getElementById("alternar-lista")?.addEventListener("click", () => {
+    // Colapsar/expandir no MESMO popover: só alterna a lista no DOM e
+    // pede a nova altura ao fundo (setHeight). Nada de fechar,
+    // recarregar e reabrir colapsado (bug relatado na v0.7.2).
     listaColapsada = !listaColapsada;
-    // setHeight sozinho mantinha a altura vazia no reteste: o fundo
-    // reabre o popover já na altura medida (estado vai na URL).
-    forcarReabrirProximaAltura = true;
+    const listaEl = document.querySelector<HTMLElement>(".lista-combate");
+    const divisor = document.getElementById("alternar-lista");
+    const painelEl = document.querySelector<HTMLElement>(".painel");
+    if (listaEl) listaEl.hidden = listaColapsada;
+    painelEl?.classList.toggle("lista-colapsada", listaColapsada);
+    if (divisor) {
+      divisor.setAttribute("aria-expanded", String(!listaColapsada));
+      divisor.title = listaColapsada
+        ? "Mostrar a lista da iniciativa"
+        : "Minimizar a lista, mantendo só o topo";
+      const seta = divisor.querySelector(".divisor-seta");
+      if (seta) seta.textContent = listaColapsada ? "▸" : "▾";
+    }
+    // O HTML guardado precisa refletir o novo estado, senão o próximo
+    // redesenho idêntico ao antigo seria ignorado por engano.
+    ultimoHtmlPainel = "";
     ultimaAlturaPedida = 0;
-    desenhar();
+    pedirAlturaDoConteudo();
   });
   document.querySelector(".log-interno")?.addEventListener("toggle", (e) => {
     logAberto = (e.target as HTMLDetailsElement).open;

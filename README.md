@@ -3,29 +3,33 @@
 Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
 Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
 Etapa 2 (iniciativa dinâmica) auditada e limpa na v0.5.3, com
-correções e arcos PA/PAr na v0.6.0, menu resumido na v0.7.0 e
-correções do reteste na v0.7.1:
+correções e arcos PA/PAr na v0.6.0, menu resumido na v0.7.0,
+correções do reteste na v0.7.1/v0.7.2 e roda indicativa interna
+na v0.8.0:
 fôlego de combate, botão Preparar, recursos editáveis na iniciativa,
 ocultos/ameaças protegidos para jogadores e painel compacto
 semitransparente na frente das barrinhas do token.
 
-## Versão estável de referência — v0.4.1 (retorno)
+## Versão estável de referência — v0.7.2 (retorno)
 
-A **v0.4.1 está funcionando bem e é a versão estável de referência**
-(observação do usuário em 2026-12-24): se uma atualização quebrar,
-volta-se para ela. Caminho de retorno preservado no repositório
-(assets antigos nunca são apagados nos pushes):
+A **v0.7.2 está funcionando e é a nova versão estável de referência**
+(observação do usuário em 2026-12-24): se a v0.8.0 quebrar, volta-se
+para ela. Caminho de retorno preservado no repositório (assets
+antigos nunca são apagados nos pushes):
 
 - Manifest de retorno instalável:
-  `https://ilsanfer.github.io/Degraus-de-Dados/manifest-0.4.1.json`
+  `https://ilsanfer.github.io/Degraus-de-Dados/manifest-0.7.2.json`
   (remover a extensão atual da sala e adicionar por esse manifest).
-- Cópias congeladas: `public/manifest-0.4.1.json`,
-  `public/index-0.4.1.html`, `public/background-0.4.1.html` e
-  `public/editor-0.4.1.html`, apontando para os assets com hash da
-  v0.4.1 que permanecem em `docs/assets/`.
-- Ressalva: o fundo da v0.4.1 abre `editor.html` (sem o sufixo) para
-  as barrinhas; o editor atual é compatível, então o retorno mantém
-  painel/fundo/iniciativa da v0.4.1 com o editor vigente.
+- Cópias congeladas: `public/manifest-0.7.2.json`,
+  `public/index-0.7.2.html`, `public/background-0.7.2.html` e
+  `public/editor-0.7.2.html`, apontando para os assets com hash da
+  v0.7.2 que permanecem em `docs/assets/`.
+- Ressalva: o fundo da v0.7.2 abre `index.html`/`editor.html` (sem o
+  sufixo) para painel e barrinhas; painel/editor atuais são
+  compatíveis, então o retorno mantém fundo/iniciativa/indicadores
+  da v0.7.2 com painel e editor vigentes.
+- A v0.4.1, estável anterior, continua preservada em
+  `manifest-0.4.1.json` com suas cópias congeladas.
 
 ## Etapa 2 — Iniciativa dinâmica por grupos
 
@@ -40,17 +44,15 @@ volta-se para ela. Caminho de retorno preservado no repositório
   **iniciar** (com escolha do grupo que abre), **reiniciar**,
   **encerrar**, **passar turno** e **voltar turno** (desfaz inclusive
   a virada automática de rodada).
-- **Anel de iniciativa amarelo semitransparente, contínuo e
-  pulsante no tempo** (intermitente por opacidade, sem tracejado)
-  entre a borda do token e os arcos PV/PM dos elegíveis do grupo
-  com a iniciativa — amarelo saturado com sombra de contraste para
-  não se confundir com as linhas do grid tático, contido sem passar
-  dos arcos nem afetar vizinhos; selecionar o ativo mantém o anel
-  só nele, mais grosso e com piso de opacidade maior; quem já agiu
-  fica sem anel até a próxima rodada. Abrir/fechar o painel não
-  desfaz o agindo. O pulso é escrito só pelo cliente do mestre e
-  não dispara redesenho de painel/editor (impressão digital que
-  ignora a opacidade do anel).
+- **Luz de iniciativa amarela contínua (v0.8.0):** um nível para
+  dentro da roda de status, sobre a imagem do token. Elegíveis do
+  grupo detentor pulsam suavemente (opacidade interpolada por
+  cosseno, período de 2 s); selecionar o ativo mantém a luz só
+  nele, fixa, sem pulsar; quem já agiu fica sem luz até a próxima
+  rodada. Abrir/fechar o painel não desfaz o agindo. O pulso é
+  escrito só pelo cliente do mestre e não dispara redesenho de
+  painel/editor (impressão digital que ignora a opacidade da luz e
+  redesenho idêntico ignorado, para retratos/ícones não piscarem).
 - **Passar iniciativa**: o mesmo grupo continua escolhendo.
   **Perder iniciativa**: o outro grupo escolhe. Também pelo menu
   nativo do token. Rodada vira sozinha quando todos agiram; quem abre
@@ -130,26 +132,35 @@ volta-se para ela. Caminho de retorno preservado no repositório
   URL. Log vinculado à mesa (room) e à sessão/combate: preparar,
   iniciar ou reiniciar limpa entradas anteriores, estado copiado de
   outra mesa não mostra log dela e histórico legado fica fora.
+- **v0.8.0 (roda interna e correções):** retratos/ícones do painel
+  não piscam mais (redesenho idêntico não recria o DOM); colapsar
+  Aliados/Ameaças redimensiona o mesmo popover via `setHeight`, sem
+  fechar/recarregar/reabrir; pulsação suave e luz fixa no ativo
+  selecionado; submenu ☰ de atribuir dono removido dos pips PA/PAr
+  (obsoleto com o Preparar). Arcos exatamente no limite da borda
+  interior do token, sem atravessar vizinhos: PV, PM, PA e PAr na
+  mesma roda indicativa e mesmo raio, cada um no seu setor/status;
+  luz amarela um nível para dentro, antes dos arcos, sobre a
+  imagem; números PV/PM sobre os arcos removidos (redundantes).
 - Estado nos metadados da
   cena como JSON atômico; toda escrita relê e valida o estado mais
   novo. Token apagado sai da iniciativa na reconciliação do mestre.
 
 ## Etapa 1 — O que faz
 
-- Selecionar um token abre três barrinhas minimalistas sem descrições,
-  exatamente sobre os números representativos do mapa: **PV acima**
-  (arco vermelho), **PM abaixo** (arco azul, acima do menu nativo) e
-  **PA/PAr à direita** só como pips clicáveis, com menu **☰** abrindo
-  só o seletor de dono compacto. Desselecionar fecha.
+- Selecionar um token abre três barrinhas minimalistas sem descrições
+  sobre a roda indicativa interna: **PV no topo** (arco vermelho),
+  **PM na base** (arco azul, acima do menu nativo) e **PA/PAr na
+  borda direita** só como pips clicáveis. Desselecionar fecha.
 - Clicar no número, digitar `-3`, `+2`, um valor ou `10/20`, Enter:
-  cálculo automático, número e arco atualizam. Sinais −/+ nas pontas.
-- No mapa: arcos PV/PM, arcos PA (laranja)/PAr (verde) à direita
-  e números visíveis para todos.
-  PV em 0 escurece o token (imagem ainda visível).
+  cálculo automático e arco atualiza. Sinais −/+ nas pontas.
+- No mapa: uma única roda na borda interior do token com PV, PM,
+  PA (laranja) e PAr (verde), cada arco com seu status, sem números
+  sobre os arcos. PV em 0 escurece o token (imagem ainda visível).
 - Permissão: mestre edita todos; jogador edita só o token do qual é
-  dono (padrão mestre; mestre atribui no ☰). Sem servidor, a permissão
-  é aplicada na interface e revalidada na escrita — não é segredo
-  técnico contra quem inspeciona os metadados.
+  dono (dono = quem detém a ficha, definido pelo Preparar). Sem
+  servidor, a permissão é aplicada na interface e revalidada na
+  escrita — não é segredo técnico contra quem inspeciona metadados.
 - Ícone próprio monocromático de degraus (`public/icon.svg`, PNG
   transparente embutido; `public/icon.png` é a fonte dele).
 
@@ -164,7 +175,7 @@ quase simultâneas não se sobrescreverem com valor velho.
 ## Estrutura
 
 - `src/recursos.ts` — lógica pura (cálculo, pips, permissão, layout).
-- `src/editor.ts` — três barrinhas (`?parte=pv|pm|acoes`) + ☰.
+- `src/editor.ts` — três barrinhas (`?parte=pv|pm|acoes`), sem submenu de dono.
 - `src/fundo.ts` — seleção abre barrinhas e foca a luz; menu
   nativo (adicionar/passar/perder/☰ opções); só o cliente do mestre
   desenha indicadores (sem mestre na sala, indicadores não redesenham).

@@ -257,24 +257,24 @@ export const ESTILO_LUZ_INICIATIVA = {
   nucleoAgindo: "#ffe14d",
 } as const;
 
-/** Período de cada fase do pulso do anel (forte ↔ fraca). */
-export const PULSO_LUZ_MS = 550;
+/** Intervalo entre quadros do pulso suave (interpolação, não liga/desliga). */
+export const PULSO_LUZ_MS = 80;
+/** Período completo forte → fraca → forte da luz dos elegíveis. */
+export const PERIODO_PULSO_LUZ_MS = 2000;
 
 /**
- * Geometria da luz de iniciativa: anel amarelo semitransparente
- * CONTÍNUO e pulsante no tempo (intermitente por opacidade, sem
- * tracejado/serrilhado), CONTIDO entre a borda do token e os arcos
- * representativos PV/PM (que ficam a +16 da borda, com 7 de espessura,
- * ou seja, começam a +12,5). Nada passa dos arcos, então vizinhos não
- * são afetados — substitui o círculo amarelo grande.
- * Elegíveis pulsam entre forte e fraca; agindo (selecionado) mantém
- * o anel só nele, mais grosso, com piso de opacidade mais alto.
+ * Geometria da luz de iniciativa (v0.8.0): anel amarelo contínuo um
+ * nível para DENTRO da roda indicativa de status, sobre a imagem do
+ * token. A roda tem face externa na borda do token e face interna a
+ * -7; o halo da luz termina a -8, sem tocar os arcos nem sair do
+ * token. Elegíveis pulsam suavemente; o ativo selecionado mantém a
+ * luz amarela fixa, sem pulsar (quem chama não o registra no pulso).
  */
 export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
   const raioToken = Math.max(0, larguraToken) / 2;
-  const raioArcos = raioToken + 16;
-  const raio = raioToken + 6.5;
+  const raioArcos = Math.max(7, raioToken - 3.5);
   const espessuraHalo = 10;
+  const raio = Math.max(4, raioArcos - 9.5);
   const espessuraNucleo = agindo ? 5.5 : 4.5;
   return {
     raio,
@@ -289,17 +289,24 @@ export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
     opacidadeSombra: agindo ? 0.45 : 0.35,
     opacidadeHalo: agindo ? 0.55 : 0.42,
     opacidadeNucleo: agindo ? 0.95 : 0.85,
-    // Fase fraca do pulso: elegível apaga mais; agindo mantém piso
-    // alto para continuar evidente como o token da vez.
-    opacidadeSombraFraca: agindo ? 0.28 : 0.14,
-    opacidadeHaloFraca: agindo ? 0.20 : 0.07,
-    opacidadeNucleoFraca: agindo ? 0.42 : 0.16,
+    // Vale do pulso suave dos elegíveis. Agindo não pulsa: os valores
+    // fracos dele só existem para a geometria ser completa e nunca são
+    // escritos pelo temporizador.
+    opacidadeSombraFraca: agindo ? 0.45 : 0.14,
+    opacidadeHaloFraca: agindo ? 0.55 : 0.10,
+    opacidadeNucleoFraca: agindo ? 0.95 : 0.25,
   };
 }
 
-/** Opacidade de uma camada do anel na fase atual do pulso. */
-export function opacidadePulso(forte: number, fraca: number, faseForte: boolean): number {
-  return faseForte ? forte : fraca;
+/**
+ * Opacidade interpolada do pulso suave: cosseno entre forte e fraca,
+ * sem o liga/desliga duro de duas fases. `fase` é 0..1 do período;
+ * 0 e 1 são o pico forte, 0,5 é o vale.
+ */
+export function opacidadePulsoSuave(forte: number, fraca: number, fase: number): number {
+  const normalizada = ((fase % 1) + 1) % 1;
+  const mistura = (1 - Math.cos(normalizada * Math.PI * 2)) / 2;
+  return forte + (fraca - forte) * mistura;
 }
 
 /** Selo do ícone superior: rodada em combate; fora dele, sem selo. */
