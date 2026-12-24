@@ -206,9 +206,21 @@ describe("v0.10.0: arcos na borda, luz leve, cópia, balão, Dice+", () => {
     // Ameaça/oculto: balão oculto para jogador.
     expect(fundo).toContain('token.visible && ficha.tipo !== "ameaca"');
   });
-  it("RP, descrição, notas com + e rolagem Dice+ discreta no Jogo", () => {
+  it("RP, descrição e notas com +", () => {
     for (const trecho of ["data-rp", "data-equip-descricao", "data-nota-mais",
-      "data-nota-titulo", "data-dice-rolar", "ClienteDicePlus"]) {
+      "data-nota-titulo"]) {
+      expect(painel).toContain(trecho);
+    }
+  });
+  it("sem barra Dice+ na ficha; rolagem só nos atributos (2d8)", () => {
+    // Correção do Mestre: Dice+ é suporte para macros futuras,
+    // sem campo de notação próprio; a única rolagem é a do
+    // atributo, perguntando o conjunto com padrão 2d8.
+    expect(painel).not.toContain("dice-notacao");
+    expect(painel).not.toContain("data-dice-rolar");
+    for (const trecho of ["data-atributo-rolar", "data-atributo-confirmar",
+      "data-atributo-cancelar", "conjunto-atributo", "CONJUNTO_PADRAO",
+      "montarNotacaoAtributo", "ClienteDicePlus"]) {
       expect(painel).toContain(trecho);
     }
   });
@@ -216,5 +228,18 @@ describe("v0.10.0: arcos na borda, luz leve, cópia, balão, Dice+", () => {
     expect(painel).toContain('if (guiaAtual === "iniciativa") {');
     expect(painel).toContain('subguiaFicha === "jogo"');
     expect(painel).toContain("opcoesAbertas && logAberto");
+  });
+});
+
+describe("v0.10.1: correções do teste visual", () => {
+  it("pílulas reancoram quando o token do editor move", () => {
+    expect(fundo).toContain("editorPrecisaReposicionar");
+    expect(fundo).toContain("agendarReposicionarEditor");
+    expect(fundo).toContain("posicaoEditorAtual = posicaoDoToken(token)");
+  });
+  it("💬 habilita ao digitar e mostra o texto do campo", () => {
+    expect(painel).toContain("atualizarBotaoMostrar");
+    expect(painel).toContain('input.addEventListener("input"');
+    expect(painel).toContain("nomeCampo");
   });
 });

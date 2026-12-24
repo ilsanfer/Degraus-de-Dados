@@ -265,7 +265,11 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
         for (const camada of g.camadas) {
           expect(camada.raio + camada.espessura / 2)
             .toBeLessThanOrEqual(g.raioExterno + 0.001);
-          expect(camada.opacidade).toBeLessThanOrEqual(0.3);
+          // v0.10.1: presença visível sobre a imagem (antes quase
+          // sumia), ainda translúcida — sem núcleo nítido.
+          expect(camada.opacidade).toBeGreaterThanOrEqual(0.2);
+          expect(camada.opacidade).toBeLessThanOrEqual(0.55);
+          expect(camada.opacidadeFraca).toBeGreaterThanOrEqual(0.1);
         }
       }
     }

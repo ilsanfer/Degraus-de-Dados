@@ -1,8 +1,10 @@
 /**
  * Integração com o Dice+ (plugin suporte de rolagem) pela API
- * oficial de broadcast dele — sem chave, sem aba nova. Macros
- * futuras de rolagem usam este módulo; por ora a ficha tem uma
- * entrada mínima para rolar notação e ver o resultado.
+ * oficial de broadcast dele — sem chave, sem aba nova, sem UI
+ * própria: é suporte interno. Macros futuras de rolagem usam
+ * este módulo; por ora a única rolagem da ficha é a dos
+ * atributos (conjunto perguntado, padrão 2d8, + valor do
+ * atributo), montada por montarNotacaoAtributo.
  *
  * Canais documentados do Dice+:
  * - pronto?   "dice-plus/isReady" {requestId, timestamp}
@@ -20,8 +22,18 @@
  * nos testes): este arquivo não importa o SDK.
  */
 
-/** Source estável do nosso plugin nos pedidos ao Dice+. */
-export const FONTE_DICE = "degraus-de-dados";
+/** Source do nosso plugin nos pedidos ao Dice+: o identificador
+ *  único da extensão, como a documentação do Dice+ exige ("Must be
+ *  your extension's unique identifier") — é ele que define os canais
+ *  {source}/roll-result e {source}/roll-error. Na v0.10.0 o source
+ *  era um apelido ("degraus-de-dados") e o resultado nunca chegava
+ *  à ficha (timeout nas duas rolagens do teste, com o Dice+ rolando
+ *  normalmente no painel dele). */
+export const FONTE_DICE = "com.degraus-de-dados.recursos";
+/** Canal antigo (apelido da v0.10.0): ouvido também, por segurança,
+ *  caso alguma versão do Dice+ responda nele. */
+export const CANAL_DICE_RESULTADO_ANTIGO = "degraus-de-dados/roll-result";
+export const CANAL_DICE_ERRO_ANTIGO = "degraus-de-dados/roll-error";
 export const CANAL_DICE_PRONTO = "dice-plus/isReady";
 export const CANAL_DICE_VALIDAR = "dice-plus/validate-notation";
 export const CANAL_DICE_ROLAR = "dice-plus/roll-request";
@@ -31,6 +43,23 @@ export const MANIFEST_DICE_PLUS =
   "https://dice-plus.missinglinkdev.com/manifest.json";
 
 export type AlvoRolagem = "everyone" | "self" | "dm" | "gm_only";
+
+/** Conjunto de dados padrão da rolagem de atributo (o Mestre
+ *  troca na pergunta colada ao atributo, ex.: d8+d10, 1d12). */
+export const CONJUNTO_PADRAO = "2d8";
+
+/** Notação da rolagem de atributo: conjunto + valor do atributo
+ *  (2d8+1 para FOR +1; atributo 0 sem modificador; negativo
+ *  subtrai). Conjunto vazio -> null (não rola). */
+export function montarNotacaoAtributo(
+  conjunto: string, valorAtributo: number,
+): string | null {
+  const base = conjunto.replace(/\s+/g, "");
+  if (!base) return null;
+  if (valorAtributo > 0) return `${base}+${valorAtributo}`;
+  if (valorAtributo < 0) return `${base}-${Math.abs(valorAtributo)}`;
+  return base;
+}
 
 export interface TransporteDice {
   enviar(canal: string, dados: unknown, destino: "ALL" | "LOCAL" | "REMOTE"): Promise<void>;
@@ -66,7 +95,8 @@ export function montarPedidoPronto(requestId = novoIdDice("pronto")) {
 export function montarPedidoValidacao(
   diceNotation: string, requestId = novoIdDice("validar"),
 ) {
-  return { requestId, diceNotation, source: FONTE_DICE, timestamp: Date.now() };
+  // Campo documentado é "notation" (a v0.10.0 mandava diceNotation).
+  return { requestId, notation: diceNotation, timestamp: Date.now() };
 }
 
 export interface PedidoRolagem {
@@ -101,22 +131,30 @@ export function montarPedidoRolagem(opcoes: {
   };
 }
 
-/** Interpreta o payload de "{source}/roll-result"; null se não bate. */
+/** Interpreta o payload de "{source}/roll-result"; null se não bate.
+ *  Forma documentada: {rollId, result:{totalValue, rollSummary,
+ *  groups}}. Tolerante a variações reais: rollId só dentro de
+ *  result, total em total/totalValue, resumo em rollSummary/summary
+ *  — resultado válido não pode virar timeout por formato. */
 export function interpretarResultado(dados: unknown): ResultadoRolagem | null {
   if (!dados || typeof dados !== "object") return null;
-  const d = dados as { rollId?: unknown; result?: unknown };
-  if (typeof d.rollId !== "string" || !d.result || typeof d.result !== "object") {
+  const d = dados as { rollId?: unknown; result?: unknown;
+    totalValue?: unknown; total?: unknown };
+  const r = (d.result && typeof d.result === "object" ? d.result : d) as {
+    rollId?: unknown; totalValue?: unknown; total?: unknown;
+    rollSummary?: unknown; summary?: unknown; groups?: unknown;
+  };
+  const rollId = typeof d.rollId === "string" ? d.rollId
+    : typeof r.rollId === "string" ? r.rollId : null;
+  if (!rollId) return null;
+  const bruto = r.totalValue ?? r.total ?? d.totalValue ?? d.total;
+  const total = Number(bruto);
+  if (bruto === undefined || bruto === null || !Number.isFinite(total)) {
     return null;
   }
-  const r = d.result as { totalValue?: unknown; rollSummary?: unknown; groups?: unknown };
-  const total = Number(r.totalValue);
-  if (!Number.isFinite(total)) return null;
-  return {
-    rollId: d.rollId,
-    total,
-    resumo: typeof r.rollSummary === "string" ? r.rollSummary : "",
-    grupos: r.groups ?? null,
-  };
+  const resumo = typeof r.rollSummary === "string" ? r.rollSummary
+    : typeof r.summary === "string" ? r.summary : "";
+  return { rollId, total, resumo, grupos: r.groups ?? null };
 }
 
 const MENSAGEM_AUSENTE =
@@ -141,7 +179,10 @@ export class ClienteDicePlus {
 
   constructor(private transporte: TransporteDice, opcoes: OpcoesClienteDice = {}) {
     this.timeoutProntoMs = opcoes.timeoutProntoMs ?? 1500;
-    this.timeoutRolagemMs = opcoes.timeoutRolagemMs ?? 10000;
+    // Generoso de propósito: a física 3D precisa assentar e o
+    // resultado só vem depois; 10 s (v0.10.0) estourava com a
+    // rolagem já visível no painel do Dice+.
+    this.timeoutRolagemMs = opcoes.timeoutRolagemMs ?? 60000;
   }
 
   /** O Dice+ está instalado/ativo nesta sala? */
@@ -197,8 +238,11 @@ export class ClienteDicePlus {
         };
         if (d.requestId !== pedido.requestId) return;
         if (d.valid === false || d.isValid === false || d.error) {
+          const detalhe = d.error && typeof d.error === "object"
+            && typeof (d.error as { message?: unknown }).message === "string"
+            ? `: ${(d.error as { message: string }).message}` : "";
           terminar(new ErroDicePlus("invalida",
-            `Notação recusada pelo Dice+: ${diceNotation}`));
+            `Notação recusada pelo Dice+: ${diceNotation}${detalhe}`));
         } else if (d.valid === true || d.isValid === true) {
           terminar();
         }
@@ -224,43 +268,64 @@ export class ClienteDicePlus {
     if (!notacao) {
       throw new ErroDicePlus("invalida", "Escreva uma notação, ex.: 1d20+3.");
     }
-    if (!(await this.pronto())) {
-      throw new ErroDicePlus("ausente", MENSAGEM_AUSENTE);
-    }
     const pedido = montarPedidoRolagem({ ...opcoes, diceNotation: notacao });
     return new Promise<ResultadoRolagem>((resolver, rejeitar) => {
       let encerrado = false;
+      const cancelamentos: (() => void)[] = [];
       const terminar = (fn: () => void) => {
         if (encerrado) return;
         encerrado = true;
         clearTimeout(temporizador);
-        cancelarResultado();
-        cancelarErro();
+        for (const cancelar of cancelamentos) cancelar();
         fn();
       };
       const temporizador = setTimeout(() => terminar(() => rejeitar(
         new ErroDicePlus("timeout",
           "O Dice+ não devolveu o resultado a tempo. Tente de novo."))),
         this.timeoutRolagemMs);
-      const cancelarResultado = this.transporte.ouvir(
-        CANAL_DICE_RESULTADO, (dados) => {
-          const resultado = interpretarResultado(dados);
-          if (resultado && resultado.rollId === pedido.rollId) {
-            terminar(() => resolver(resultado));
-          }
-        });
-      const cancelarErro = this.transporte.ouvir(CANAL_DICE_ERRO, (dados) => {
+      // Ouvintes registrados ANTES de qualquer envio (pronto e
+      // pedido): resultado rápido nunca cai em janela sem ouvinte.
+      // Canal documentado {source}/roll-result + o apelido antigo.
+      const aoResultado = (dados: unknown) => {
+        const resultado = interpretarResultado(dados);
+        if (resultado && resultado.rollId === pedido.rollId) {
+          terminar(() => resolver(resultado));
+        }
+      };
+      const aoErro = (dados: unknown) => {
         if (!dados || typeof dados !== "object") return;
-        const d = dados as { rollId?: unknown; error?: unknown; message?: unknown };
+        const d = dados as { rollId?: unknown; error?: unknown;
+          message?: unknown; warning?: unknown };
         if (d.rollId !== pedido.rollId) return;
+        // warning: o Dice+ ignorou algo opcional (ex.: visual do
+        // dado) mas a rolagem segue — não é erro da rolagem.
+        if (d.warning === true) return;
         const detalhe = typeof d.message === "string" ? d.message
-          : typeof d.error === "string" ? d.error : "erro desconhecido";
+          : typeof d.error === "string" ? d.error
+          : d.error && typeof d.error === "object"
+            && typeof (d.error as { message?: unknown }).message === "string"
+            ? (d.error as { message: string }).message
+            : "erro desconhecido";
         terminar(() => rejeitar(new ErroDicePlus("erro",
           `Dice+ recusou a rolagem: ${detalhe}`)));
-      });
-      this.transporte.enviar(CANAL_DICE_ROLAR, pedido, "ALL")
-        .catch(() => terminar(() => rejeitar(
-          new ErroDicePlus("ausente", MENSAGEM_AUSENTE))));
+      };
+      cancelamentos.push(
+        this.transporte.ouvir(CANAL_DICE_RESULTADO, aoResultado),
+        this.transporte.ouvir(CANAL_DICE_RESULTADO_ANTIGO, aoResultado),
+        this.transporte.ouvir(CANAL_DICE_ERRO, aoErro),
+        this.transporte.ouvir(CANAL_DICE_ERRO_ANTIGO, aoErro),
+      );
+      void (async () => {
+        if (!(await this.pronto())) {
+          terminar(() => rejeitar(
+            new ErroDicePlus("ausente", MENSAGEM_AUSENTE)));
+          return;
+        }
+        if (encerrado) return;
+        await this.transporte.enviar(CANAL_DICE_ROLAR, pedido, "ALL")
+          .catch(() => terminar(() => rejeitar(
+            new ErroDicePlus("ausente", MENSAGEM_AUSENTE))));
+      })();
     });
   }
 }

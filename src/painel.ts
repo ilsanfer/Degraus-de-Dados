@@ -30,7 +30,9 @@ import {
   type Atributo, type Atributos, type CategoriaAmeaca, type DadoRiqueza,
   type Ficha, type TipoFicha,
 } from "./ficha";
-import { ClienteDicePlus, ErroDicePlus } from "./dice";
+import {
+  CONJUNTO_PADRAO, ClienteDicePlus, ErroDicePlus, montarNotacaoAtributo,
+} from "./dice";
 
 /**
  * Painel do plugin (popover customizado hidePaper aberto pelo fundo
@@ -209,11 +211,18 @@ type Quem = { id: string; papel: "GM" | "PLAYER" };
 let subguiaFicha: "jogo" | "personagem" | "itens" | "notas" = "jogo";
 let mensagemFicha = "";
 let buscaBastidores = "";
-/** Rolagem mínima pelo Dice+ (subguia Jogo): notação e último
- *  resultado/erro sobrevivem ao redesenho da ficha. */
-let notacaoDice = "1d20";
-let resultadoDice = "";
-let rolandoDice = false;
+/** Rolagem de atributo pelo Dice+ (única rolagem da ficha por ora;
+ *  o Dice+ é suporte interno para macros futuras, sem barra
+ *  própria). Clicar no atributo pergunta o conjunto — padrão
+ *  2d8, editável — colado à linha de atributos; estado sobrevive
+ *  ao redesenho e é por token+atributo. */
+interface RolagemAtributo {
+  tokenId: string; atributo: Atributo; conjunto: string;
+  resultado: string; rolando: boolean;
+}
+let rolagemAtributo: RolagemAtributo | null = null;
+/** Campo do conjunto recém-aberto que deve receber foco. */
+let focarConjuntoPendente = false;
 let identidadeEditando: string | null = null;
 let ultimoHtmlFicha = "";
 let ultimoHtmlBastidores = "";
@@ -506,23 +515,6 @@ function notasHtml(ficha: Ficha, editavel: boolean) {
   : `<p class="ficha-dica">Nenhuma nota ainda — o + cria a primeira.</p>`);
 }
 
-/** Entrada mínima e discreta de rolagem pelo Dice+ (plugin suporte;
- *  macros futuras usam o mesmo módulo src/dice.ts). */
-function diceHtml() {
-  return `<div class="ficha-cartao dice">
-    <div class="linha-espaco"><strong>Rolagem · Dice+</strong>
-    <span class="chip">suporte</span></div>
-    <div class="dice-linha">
-      <input class="ficha-campo" id="dice-notacao" value="${escapar(notacaoDice)}"
-        placeholder="1d20+3" autocomplete="off" spellcheck="false"
-        aria-label="Notação de dados para rolar pelo Dice+" />
-      <button class="controle principal" data-dice-rolar
-        ${rolandoDice ? "disabled" : ""}>${rolandoDice ? "Rolando…" : "🎲 Rolar"}</button>
-    </div>
-    ${resultadoDice ? `<p class="dice-resultado">${escapar(resultadoDice)}</p>` : ""}
-  </div>`;
-}
-
 function subidaHtml(token: Item, ficha: Ficha) {
   if (!subida || subida.tokenId !== token.id) {
     subida = { tokenId: token.id, pontosPv: 0, pontosPm: 0,
@@ -598,7 +590,6 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
       const conteudo = subguiaFicha === "jogo"
         ? `<div class="ficha-cartao"><div class="linha-espaco">
             <strong>Estados ativos</strong><span class="chip">Exaustão ${ficha.exaustao}</span></div></div>
-          ${diceHtml()}
           ${talentosHtml(ficha, editavel)}`
         : subguiaFicha === "personagem"
         ? (quem.papel === "GM" ? `
@@ -645,9 +636,32 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
       </div>
       ${recursosFichaHtml(token.id, recursos, editavel)}
       <div class="ficha-atributos">${ATRIBUTOS.map((a) => `
-        <div class="ficha-atributo"><span>${a}</span>
+        <button class="ficha-atributo ${rolagemAtributo?.tokenId === token.id
+            && rolagemAtributo.atributo === a ? "sel" : ""}"
+          data-atributo-rolar="${a}" ${editavel ? "" : "disabled"}
+          title="Rolar ${a} pelo Dice+ (pergunta o conjunto, padrão ${CONJUNTO_PADRAO})"
+          aria-label="Rolar ${a} ${ficha.atributos[a] > 0 ? "+" : ""}${ficha.atributos[a]} pelo Dice+">
+        <span>${a} 🎲</span>
         <b>${ficha.atributos[a] > 0 ? "+" : ""}${ficha.atributos[a]}</b>
-        <small>CD ${cdAtributo(ficha.atributos[a])}</small></div>`).join("")}</div>
+        <small>CD ${cdAtributo(ficha.atributos[a])}</small></button>`).join("")}
+        ${rolagemAtributo?.tokenId === token.id ? `
+        <div class="rolagem-atributo">
+          <span class="rolagem-rotulo">${rolagemAtributo.atributo}
+            ${ficha.atributos[rolagemAtributo.atributo] > 0 ? "+" : ""}${ficha.atributos[rolagemAtributo.atributo]} · conjunto</span>
+          <input class="ficha-campo" id="conjunto-atributo"
+            value="${escapar(rolagemAtributo.conjunto)}"
+            placeholder="${CONJUNTO_PADRAO}" autocomplete="off" spellcheck="false"
+            ${rolagemAtributo.rolando ? "disabled" : ""}
+            aria-label="Conjunto de dados para rolar ${rolagemAtributo.atributo}, padrão ${CONJUNTO_PADRAO}" />
+          <button class="controle principal" data-atributo-confirmar
+            ${rolagemAtributo.rolando ? "disabled" : ""}>${rolagemAtributo.rolando ? "Rolando…" : "🎲 Rolar"}</button>
+          <button class="iconbtn" data-atributo-cancelar
+            ${rolagemAtributo.rolando ? "disabled" : ""}
+            aria-label="Cancelar rolagem">×</button>
+          ${rolagemAtributo.resultado
+            ? `<p class="rolagem-resultado">${escapar(rolagemAtributo.resultado)}</p>` : ""}
+        </div>` : ""}
+      </div>
       <div class="exaustao-linha">
         <span><strong>Exaustão</strong> <small>${ficha.exaustao > 0
           ? `−${ficha.exaustao} degrau${ficha.exaustao > 1 ? "s" : ""} em todos os testes`
@@ -693,6 +707,7 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     ?.addEventListener("change", (e) => {
       tokenFichaId = (e.target as HTMLSelectElement).value;
       criacao = null; subida = null; mensagemFicha = "";
+      rolagemAtributo = null;
       redesenharFichaForcado(true);
     });
   if (!token) return;
@@ -902,13 +917,22 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
       redesenharFichaForcado();
       return;
     }
-    const titulo = talento.nome.trim() || "Talento";
+    // Nome/texto dos campos como estão AGORA: preencher e clicar
+    // 💬 sem sair do campo mostra o texto novo, sem esperar o
+    // salvar do blur (v0.10.1).
+    const nomeCampo = secao.querySelector<HTMLInputElement>(
+      `[data-talento-nome="${i}"]`)?.value;
+    const textoCampo = secao.querySelector<HTMLTextAreaElement>(
+      `[data-talento-texto="${i}"]`)?.value;
+    const nome = (nomeCampo ?? talento.nome).trim();
+    const texto = textoCampo ?? talento.texto;
+    const titulo = nome || "Talento";
     await OBR.broadcast.sendMessage(CANAL_UI, {
-      tipo: "talento-balao", tokenId, titulo, texto: talento.texto,
+      tipo: "talento-balao", tokenId, titulo, texto,
     }, { destination: "LOCAL" }).catch(() => undefined);
     const soMestre = !tokenAgora.visible || fichaAgora.tipo === "ameaca";
     const entrada = `${tokenAgora.name || "Token"} mostrou o talento `
-      + `“${titulo}”${talento.texto.trim() ? `: ${talento.texto.trim()}` : ""}`;
+      + `“${titulo}”${texto.trim() ? `: ${texto.trim()}` : ""}`;
     await atualizarCombate((atual) => registrarLog(atual, entrada, soMestre))
       .catch(() => null);
   });
@@ -928,18 +952,36 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     [t[i + 1], t[i]] = [t[i], t[i + 1]];
     return t;
   }));
-  secao.querySelectorAll<HTMLInputElement>("[data-talento-nome]").forEach((input) =>
+  // 💬 acende assim que houver nome ou texto digitado (evento
+  // input), sem exigir clicar fora para salvar primeiro.
+  const atualizarBotaoMostrar = (i: number) => {
+    const botao = secao.querySelector<HTMLButtonElement>(
+      `[data-talento-mostrar="${i}"]`);
+    if (!botao) return;
+    const nome = secao.querySelector<HTMLInputElement>(
+      `[data-talento-nome="${i}"]`)?.value ?? "";
+    const texto = secao.querySelector<HTMLTextAreaElement>(
+      `[data-talento-texto="${i}"]`)?.value ?? "";
+    botao.disabled = !(nome.trim() || texto.trim());
+  };
+  secao.querySelectorAll<HTMLInputElement>("[data-talento-nome]").forEach((input) => {
+    input.addEventListener("input",
+      () => atualizarBotaoMostrar(Number(input.dataset.talentoNome)));
     input.addEventListener("change", () => mutarTalentos((t) => {
       const i = Number(input.dataset.talentoNome);
       t[i] = { ...t[i], nome: input.value };
       return t;
-    })));
-  secao.querySelectorAll<HTMLTextAreaElement>("[data-talento-texto]").forEach((area) =>
+    }));
+  });
+  secao.querySelectorAll<HTMLTextAreaElement>("[data-talento-texto]").forEach((area) => {
+    area.addEventListener("input",
+      () => atualizarBotaoMostrar(Number(area.dataset.talentoTexto)));
     area.addEventListener("change", () => mutarTalentos((t) => {
       const i = Number(area.dataset.talentoTexto);
       t[i] = { ...t[i], texto: area.value };
       return t;
-    })));
+    }));
+  });
 
   /* RP abaixo de cada característica (Personagem) */
   secao.querySelectorAll<HTMLTextAreaElement>("[data-rp]").forEach((area) =>
@@ -1006,22 +1048,70 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
       return n;
     })));
 
-  /* Rolagem pelo Dice+ (suporte; macros futuras usam o mesmo módulo).
-   * Ameaça/oculto rola só para o mestre, sem vazar resultado. */
-  const campoNotacao = secao.querySelector<HTMLInputElement>("#dice-notacao");
-  campoNotacao?.addEventListener("input", () => {
-    notacaoDice = campoNotacao.value;
+  /* Rolagem de atributo pelo Dice+ — única rolagem da ficha por
+   * ora (Dice+ é suporte interno para macros futuras, sem barra
+   * própria). Clicar no atributo pergunta o conjunto (padrão
+   * 2d8, editável) colado à linha de atributos; confirmar rola
+   * conjunto + valor do atributo, mostra o resultado junto ao
+   * atributo e registra no log. Ameaça/oculto: gm_only e log
+   * só-do-mestre, sem vazar nome/resultado. Cancelar volta sem
+   * rolar. Edição de atributo (+/− da criação/subida) é outro
+   * caminho e não conflita com este clique. */
+  on("[data-atributo-rolar]", (el) => {
+    const atributo = el.dataset.atributoRolar as Atributo;
+    if (rolagemAtributo?.rolando) return;
+    if (rolagemAtributo?.tokenId === tokenId
+        && rolagemAtributo.atributo === atributo) {
+      rolagemAtributo = null; // clicar de novo fecha a pergunta
+    } else {
+      rolagemAtributo = { tokenId, atributo,
+        conjunto: CONJUNTO_PADRAO, resultado: "", rolando: false };
+      focarConjuntoPendente = true;
+    }
+    redesenharFichaForcado(true);
   });
-  const rolarDice = async () => {
-    if (rolandoDice) return;
-    notacaoDice = campoNotacao?.value ?? notacaoDice;
-    rolandoDice = true;
-    resultadoDice = "";
+  on("[data-atributo-cancelar]", () => {
+    if (rolagemAtributo?.rolando) return;
+    rolagemAtributo = null;
+    redesenharFichaForcado(true);
+  });
+  const campoConjunto = secao.querySelector<HTMLInputElement>(
+    "#conjunto-atributo");
+  if (campoConjunto && focarConjuntoPendente) {
+    focarConjuntoPendente = false;
+    campoConjunto.focus();
+    campoConjunto.select();
+  }
+  campoConjunto?.addEventListener("input", () => {
+    if (rolagemAtributo) rolagemAtributo.conjunto = campoConjunto.value;
+  });
+  const rolarAtributo = async () => {
+    const atual = rolagemAtributo;
+    if (!atual || atual.tokenId !== tokenId || atual.rolando) return;
+    atual.conjunto = campoConjunto?.value ?? atual.conjunto;
+    if (!montarNotacaoAtributo(atual.conjunto, 0)) {
+      atual.resultado = `Escreva o conjunto, ex.: ${CONJUNTO_PADRAO}.`;
+      redesenharFichaForcado(true);
+      return;
+    }
+    atual.rolando = true;
+    atual.resultado = "";
     redesenharFichaForcado(true);
     try {
       const tokensAgora = await tokensDaCena();
       const tokenAgora = tokensAgora.get(tokenId);
       const fichaAgora = fichaDoToken(tokenAgora);
+      if (!tokenAgora || !fichaAgora) {
+        throw new Error("ficha sumiu");
+      }
+      if (!podeAcessarFicha(tokenAgora, donoIdDoToken(tokenAgora), quem)) {
+        atual.resultado = "Você não acessa esta ficha.";
+        return;
+      }
+      // Valor lido agora, não o da abertura da pergunta.
+      const valor = fichaAgora.atributos[atual.atributo];
+      const notacao = montarNotacaoAtributo(atual.conjunto, valor)!;
+      const soMestre = !tokenAgora.visible || fichaAgora.tipo === "ameaca";
       const cliente = new ClienteDicePlus({
         enviar: (canal, dados, destino) =>
           OBR.broadcast.sendMessage(canal, dados, { destination: destino }),
@@ -1031,24 +1121,35 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
       const resultado = await cliente.rolar({
         playerId: quem.id,
         playerName: await OBR.player.getName().catch(() => "Jogador"),
-        diceNotation: notacaoDice,
-        rollTarget: tokenAgora && (!tokenAgora.visible
-          || fichaAgora?.tipo === "ameaca") ? "gm_only" : "everyone",
+        diceNotation: notacao,
+        rollTarget: soMestre ? "gm_only" : "everyone",
       });
-      resultadoDice = `🎲 ${notacaoDice.trim()} = ${resultado.total}`
+      atual.resultado = `🎲 ${atual.atributo} ${notacao} = ${resultado.total}`
         + (resultado.resumo ? ` (${resultado.resumo})` : "");
+      const entrada = `${tokenAgora.name || "Token"} rolou ${atual.atributo}: `
+        + `${notacao} = ${resultado.total}`
+        + (resultado.resumo ? ` (${resultado.resumo})` : "");
+      await atualizarCombate((c) => registrarLog(c, entrada, soMestre))
+        .catch(() => null);
     } catch (erro) {
-      resultadoDice = erro instanceof ErroDicePlus
+      atual.resultado = erro instanceof ErroDicePlus
         ? erro.message
         : "Não deu para rolar pelo Dice+ agora.";
     } finally {
-      rolandoDice = false;
-      redesenharFichaForcado(true);
+      atual.rolando = false;
+      if (rolagemAtributo === atual) redesenharFichaForcado(true);
     }
   };
-  on("[data-dice-rolar]", () => { void rolarDice(); });
-  campoNotacao?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); void rolarDice(); }
+  on("[data-atributo-confirmar]", () => { void rolarAtributo(); });
+  campoConjunto?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); void rolarAtributo(); }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (!rolagemAtributo?.rolando) {
+        rolagemAtributo = null;
+        redesenharFichaForcado(true);
+      }
+    }
   });
 
   /* Subida de N (só com 10 XP) */

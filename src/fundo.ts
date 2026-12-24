@@ -11,8 +11,8 @@ import {
 } from "./constantes";
 import {
   ESTILO_ARCO_RECURSO, SETOR_ARCO_PAR, SETOR_ARCO_PM, SETOR_ARCO_PV,
-  espessuraArcoRecurso, layoutEditorTela, fracao, normalizar,
-  raioRodaIndicativa,
+  editorPrecisaReposicionar, espessuraArcoRecurso, layoutEditorTela,
+  fracao, normalizar, raioRodaIndicativa, type PosicaoEditorToken,
   FRACAO_DIAMETRO_VISIVEL_TOKEN,
   segmentosArcosAcoes, type Recursos,
 } from "./recursos";
@@ -65,9 +65,9 @@ async function indicadoresDoToken(
   const raio = raioRodaIndicativa(largura);
   const espessura = espessuraArcoRecurso(largura);
   const visivel = token.visible;
-  // v12: força redesenho — divisão 35/35/20/10 na borda e luz
-  // leve de 2 estados.
-  const sig = (extra: string) => ["v12", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  // v13: força redesenho — arcos encostando na borda visível (99%),
+  // corte visível entre os PA e luz mais presente.
+  const sig = (extra: string) => ["v13", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const camadaBase = Date.now();
   const marcar = (construtor: Construtor, papel: string, assinatura: string, camada = 20): Item =>
@@ -546,6 +546,33 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
  * é fechado na hora, quem aparece é o nosso, por último.
  */
 let tokenEditorAtual: Item | null = null;
+/** Posição do token quando as pílulas foram ancoradas (v0.10.1):
+ *  popover ancora em posição de tela fixa, então mover o token
+ *  selecionado exige reancorar — senão as pílulas ficam para trás. */
+let posicaoEditorAtual: PosicaoEditorToken | null = null;
+let temporizadorReposicionar: ReturnType<typeof setTimeout> | null = null;
+const posicaoDoToken = (token: Item): PosicaoEditorToken => ({
+  tokenId: token.id,
+  x: token.position.x, y: token.position.y,
+  escalaX: token.scale.x, escalaY: token.scale.y,
+});
+function agendarReposicionarEditor(token: Item) {
+  // Debounce: durante o arrasto chegam várias mudanças; reabrir as
+  // pílulas só quando o token assenta, sem piscar a cada quadro.
+  if (temporizadorReposicionar !== null) {
+    clearTimeout(temporizadorReposicionar);
+  }
+  temporizadorReposicionar = setTimeout(() => {
+    temporizadorReposicionar = null;
+    enfileirarUI(async () => {
+      if (!tokenEditorAtual || tokenEditorAtual.id !== token.id) return;
+      const [atual] = await OBR.scene.items.getItems<Item>([token.id]);
+      if (!atual || !editorPrecisaReposicionar(
+        posicaoEditorAtual, posicaoDoToken(atual))) return;
+      await abrirEditorInterno(atual);
+    }).catch(() => undefined);
+  }, 180);
+}
 let sequenciaPainel = 0;
 let idPainelAtual: string | null = null;
 /** Última altura medida do conteúdo: reabrir/levantar o painel não
@@ -648,12 +675,18 @@ async function aoMudarPainel(aberto: boolean) {
 async function fecharEditorInterno() {
   camada = editorFechou(camada);
   tokenEditorAtual = null;
+  posicaoEditorAtual = null;
+  if (temporizadorReposicionar !== null) {
+    clearTimeout(temporizadorReposicionar);
+    temporizadorReposicionar = null;
+  }
   await Promise.all(POPOVERS_EDITOR.map((id) =>
     OBR.popover.close(id).catch(() => undefined)));
 }
 
 async function abrirEditorInterno(token: Item) {
   tokenEditorAtual = token;
+  posicaoEditorAtual = posicaoDoToken(token);
   const limites = await OBR.scene.items.getItemBounds([token.id]);
   const [minTela, maxTela] = await Promise.all([
     OBR.viewport.transformPoint(limites.min),
@@ -846,6 +879,15 @@ OBR.onReady(async () => {
       itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
     if (impressao === ultimaImpressaoItens) return;
     ultimaImpressaoItens = impressao;
+    // Token do editor moveu/escalou: reancora as pílulas nele
+    // (v0.10.1 — antes ficavam flutuando na posição antiga).
+    if (tokenEditorAtual) {
+      const movido = itens.find((i) => i.id === tokenEditorAtual!.id);
+      if (movido && editorPrecisaReposicionar(
+        posicaoEditorAtual, posicaoDoToken(movido as Item))) {
+        agendarReposicionarEditor(movido as Item);
+      }
+    }
     reconciliar();
   });
   // Iniciativa mudou: redesenha as luzes, mostra a rodada no selo do

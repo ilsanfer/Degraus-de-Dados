@@ -7,9 +7,10 @@ correções e arcos PA/PAr na v0.6.0, menu resumido na v0.7.0,
 correções do reteste na v0.7.1/v0.7.2, roda indicativa na v0.8.0,
 correção da roda/luz na v0.8.1, a primeira versão da Etapa 3
 (ficha) na v0.9.0, correções do reteste na v0.9.1 (campo de
-nome personalizado na criação) e ajustes do Mestre na v0.10.0
+nome personalizado na criação), ajustes do Mestre na v0.10.0
 (arcos 35/35/20/10 na borda, luz leve, cópia de token, balão de
-talento, RP/descrição/notas e suporte Dice+): guias Ficha | Iniciativa |
+talento, RP/descrição/notas e suporte Dice+) e correções do
+teste visual na v0.10.1: guias Ficha | Iniciativa |
 Bastidores no mesmo plugin, criação guiada, talentos simples,
 itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, recursos
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
@@ -135,10 +136,47 @@ antigos nunca são apagados nos pushes):
   com elegível, balão com prazo, Dice+ só durante o pedido).
 - **Dice+ como suporte de rolagem:** módulo reutilizável
   `src/dice.ts` pela API oficial de broadcast (pronto/validar/
-  rolar com timeout e erro claro se ausente; macros futuras usam
-  o mesmo módulo). Entrada mínima na subguia Jogo: notação +
-  Rolar, resultado na ficha; Ameaça/oculto rola só para o mestre.
+  rolar com timeout e erro claro se ausente), sem UI própria —
+  macros futuras usam o mesmo módulo. A única rolagem da ficha
+  por ora é a dos **atributos**: clicar em FOR/DES/INT/VON
+  pergunta o conjunto de dados colado à linha de atributos
+  (padrão **2d8**, editável — ex.: d8+d10, 1d12), rola conjunto
+  + valor do atributo, mostra o resultado junto ao atributo e
+  registra no log; cancelar volta sem rolar. Ameaça/oculto rola
+  só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
+
+## v0.10.1 — correções do teste visual da v0.10.0
+
+- **Arcos na borda visível:** 87% dos limites ainda deixava um anel
+  escuro entre o arco e a borda externa do token. A face externa
+  agora fica em 99% do diâmetro dos limites — encosta na borda
+  visível sem passar dela (vizinho encostado não é invadido).
+- **Corte entre os 2 PA visível:** o respiro de 3° sumia (pontas
+  arredondadas da curva fecham ~3° de cada lado) e parecia arco
+  único. Respiro de 9° dentro dos mesmos 20% do setor; cada PA
+  continua legível cheio ou gasto.
+- **Pílulas acompanham o token:** o popover ancora em posição de
+  tela fixa (o SDK não ancora em item da cena); mover/escalar o
+  token selecionado agora reancora PV/PM/PA/PAr no destino, com
+  debounce de 180 ms para não piscar durante o arrasto.
+- **Dice+ devolve o resultado:** o `source` era um apelido
+  ("degraus-de-dados"); a documentação exige o identificador único
+  da extensão, que define os canais de resultado/erro. Agora é
+  `com.degraus-de-dados.recursos` (o canal antigo continua ouvido
+  por segurança), o ouvinte é registrado antes de qualquer envio,
+  o timeout de rolagem é generoso (60 s, para a física assentar),
+  formatos de resultado tolerados, `warning` não mata a rolagem e
+  a validação usa o campo documentado `notation`.
+- **💬 do talento acende ao digitar:** sem exigir clicar fora;
+  mostrar usa nome/texto como estão nos campos.
+- **Luz amarela mais presente:** opacidades maiores nos dois
+  estados (elegível e ativo), ainda alternância leve de 2 estados
+  a cada 900 ms, logo dentro dos arcos.
+- **Sem barra Dice+ na ficha:** a barra de notação da subguia
+  Jogo saiu (correção do Mestre — Dice+ é suporte para macros
+  futuras). No lugar, rolagem só nos atributos, perguntando o
+  conjunto com padrão 2d8 (ver "Dice+ como suporte" acima).
 
 ## Etapa 2 — Iniciativa dinâmica por grupos
 

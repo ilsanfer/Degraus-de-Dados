@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   CANAL_DICE_ERRO, CANAL_DICE_PRONTO, CANAL_DICE_RESULTADO,
-  CANAL_DICE_ROLAR, CANAL_DICE_VALIDAR, ClienteDicePlus, ErroDicePlus,
-  FONTE_DICE, interpretarResultado, montarPedidoRolagem,
-  type TransporteDice,
+  CANAL_DICE_RESULTADO_ANTIGO, CANAL_DICE_ROLAR, CANAL_DICE_VALIDAR,
+  CONJUNTO_PADRAO, ClienteDicePlus, ErroDicePlus, FONTE_DICE,
+  interpretarResultado, montarNotacaoAtributo, montarPedidoRolagem,
+  montarPedidoValidacao, type TransporteDice,
 } from "./dice";
 
 /** Transporte falso: registra envios e deixa o teste responder. */
@@ -52,6 +53,24 @@ describe("Dice+: montagem das mensagens documentadas", () => {
     expect(interpretarResultado({
       rollId: "r1", result: { totalValue: "x" },
     })).toBeNull();
+  });
+});
+
+describe("Dice+: rolagem de atributo (conjunto + valor)", () => {
+  it("conjunto padrão é 2d8", () => {
+    expect(CONJUNTO_PADRAO).toBe("2d8");
+    expect(montarNotacaoAtributo(CONJUNTO_PADRAO, 1)).toBe("2d8+1");
+  });
+  it("soma o atributo, zero sem modificador, negativo subtrai", () => {
+    expect(montarNotacaoAtributo("2d8", 0)).toBe("2d8");
+    expect(montarNotacaoAtributo("2d8", -1)).toBe("2d8-1");
+    expect(montarNotacaoAtributo("d8+d10", 2)).toBe("d8+d10+2");
+    expect(montarNotacaoAtributo("1d12", 4)).toBe("1d12+4");
+  });
+  it("conjunto editado com espaços é limpo; vazio não rola", () => {
+    expect(montarNotacaoAtributo(" d8 + d10 ", 1)).toBe("d8+d10+1");
+    expect(montarNotacaoAtributo("", 1)).toBeNull();
+    expect(montarNotacaoAtributo("   ", 0)).toBeNull();
   });
 });
 
@@ -121,10 +140,76 @@ describe("Dice+: cliente com mock (pronto/validar/rolar/timeout)", () => {
     responder(CANAL_DICE_PRONTO, { ready: true });
     await tick();
     const envio = envios.find((e) => e.canal === CANAL_DICE_VALIDAR)!;
-    const pedido = envio.dados as { requestId: string; diceNotation: string };
-    expect(pedido.diceNotation).toBe("banana");
+    const pedido = envio.dados as { requestId: string; notation: string };
+    // Campo documentado do Dice+ é "notation".
+    expect(pedido.notation).toBe("banana");
     responder(CANAL_DICE_VALIDAR,
       { requestId: pedido.requestId, valid: false });
     await expect(promessa).rejects.toMatchObject({ codigo: "invalida" });
+  });
+});
+
+describe("Dice+ v0.10.1: timeout do teste visual corrigido", () => {
+  it("source é o identificador único da extensão", () => {
+    expect(FONTE_DICE).toBe("com.degraus-de-dados.recursos");
+    expect(CANAL_DICE_RESULTADO)
+      .toBe("com.degraus-de-dados.recursos/roll-result");
+    expect(montarPedidoValidacao("1d6")).toMatchObject({ notation: "1d6" });
+  });
+
+  it("ouvinte registrado antes do pedido; canal antigo também vale", async () => {
+    const { transporte, envios, responder, ouvintes } = transporteFalso();
+    const cliente = new ClienteDicePlus(transporte,
+      { timeoutProntoMs: 50, timeoutRolagemMs: 500 });
+    const promessa = cliente.rolar({
+      playerId: "p1", playerName: "Ana", diceNotation: "1d6",
+    });
+    // Antes de qualquer resposta/envio de rolagem, já há ouvinte.
+    expect(ouvintes.get(CANAL_DICE_RESULTADO)?.size).toBe(1);
+    expect(ouvintes.get(CANAL_DICE_RESULTADO_ANTIGO)?.size).toBe(1);
+    await tick();
+    responder(CANAL_DICE_PRONTO, { ready: true });
+    await tick();
+    const pedido = envios.find((e) => e.canal === CANAL_DICE_ROLAR)!
+      .dados as { rollId: string; source: string };
+    expect(pedido.source).toBe(FONTE_DICE);
+    responder(CANAL_DICE_RESULTADO_ANTIGO, {
+      rollId: pedido.rollId,
+      result: { totalValue: 4, rollSummary: "1d6 = 4", groups: [] },
+    });
+    await expect(promessa).resolves.toMatchObject({ total: 4 });
+  });
+
+  it("warning no canal de erro não mata a rolagem", async () => {
+    const { transporte, envios, responder } = transporteFalso();
+    const cliente = new ClienteDicePlus(transporte,
+      { timeoutProntoMs: 50, timeoutRolagemMs: 500 });
+    const promessa = cliente.rolar({
+      playerId: "p1", playerName: "Ana", diceNotation: "1d6",
+    });
+    await tick();
+    responder(CANAL_DICE_PRONTO, { ready: true });
+    await tick();
+    const pedido = envios.find((e) => e.canal === CANAL_DICE_ROLAR)!
+      .dados as { rollId: string };
+    responder(CANAL_DICE_ERRO,
+      { rollId: pedido.rollId, warning: true, error: "visual ignorado" });
+    responder(CANAL_DICE_RESULTADO, {
+      rollId: pedido.rollId,
+      result: { totalValue: 1, rollSummary: "1d6 = 1", groups: [] },
+    });
+    await expect(promessa).resolves.toMatchObject({ total: 1 });
+  });
+
+  it("interpreta variações de formato sem virar timeout", () => {
+    expect(interpretarResultado({
+      result: { rollId: "r2", totalValue: 9, rollSummary: "x" },
+    })).toMatchObject({ rollId: "r2", total: 9 });
+    expect(interpretarResultado({
+      rollId: "r3", result: { total: 7, summary: "y" },
+    })).toMatchObject({ rollId: "r3", total: 7, resumo: "y" });
+    expect(interpretarResultado({ rollId: "r4", totalValue: 5 }))
+      .toMatchObject({ rollId: "r4", total: 5 });
+    expect(interpretarResultado({ rollId: "r5", result: {} })).toBeNull();
   });
 });

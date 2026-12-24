@@ -230,6 +230,12 @@ textarea.ficha-campo.notas { min-height:90px; }
 .ficha-atributos { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-top:8px; }
 .ficha-atributo { border:1px solid rgba(255,255,255,.20); border-radius:9px;
   text-align:center; padding:4px 2px; }
+button.ficha-atributo { font:inherit; color:#fff; cursor:pointer;
+  background:rgba(255,255,255,.04); }
+button.ficha-atributo:hover:not(:disabled) { background:rgba(255,255,255,.10); }
+button.ficha-atributo.sel { border-color:rgba(255,209,102,.8);
+  background:rgba(255,209,102,.12); }
+button.ficha-atributo:disabled { cursor:default; opacity:.75; }
 .ficha-atributo span { display:block; font-size:9px; color:#cfc3ee; text-transform:uppercase; }
 .ficha-atributo b { font-size:16px; }
 .ficha-atributo small { display:block; font-size:10px; color:#cfc3ee; }
@@ -276,10 +282,16 @@ button.iconbtn:disabled { opacity:.35; cursor:default; }
 .bastidor-textos { display:flex; flex-direction:column; min-width:0; }
 .bastidor-textos .nome { font-size:13px; font-weight:700; overflow-wrap:anywhere; }
 .bastidor-textos .sub { font-size:11px; color:#cfc3ee; overflow-wrap:anywhere; }
-/* v0.10.0: RP, descrição, notas em lista e rolagem Dice+ */
+/* v0.10.0: RP, descrição e notas em lista */
 textarea.ficha-campo.rp { min-height:30px; margin-bottom:6px; }
 textarea.ficha-campo.notas { min-height:56px; }
-.dice-linha { display:flex; gap:6px; align-items:center; margin-top:4px; }
-.dice-linha .ficha-campo { flex:1; margin-top:0; }
-.dice-resultado { margin:6px 0 0; font-size:12.5px; color:#ffe9a8;
-  overflow-wrap:anywhere; }
+/* Rolagem de atributo: pergunta do conjunto colada à linha de
+   atributos (ocupa a largura toda, logo abaixo dos 4), sem barra
+   Dice+ própria na ficha. */
+.rolagem-atributo { grid-column:1 / -1; display:flex; flex-wrap:wrap;
+  gap:6px; align-items:center; border:1px solid rgba(255,209,102,.45);
+  border-radius:9px; padding:5px 7px; background:rgba(255,209,102,.06); }
+.rolagem-rotulo { font-size:11.5px; font-weight:700; color:#ffe9a8; }
+.rolagem-atributo .ficha-campo { flex:1; min-width:70px; margin-top:0; }
+.rolagem-resultado { flex-basis:100%; margin:0; font-size:12.5px;
+  color:#ffe9a8; overflow-wrap:anywhere; }

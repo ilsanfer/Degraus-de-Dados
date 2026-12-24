@@ -317,7 +317,9 @@ export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
   // Centro da faixa: a camada mais larga termina logo antes da
   // face interna dos arcos de status.
   const raio = Math.max(4, raioArcos - espessuraArco / 2 - 1.5 - espessuras[0] / 2);
-  const base = agindo ? [0.16, 0.30] : [0.12, 0.24];
+  // v0.10.1: presença maior — com 0.12/0.24 (e fraco a 40%) a luz
+  // quase sumia sobre a imagem; continua 2 estados, sem pulso pesado.
+  const base = agindo ? [0.28, 0.50] : [0.22, 0.42];
   const camadas: CamadaLuzIniciativa[] = espessuras.map((espessura, i) => ({
     cor: ESTILO_LUZ_INICIATIVA.camadas[i],
     raio,
@@ -325,7 +327,7 @@ export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
     opacidade: base[i],
     // Estado fraco da alternância. Agindo não alterna: fraca =
     // forte, e o temporizador nunca o registra.
-    opacidadeFraca: agindo ? base[i] : base[i] * 0.4,
+    opacidadeFraca: agindo ? base[i] : base[i] * 0.55,
   }));
   return {
     raio,

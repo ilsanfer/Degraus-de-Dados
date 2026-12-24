@@ -94,9 +94,12 @@ describe("v0.10.0: círculo inteiro = 100% (35/35/20/10)", () => {
         + espessuraArcoRecurso(largura) / 2;
       expect(faceExterna).toBeCloseTo(
         (largura * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2);
-      // Não invade o vizinho: dentro dos limites do item, que têm
-      // respiro transparente ao redor do círculo visível.
-      expect(faceExterna).toBeLessThan(largura / 2);
+      // v0.10.1 (teste visual): 87% deixava anel escuro entre arco
+      // e borda — a face externa encosta na borda visível, perto de
+      // 100% dos limites, sem passar dela (não invade o vizinho).
+      expect(FRACAO_DIAMETRO_VISIVEL_TOKEN).toBeGreaterThanOrEqual(0.98);
+      expect(faceExterna).toBeGreaterThanOrEqual(largura / 2 * 0.98);
+      expect(faceExterna).toBeLessThanOrEqual(largura / 2);
     }
   });
   it("barrinhas sobre a roda na borda, PM acima do menu nativo", () => {
@@ -151,18 +154,41 @@ describe("v0.10.0: PA 20% cortado em 2, PAr 10%, à direita", () => {
       expect(seg.fim).toBeGreaterThan(seg.inicio);
       expect(seg.aceso).toBe(true);
     }
-    // PA à direita em cima (-54..18) cortado em 2 de ~36° (10%
-    // cada, menos a fenda do corte); PAr à direita embaixo (18..54).
+    // PA à direita em cima (-54..18) cortado em 2 (10% cada do
+    // setor); PAr à direita embaixo (18..54).
     expect(segs[0].inicio).toBe(SETOR_ARCO_PA.inicio);
     expect(segs[1].fim).toBe(SETOR_ARCO_PA.fim);
-    expect(segs[0].fim).toBeLessThan(segs[1].inicio);
-    expect(segs[0].fim - segs[0].inicio).toBeGreaterThan(33);
+    // v0.10.1: corte VISÍVEL entre os 2 PA (com 3° ele sumia e
+    // parecia arco único) — respiro de pelo menos 8°, dentro dos
+    // mesmos 20% do setor, cada PA ainda legível como arco.
+    expect(segs[1].inicio - segs[0].fim).toBeGreaterThanOrEqual(8);
+    expect(segs[0].fim - segs[0].inicio).toBeGreaterThan(30);
     expect(segs[0].fim - segs[0].inicio).toBeLessThan(36);
+    expect(segs[1].fim - segs[1].inicio)
+      .toBeCloseTo(segs[0].fim - segs[0].inicio);
     expect(segs[2].inicio).toBe(SETOR_ARCO_PAR.inicio);
     expect(segs[2].fim).toBe(SETOR_ARCO_PAR.fim);
   });
   it("gasto apaga o arco correspondente, sem mudar a geometria", () => {
     const segs = segmentosArcosAcoes({ ...PADRAO, pa: 1, par: 0 });
     expect(segs.map((x) => x.aceso)).toEqual([true, false, false]);
+  });
+});
+
+import { editorPrecisaReposicionar } from "./recursos";
+describe("v0.10.1: pílulas acompanham o token movido", () => {
+  const base = { tokenId: "t1", x: 100, y: 200, escalaX: 1, escalaY: 1 };
+  it("mover ou escalar o token do editor pede reancorar", () => {
+    expect(editorPrecisaReposicionar(base, { ...base, x: 240 })).toBe(true);
+    expect(editorPrecisaReposicionar(base, { ...base, y: 90 })).toBe(true);
+    expect(editorPrecisaReposicionar(base, { ...base, escalaX: 2 })).toBe(true);
+  });
+  it("parado, outro token ou sem editor: não reancora à toa", () => {
+    expect(editorPrecisaReposicionar(base, { ...base })).toBe(false);
+    expect(editorPrecisaReposicionar(base, { ...base, x: 100.2 })).toBe(false);
+    expect(editorPrecisaReposicionar(base,
+      { ...base, tokenId: "t2", x: 500 })).toBe(false);
+    expect(editorPrecisaReposicionar(null, base)).toBe(false);
+    expect(editorPrecisaReposicionar(base, null)).toBe(false);
   });
 });
