@@ -30,8 +30,15 @@ describe("entrada e grupos", () => {
     expect(deNovo.participantes.find((p) => p.tokenId === "x")!.grupo).toBe("aliados");
   });
 
-  it("sem reforço: token novo não entra no meio do combate", () => {
-    expect(adicionarParticipantes(emCombate(), ["novo"])).toBeNull();
+  it("readicionar em combate preserva rodada, detentor e já agiu", () => {
+    let c = concluirTurno(emCombate(), "a1", "passar")!;
+    c = adicionarParticipantes(c, ["voltou", "a2"])!;
+    expect(c.rodada).toBe(1);
+    expect(c.detentor).toBe("aliados");
+    expect(c.participantes.find((p) => p.tokenId === "a1")!.agiu).toBe(true);
+    expect(c.participantes.find((p) => p.tokenId === "voltou"))
+      .toEqual({ tokenId: "voltou", grupo: "ameacas", agiu: false });
+    expect(adicionarParticipantes(c, ["voltou"])).toBeNull();
   });
 
   it("mover de grupo mantém o já agiu", () => {
@@ -291,7 +298,18 @@ describe("v0.5.0: preparar, fôlego, log e visibilidade", () => {
     ])!;
     expect(repreparado.participantes.find((p) => p.tokenId === "npc1")!.grupo)
       .toBe("ameacas");
-    expect(prepararParticipantes(emCombate(), [{ tokenId: "x", grupo: "aliados" }]))
+    // Em combate, Preparar readiciona quem falta sem reiniciar.
+    let combate = concluirTurno(emCombate(), "a1", "passar")!;
+    combate = prepararParticipantes(combate, [
+      { tokenId: "a1", grupo: "ameacas" },
+      { tokenId: "voltou", grupo: "aliados" },
+    ])!;
+    expect(combate.fase).toBe("combate");
+    expect(combate.participantes.find((p) => p.tokenId === "a1"))
+      .toEqual({ tokenId: "a1", grupo: "aliados", agiu: true });
+    expect(combate.participantes.find((p) => p.tokenId === "voltou")!.grupo)
+      .toBe("aliados");
+    expect(prepararParticipantes(combate, [{ tokenId: "a1", grupo: "aliados" }]))
       .toBeNull();
     expect(prepararParticipantes(COMBATE_VAZIO, [])).toBeNull();
   });
@@ -376,5 +394,27 @@ describe("auditoria Etapa 2: estado corrompido sem beco", () => {
     });
     expect(c.historico[0].length).toBeLessThanOrEqual(240);
     expect(c.pilha[0].folegoAntes).toEqual({ tokenId: "a1", pa: 999, par: 0 });
+  });
+});
+
+import { agindoEfetivo, participantesSumidos } from "./iniciativa";
+describe("v0.6.0: clique no canvas e token que volta a Character", () => {
+  it("elegível selecionado no canvas habilita Passar mesmo sem foco gravado", () => {
+    const c = emCombate();
+    expect(c.agindoId).toBeNull();
+    expect(agindoEfetivo(c, ["a1"])).toBe("a1");
+    // Anexos/extras junto não atrapalham; dois elegíveis não escolhem.
+    expect(agindoEfetivo(c, ["a1", "anexo-arco"])).toBe("a1");
+    expect(agindoEfetivo(c, ["a1", "a2"])).toBeNull();
+    expect(agindoEfetivo(c, ["m1"])).toBeNull();
+    expect(agindoEfetivo(c, [])).toBeNull();
+    const focado = selecionarAgindo(c, "a2")!;
+    expect(agindoEfetivo(focado, ["a1"])).toBe("a2");
+  });
+  it("só item apagado é podado; mudar de camada não some da iniciativa", () => {
+    const c = emCombate();
+    // a1 virou Prop (existe, fora de Character): não é sumido.
+    expect(participantesSumidos(c, new Set(["a1", "a2", "m1", "m2"]))).toEqual([]);
+    expect(participantesSumidos(c, new Set(["a2", "m1", "m2"]))).toEqual(["a1"]);
   });
 });

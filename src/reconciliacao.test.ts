@@ -18,7 +18,7 @@ describe("limpeza de indicadores antigos", () => {
     expect(marcaObsoleta({ tokenId: "t1" })).toBe(true);
   });
   it("papéis atuais não são obsoletos", () => {
-    for (const papel of ["pv-trilha", "pv-arco", "pm-trilha", "pm-arco", "pv-numero", "pm-numero", "pa-pip", "par-pip", "morte-filtro", "iniciativa-luz"]) {
+    for (const papel of ["pv-trilha", "pv-arco", "pm-trilha", "pm-arco", "pv-numero", "pm-numero", "pa-arco", "par-arco", "morte-filtro", "iniciativa-luz"]) {
       expect(marcaObsoleta({ tokenId: "t1", papel, assinatura: "v5" })).toBe(false);
     }
   });
@@ -28,5 +28,14 @@ describe("auditoria v0.3.6", () => {
   it("marca sem assinatura é obsoleta", () => {
     expect(marcaObsoleta({ tokenId: "t1", papel: "pv-arco" })).toBe(true);
     expect(marcaObsoleta({ tokenId: "t1", papel: "pv-arco", assinatura: "" })).toBe(true);
+  });
+});
+
+describe("v0.6.0: pips antigos somem, arcos novos ficam", () => {
+  it("pa-pip/par-pip são obsoletos", () => {
+    expect(marcaObsoleta({ tokenId: "t1", papel: "pa-pip", assinatura: "v7" })).toBe(true);
+    expect(marcaObsoleta({ tokenId: "t1", papel: "par-pip", assinatura: "v7" })).toBe(true);
+    expect(marcaObsoleta({ tokenId: "t1", papel: "pa-arco", assinatura: "v8" })).toBe(false);
+    expect(marcaObsoleta({ tokenId: "t1", papel: "par-arco", assinatura: "v8" })).toBe(false);
   });
 });

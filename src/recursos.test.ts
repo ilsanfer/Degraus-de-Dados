@@ -114,3 +114,28 @@ describe("auditoria v0.3.6: metadado corrompido não quebra nem explode", () => 
     expect(aplicarEntrada(atual, "pv", "-3")?.pv).toBe(7);
   });
 });
+
+import { segmentosArcosAcoes } from "./recursos";
+describe("v0.6.0: PA/PAr como arcos à direita", () => {
+  it("padrão: 2 arcos laranja de PA e 1 verde de PAr, à direita", () => {
+    const segs = segmentosArcosAcoes(PADRAO);
+    expect(segs).toHaveLength(3);
+    expect(segs.filter((x) => x.recurso === "pa")).toHaveLength(2);
+    expect(segs.filter((x) => x.recurso === "par")).toHaveLength(1);
+    expect(segs[0].cor).toBe("#f59e0b");
+    expect(segs[2].cor).toBe("#22c55e");
+    for (const seg of segs) {
+      expect(seg.inicio).toBeGreaterThan(-90);
+      expect(seg.fim).toBeLessThan(90);
+      expect(seg.fim).toBeGreaterThan(seg.inicio);
+      expect(seg.aceso).toBe(true);
+    }
+    expect(segs[0].fim).toBeLessThan(segs[1].inicio);
+    expect(segs[1].fim).toBeLessThan(0);
+    expect(segs[2].inicio).toBeGreaterThan(0);
+  });
+  it("gasto apaga o arco correspondente, sem mudar a geometria", () => {
+    const segs = segmentosArcosAcoes({ ...PADRAO, pa: 1, par: 0 });
+    expect(segs.map((x) => x.aceso)).toEqual([true, false, false]);
+  });
+});

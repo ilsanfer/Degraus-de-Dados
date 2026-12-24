@@ -2,7 +2,8 @@
 
 Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
 Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
-Etapa 2 (iniciativa dinâmica) auditada e limpa na v0.5.3: fôlego de
+Etapa 2 (iniciativa dinâmica) auditada e limpa na v0.5.3, com
+correções e arcos PA/PAr na v0.6.0: fôlego de
 combate, botão Preparar, log em popup inferior esquerdo, recursos na
 iniciativa, ocultos/ameaças protegidos para jogadores e painel
 compacto na frente das barrinhas do token.
@@ -92,7 +93,16 @@ volta-se para ela. Caminho de retorno preservado no repositório
   voltar captura o fôlego da foto relida; histórico/fôlego corrompidos
   têm teto e combate sem detentor recupera grupo com elegível em vez
   de travar sem luz. Comportamento aprovado não mudou.
-- Sem reforço no meio do combate nesta etapa. Estado nos metadados da
+- **v0.6.0:** clicar no token no canvas habilita Passar/Perder igual
+  à linha do painel (agindo efetivo pela seleção, mesmo sem evento
+  novo de seleção); token que muda de camada e volta a Character
+  retoma a iniciativa sem ser podado, e Preparar/adicionar em
+  combate readiciona quem ficou fora sem reiniciar rodada, grupos
+  ou "já agiu". PA/PAr no mapa deixam de ser pips soltos e viram
+  arcos à direita integrados aos representativos: 2 laranja de PA
+  e 1 verde de PAr no padrão, mesma estética de PV/PM; menus do
+  editor iguais, com pips clicáveis.
+- Estado nos metadados da
   cena como JSON atômico; toda escrita relê e valida o estado mais
   novo. Token apagado sai da iniciativa na reconciliação do mestre.
 
@@ -105,7 +115,8 @@ volta-se para ela. Caminho de retorno preservado no repositório
   só o seletor de dono compacto. Desselecionar fecha.
 - Clicar no número, digitar `-3`, `+2`, um valor ou `10/20`, Enter:
   cálculo automático, número e arco atualizam. Sinais −/+ nas pontas.
-- No mapa: arcos PV/PM, pips e números visíveis para todos.
+- No mapa: arcos PV/PM, arcos PA (laranja)/PAr (verde) à direita
+  e números visíveis para todos.
   PV em 0 escurece o token (imagem ainda visível).
 - Permissão: mestre edita todos; jogador edita só o token do qual é
   dono (padrão mestre; mestre atribui no ☰). Sem servidor, a permissão
@@ -118,7 +129,7 @@ volta-se para ela. Caminho de retorno preservado no repositório
 
 Os recursos moram nos metadados do token (`CHAVE_RECURSOS`). A ficha
 futura lê e escreve nessa mesma fonte — token atualiza ficha e ficha
-atualiza token/arcos/pips, sem duplicar número. Toda escrita do editor
+atualiza token/arcos, sem duplicar número. Toda escrita do editor
 relê o estado mais novo e aplica a mutação sobre ele, para edições
 quase simultâneas não se sobrescreverem com valor velho.
 
@@ -163,9 +174,9 @@ quase simultâneas não se sobrescreverem com valor velho.
   na interface, mas não são segredo técnico sem servidor. O log filtra
   nomes de ocultos por texto; histórico estruturado por tokenId seria
   mais robusto quando a ficha trouxer nomes/identidades estáveis.
-- **PA/PAr extremos:** o teto defensivo geral é 999, mas pips/indicadores
-  não foram desenhados para dezenas de ações; antes de a ficha gerar
-  máximos altos, definir representação (arcos à direita já pedidos).
+- **PA/PAr extremos:** o teto defensivo geral é 999, mas os arcos à
+  direita dividem a faixa em no máximo 12 segmentos por recurso;
+  antes de a ficha gerar máximos altos, definir representação.
 
 - Âncoras das barrinhas são fixadas na seleção: arrastar o token ou
   dar zoom com elas abertas não reposiciona até selecionar de novo

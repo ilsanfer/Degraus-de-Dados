@@ -3,7 +3,7 @@ import "./estilo.css";
 import { CANAL_UI, CHAVE_RECURSOS } from "./constantes";
 import { PADRAO, fracao, type Recursos } from "./recursos";
 import {
-  ROTULO_ESTADO, contadores, encerrarCombate, estadoParticipante,
+  ROTULO_ESTADO, agindoEfetivo, contadores, encerrarCombate, estadoParticipante,
   iniciarCombate, moverParticipante, outroGrupo, participanteDe,
   podeComandar, podeVerParticipante, podeVerRecursos, reiniciarCombate,
   removerParticipantes, revisaoAceita, rotuloGrupo, selecionarAgindo,
@@ -137,9 +137,13 @@ async function desenharUmaVez() {
     ...combate,
     participantes: combate.participantes.filter((p) => visivelParaMim(p.tokenId)),
   };
-  const agindo = combate.agindoId ? tokens.get(combate.agindoId) : undefined;
-  const agindoVisivel = combate.agindoId ? visivelParaMim(combate.agindoId) : false;
-  const podeConcluirAgindo = !!combate.agindoId
+  // Agindo efetivo inclui o elegível selecionado no canvas ainda não
+  // gravado como foco: clicar no token habilita Passar/Perder igual
+  // à linha do painel, mesmo sem evento novo de seleção.
+  const agindoId = agindoEfetivo(combate, selecao);
+  const agindo = agindoId ? tokens.get(agindoId) : undefined;
+  const agindoVisivel = agindoId ? visivelParaMim(agindoId) : false;
+  const podeConcluirAgindo = !!agindoId
     && podeComandar(donoIdDoToken(agindo), quem);
 
   const cabecalhoEstado = combate.fase === "combate"
@@ -164,9 +168,9 @@ async function desenharUmaVez() {
         ${botao("iniciar", "▶", ehMestre && combate.participantes.length > 0,
           ehMestre ? "Iniciar combate com o grupo escolhido" : "Só o mestre inicia o combate", "principal icone")}
       ` : ""}
-      ${botao("preparar", "⚙ Preparar", ehMestre && combate.fase !== "combate",
+      ${botao("preparar", "⚙ Preparar", ehMestre,
         combate.fase === "combate"
-          ? "Em combate não prepara (sem reforço nesta etapa)"
+          ? "Readicionar tokens Character que ficaram fora, sem reiniciar o combate"
           : "Puxar todos os tokens da cena: mestre → Ameaças, jogadores → Aliados, com recursos")}
       ${botao("reiniciar", "↺", ehMestre && combate.participantes.length > 0,
         "Reiniciar: voltar à rodada 1 mantendo participantes e grupos", "icone")}
@@ -184,7 +188,7 @@ async function desenharUmaVez() {
       ${botao("perder-iniciativa", "Perder iniciativa", podeConcluirAgindo,
         "Quebrou: fôlego recupera PA/PAr e o outro grupo passa a escolher", "perder")}
     </div>
-    <p class="dica-turno">${combate.agindoId
+    <p class="dica-turno">${agindoId
       ? `Agindo: <strong>${agindoVisivel ? escapar(agindo?.name || "Token") : "—"}</strong>`
       : `Grupo com a iniciativa escolhe — selecione um token com luz.`}</p>` : ""}`;
 
@@ -283,7 +287,7 @@ async function desenharUmaVez() {
       mensagem = `Preparado: ${aliados} Aliado(s), ${novo.participantes.length - aliados} Ameaça(s), todos com recursos.`;
       desenhar();
     } else {
-      mensagem = "Nada para preparar (sem tokens na cena ou combate em andamento).";
+      mensagem = "Nada para preparar (sem tokens Character novos na cena).";
       desenhar();
     }
   });
@@ -305,14 +309,16 @@ async function desenharUmaVez() {
 
   const concluir = (modo: ModoConcluir) => async () => {
     const atual = await lerCombate();
-    if (!atual.agindoId) { mensagem = "Selecione um token com luz primeiro."; desenhar(); return; }
-    const token = (await tokensDaCena()).get(atual.agindoId);
+    const tokenId = agindoEfetivo(atual,
+      await OBR.player.getSelection().catch(() => undefined));
+    if (!tokenId) { mensagem = "Selecione um token com luz primeiro."; desenhar(); return; }
+    const token = (await tokensDaCena()).get(tokenId);
     if (!podeComandar(donoIdDoToken(token), await quemAtual())) {
       mensagem = "Só o dono do token ou o mestre conclui este turno.";
       desenhar();
       return;
     }
-    agir(await concluirComFolego(atual.agindoId, modo, token?.name || "Token"),
+    agir(await concluirComFolego(tokenId, modo, token?.name || "Token"),
       "Este turno já foi concluído.");
   };
   document.getElementById("passar-iniciativa")?.addEventListener("click", concluir("passar"));

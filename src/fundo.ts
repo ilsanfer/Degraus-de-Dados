@@ -9,12 +9,14 @@ import {
   POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
 import {
-  ESTILO_ARCO_RECURSO, layoutEditorTela, caixaTextoCentrado, fracao, normalizar, type Recursos,
+  DESLOCAMENTO_RAIO_ARCOS_ACOES, ESTILO_ARCO_RECURSO, layoutEditorTela,
+  caixaTextoCentrado, fracao, normalizar, segmentosArcosAcoes, type Recursos,
 } from "./recursos";
 import {
-  adicionarParticipantes, devePreservarFocoPainel,
+  adicionarParticipantes, agindoEfetivo, devePreservarFocoPainel,
   focoRecenteValido, geometriaLuzIniciativa, luzVisivel,
-  normalizarCombate, participanteDe, podeComandar, removerParticipantes,
+  normalizarCombate, participanteDe, participantesSumidos, podeComandar,
+  removerParticipantes,
   revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada,
   type Combate, type Grupo, type ModoConcluir,
 } from "./iniciativa";
@@ -51,10 +53,9 @@ async function indicadoresDoToken(
   const raio = largura / 2 + 16;
   const fonte = Math.max(15, Math.min(30, largura / 5));
   const visivel = token.visible;
-  // v7: força redesenho dos indicadores antigos com camada explícita.
-  // Sem isso, arcos já criados manteriam a ordem ambígua que fazia a
-  // trilha escura cobrir PV/PM cheios e parecer recurso esgotado.
-  const sig = (extra: string) => ["v7", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  // v8: força redesenho — pips PA/PAr viraram arcos à direita e os
+  // papéis antigos (pa-pip/par-pip) são obsoletos na reconciliação.
+  const sig = (extra: string) => ["v8", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
   const camadaBase = Date.now();
   const marcar = (construtor: Construtor, papel: string, assinatura: string, camada = 20): Item =>
@@ -93,16 +94,23 @@ async function indicadoresDoToken(
   itens.push(numero("pv-numero", `${r.pv}/${r.pvMax}`, cy - raio - fonte * 0.7, "#ff9a9a"));
   itens.push(numero("pm-numero", `${r.pm}/${r.pmMax}`, cy + raio - fonte * 0.7, "#9ac6ff"));
 
-  // Pips de PA (amarelo) e PAr (verde-água) à direita do token.
-  const pip = (papel: string, indice: number, aceso: boolean, cor: string, y: number) => {
-    const d = Math.max(14, largura / 7);
-    return marcar(buildShape().shapeType("CIRCLE").width(d).height(d)
-      .position({ x: cx + raio + 8, y: y + indice * (d + 6) })
-      .fillColor(aceso ? cor : "#241640").fillOpacity(1)
-      .strokeColor(cor).strokeOpacity(0.9).strokeWidth(2), papel, sig(`${papel}${indice}${aceso}`));
-  };
-  for (let i = 0; i < r.paMax; i++) itens.push(pip("pa-pip", i, i < r.pa, "#ffd97a", cy - largura / 3));
-  for (let i = 0; i < r.parMax; i++) itens.push(pip("par-pip", i, i < r.par, "#7affd4", cy + largura / 6));
+  // PA/PAr integrados aos arcos representativos: 3 arcos à direita
+  // no padrão (2 laranja de PA, 1 verde de PAr), mesma espessura e
+  // estética de PV/PM, concêntricos logo fora deles. Gasto lê como
+  // trilha apagada; aceso, cor sólida acima da trilha. Os menus do
+  // editor seguem iguais, com pips clicáveis.
+  const raioAcoes = raio + DESLOCAMENTO_RAIO_ARCOS_ACOES;
+  for (const seg of segmentosArcosAcoes(r)) {
+    const papel = seg.recurso === "pa" ? "pa-arco" : "par-arco";
+    itens.push(arco(papel, seg.inicio, seg.fim, ESTILO_ARCO_RECURSO.trilha, 7,
+      sig(`${papel}${seg.indice}-trilha`), raioAcoes, [],
+      ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
+    if (seg.aceso) {
+      itens.push(arco(papel, seg.inicio, seg.fim, seg.cor, 7,
+        sig(`${papel}${seg.indice}-aceso`), raioAcoes, [],
+        ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
+    }
+  }
 
   // PV 0: só token escurecido, imagem ainda visível (decisão do usuário:
   // recurso removido por decisão do usuário).
@@ -158,11 +166,13 @@ async function reconciliarUmaVez() {
   const todos = await OBR.scene.items.getItems<Item>();
   const personagens = new Map(
     todos.filter((i) => i.layer === "CHARACTER").map((i) => [i.id, i]));
-  // Token apagado não pode travar a rodada: participante sem token sai
-  // da iniciativa (só o cliente do mestre poda, como quem desenha).
+  // Token APAGADO não pode travar a rodada: participante sem item na
+  // cena sai da iniciativa (só o cliente do mestre poda, como quem
+  // desenha). Token que só mudou de camada (Character -> Prop) NÃO é
+  // podado: ao voltar para Character, retoma a iniciativa sozinho.
   let combate = await lerCombate();
-  const sumidos = combate.participantes
-    .filter((p) => !personagens.has(p.tokenId)).map((p) => p.tokenId);
+  const sumidos = participantesSumidos(
+    combate, new Set(todos.map((i) => i.id)));
   if (sumidos.length) {
     combate = await atualizarCombate((atual) => removerParticipantes(atual, sumidos))
       ?? await lerCombate();
@@ -185,7 +195,7 @@ async function reconciliarUmaVez() {
     const m = i.metadata[CHAVE_INDICADOR] as Marca;
     return `${m.tokenId}:${m.papel}`;
   };
-  // Pips repetem o papel; diferencia pela posição na lista desejada.
+  // Arcos repetem o papel; diferencia pela posição na lista desejada.
   const contagem = new Map<string, number>();
   const chaveUnica = (i: Item) => {
     const k = chave(i); const n = contagem.get(k) ?? 0; contagem.set(k, n + 1); return `${k}#${n}`;
@@ -281,7 +291,10 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
   if (!(await OBR.scene.isReady())) return;
   const combate = await lerCombate();
   if (combate.fase !== "combate") { focoLocal = null; focoRecemLimpo = null; return; }
-  const unico = selecao?.length === 1 ? selecao[0] : null;
+  // Candidato pelo canvas: único elegível na seleção, mesmo com
+  // anexos/itens extras selecionados junto ou token já selecionado
+  // antes de iniciar (sem evento novo de seleção).
+  const unico = agindoEfetivo({ ...combate, agindoId: null }, selecao);
   if (unico && luzVisivel({ ...combate, agindoId: null }, unico)) {
     const [token] = await OBR.scene.items.getItems<Item>([unico]);
     const quem = await quemAtual();
@@ -515,16 +528,23 @@ async function abrirEditorInterno(token: Item) {
 }
 
 async function aoMudarSelecaoInterno(selecao: string[] | undefined) {
+  // Foco sincroniza SEMPRE, mesmo com a mesma seleção: clicar num
+  // token já selecionado (ou iniciar com ele selecionado) não gera
+  // seleção nova, e era isso que não habilitava Passar pelo canvas.
+  // A deduplicação vale só para não reabrir as barrinhas à toa.
+  await sincronizarFocoIniciativa(selecao);
   const chave = (selecao ?? []).join(",");
   if (chave === ultimaSelecao) return;
   ultimaSelecao = chave;
-  await sincronizarFocoIniciativa(selecao);
-  if (!selecao || selecao.length !== 1 || !(await OBR.scene.isReady())) {
+  if (!selecao?.length || !(await OBR.scene.isReady())) {
     await fecharEditorInterno();
     return;
   }
-  const [token] = await OBR.scene.items.getItems<Item>([selecao[0]]);
-  if (!token || token.layer !== "CHARACTER" || !token.metadata[CHAVE_RECURSOS]) {
+  const selecionados = await OBR.scene.items.getItems<Item>(selecao);
+  const comRecursos = selecionados.filter((i) =>
+    i.layer === "CHARACTER" && i.metadata[CHAVE_RECURSOS]);
+  const token = comRecursos.length === 1 ? comRecursos[0] : undefined;
+  if (!token) {
     await fecharEditorInterno();
     return;
   }
@@ -559,6 +579,14 @@ async function aoMudarCombate(combate: Combate) {
   ultimaRodada = combate.rodada;
   sincronizarLog(combate);
   reconciliar();
+  // Iniciar (ou virar detentor) com token já selecionado no canvas:
+  // sincroniza o foco sem esperar um clique novo de seleção.
+  if (combate.fase === "combate" && !combate.agindoId) {
+    enfileirarUI(async () => {
+      await sincronizarFocoIniciativa(
+        await OBR.player.getSelection().catch(() => undefined));
+    }).catch(() => undefined);
+  }
 }
 
 OBR.onReady(async () => {
@@ -580,9 +608,6 @@ OBR.onReady(async () => {
         await OBR.notification.show(
           `${entraram} token(s) entraram como Ameaças. Mova os personagens para Aliados no painel.`,
           "SUCCESS");
-      } else if (antes.fase === "combate") {
-        await OBR.notification.show(
-          "Combate em andamento: reforço ainda não entra nesta etapa.", "WARNING");
       } else {
         await OBR.notification.show("Estes tokens já estão na iniciativa.", "INFO");
       }

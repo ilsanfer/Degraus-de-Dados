@@ -278,14 +278,15 @@ export const ROTULO_ESTADO: Record<EstadoParticipante, string> = {
 
 /**
  * Adiciona tokens selecionados, todos como Ameaças, sem duplicar e sem
- * rebaixar quem já era Aliado. Reforço no meio do combate ficou fora
- * desta etapa por decisão do usuário: em combate, token novo não entra.
+ * rebaixar quem já era Aliado. Em combate, a ação explícita do mestre
+ * também readiciona quem saiu da iniciativa (ex.: token que deixou de
+ * ser Character e voltou), preservando rodada, detentor, agindo e o
+ * "já agiu" de quem já estava — nada é reiniciado.
  */
 export function adicionarParticipantes(c: Combate, tokenIds: string[]): Combate | null {
   const novos = [...new Set(tokenIds.filter((id) => typeof id === "string" && !!id))]
     .filter((id) => !participanteDe(c, id));
   if (!novos.length) return null;
-  if (c.fase === "combate") return null;
   const foto = fotoDe(c);
   if (foto.fase === "encerrado") {
     foto.fase = "preparando";
@@ -399,6 +400,40 @@ export function selecionarAgindo(c: Combate, tokenId: string | null): Combate | 
 }
 
 /**
+ * Agindo efetivo para habilitar Passar/Perder: o gravado ou, se o
+ * fundo ainda não sincronizou o foco, o único elegível do grupo
+ * detentor presente na seleção do canvas. Clicar num token já
+ * selecionado não gera evento de seleção novo no Owlbear — sem isto,
+ * o clique no canvas não habilitava Passar (só a linha do painel,
+ * que grava o foco explicitamente). Itens extras na seleção (anexos)
+ * não atrapalham; dois elegíveis selecionados não escolhem ninguém.
+ */
+export function agindoEfetivo(
+  c: Combate, selecao: readonly string[] | undefined,
+): string | null {
+  if (c.fase !== "combate" || !c.detentor) return null;
+  if (c.agindoId) return c.agindoId;
+  const candidatos = [...new Set(selecao ?? [])].filter((tokenId) => {
+    const p = participanteDe(c, tokenId);
+    return !!p && p.grupo === c.detentor && !p.agiu;
+  });
+  return candidatos.length === 1 ? candidatos[0] : null;
+}
+
+/**
+ * Participantes realmente sumidos: item apagado da cena. Token que só
+ * mudou de camada (Character -> Prop/Mount) continua existindo e NÃO
+ * é podado — ao voltar para Character, retoma grupo/agiu/luz sem
+ * precisar readicionar.
+ */
+export function participantesSumidos(
+  c: Combate, idsExistentes: ReadonlySet<string>,
+): string[] {
+  return c.participantes
+    .filter((p) => !idsExistentes.has(p.tokenId)).map((p) => p.tokenId);
+}
+
+/**
  * Passar: termina o turno e o mesmo grupo continua escolhendo.
  * Perder: termina o turno e o outro grupo escolhe.
  * Se era o último da rodada, a rodada vira sozinha e o detentor da
@@ -477,14 +512,15 @@ export function podeComandar(donoId: string | null, quem: QuemComanda): boolean 
  * para Ameaças, dos jogadores para Aliados (classificação feita por
  * quem chama, a partir do criador/dono do token). Re-preparar
  * reclassifica e limpa o "já agiu"; mover depois continua possível.
- * Em combate não prepara (reforço segue fora desta etapa). Token
+ * Em combate, Preparar só readiciona quem falta (token que voltou a
+ * ser Character depois de sair da iniciativa), preservando grupos,
+ * "já agiu", rodada, detentor e agindo de quem já estava. Token
  * oculto do Owlbear entra igual; quem esconde dele é a exibição.
  */
 export function prepararParticipantes(
   c: Combate,
   entradas: { tokenId: string; grupo: Grupo }[],
 ): Combate | null {
-  if (c.fase === "combate") return null;
   const vistos = new Set<string>();
   const participantes: Participante[] = [];
   for (const e of entradas) {
@@ -494,6 +530,16 @@ export function prepararParticipantes(
     if (participantes.length >= MAX_PARTICIPANTES) break;
   }
   if (!participantes.length) return null;
+  if (c.fase === "combate") {
+    const faltantes = participantes.filter((p) => !participanteDe(c, p.tokenId));
+    if (!faltantes.length) return null;
+    const foto = fotoDe(c);
+    foto.participantes = [...foto.participantes, ...faltantes]
+      .slice(0, MAX_PARTICIPANTES);
+    const nota = corrigirDetentor(foto);
+    return transitar(c, foto,
+      `${faltantes.length} token(s) readicionado(s) à iniciativa${nota}`);
+  }
   const aliados = participantes.filter((p) => p.grupo === "aliados").length;
   const foto: FotoCombate = {
     fase: "preparando", rodada: 1, detentor: null, agindoId: null, participantes,

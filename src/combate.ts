@@ -60,8 +60,10 @@ export function donoIdDoToken(token: Item | undefined): string | null {
 }
 
 export async function tokensDaCena(): Promise<Map<string, Item>> {
+  // Character ou item com recursos: participante que mudou de camada
+  // continua nomeado/recuperável no painel até voltar a Character.
   const itens = await OBR.scene.items.getItems<Item>(
-    (item) => item.layer === "CHARACTER",
+    (item) => item.layer === "CHARACTER" || !!item.metadata[CHAVE_RECURSOS],
   );
   return new Map(itens.map((i) => [i.id, i]));
 }
@@ -133,12 +135,14 @@ export async function voltarComFolego(): Promise<Combate | null> {
  * são preservados; mover de grupo depois continua possível.
  */
 export async function prepararCena(): Promise<Combate | null> {
-  // Em combate, Preparar não pode nem gravar recursos/dono como efeito
-  // colateral de uma operação que será recusada pela máquina de estados.
-  if ((await lerCombate()).fase === "combate") return null;
-  const [tokens, jogadores, quem] = await Promise.all([
+  // Em combate, Preparar também funciona: readiciona quem voltou a
+  // ser Character e ficou fora, sem reiniciar/reclassificar quem já
+  // estava (máquina de estados preserva o combate em andamento).
+  const [todosTokens, jogadores, quem] = await Promise.all([
     tokensDaCena(), OBR.party.getPlayers().catch(() => []), quemAtual(),
   ]);
+  const tokens = new Map([...todosTokens]
+    .filter(([, token]) => token.layer === "CHARACTER"));
   const mestres = new Set(jogadores.filter((j) => j.role === "GM").map((j) => j.id));
   if (quem.papel === "GM") mestres.add(quem.id);
   const conhecidos = new Set(jogadores.map((j) => j.id));

@@ -96,6 +96,8 @@ export const fracao = (atual: number, max: number) => (max <= 0 ? 0 : Math.max(0
 export const ESTILO_ARCO_RECURSO = {
   pv: "#e5484d",
   pm: "#3e8bff",
+  pa: "#f59e0b",
+  par: "#22c55e",
   trilha: "#2a2140",
   opacidadeValor: 1,
   opacidadeTrilha: 0.38,
@@ -154,3 +156,55 @@ export function deveIgnorarRedesenho(editando: boolean, tagElementoAtivo: string
 export function restaurarFolego(r: Recursos): Recursos {
   return normalizar({ ...r, pa: r.paMax, par: r.parMax });
 }
+
+export interface SegmentoArcoAcao {
+  recurso: "pa" | "par";
+  indice: number;
+  aceso: boolean;
+  inicio: number;
+  fim: number;
+  cor: string;
+}
+
+/**
+ * PA/PAr integrados aos arcos representativos (design do usuário):
+ * nada de pips soltos destoando ao lado do token. No padrão são 3
+ * arcos à direita, na mesma estética/espessura de PV/PM — 2 laranja
+ * de PA na metade superior direita e 1 verde de PAr na inferior —
+ * concêntricos e logo fora dos arcos PV/PM, sem cobri-los. Máximos
+ * diferentes dividem a faixa angular do recurso em segmentos iguais
+ * com respiro entre eles. Os menus do editor não mudam (pips
+ * clicáveis continuam lá).
+ */
+export function segmentosArcosAcoes(r: Recursos): SegmentoArcoAcao[] {
+  const faixa = (
+    recurso: "pa" | "par", atual: number, max: number,
+    inicioFaixa: number, fimFaixa: number, cor: string,
+  ): SegmentoArcoAcao[] => {
+    const total = Math.max(1, Math.min(12, Math.round(max) || 1));
+    const respiro = total > 1 ? 6 : 0;
+    const largura = (fimFaixa - inicioFaixa - respiro * (total - 1)) / total;
+    return Array.from({ length: total }, (_, indice) => {
+      const inicio = inicioFaixa + indice * (largura + respiro);
+      return {
+        recurso, indice, aceso: indice < atual,
+        inicio, fim: inicio + largura, cor,
+      };
+    });
+  };
+  // Cada arco nasce com ~32° (2 PA + 1 PAr no padrão); máximos
+  // maiores expandem a faixa até perto do topo/base, sem invadir
+  // os números de PV/PM.
+  const extensao = (max: number) => {
+    const total = Math.max(1, Math.min(12, Math.round(max) || 1));
+    return Math.min(78, total * 32 + (total - 1) * 6);
+  };
+  return [
+    // Ângulos Owlbear/canvas: 0 = direita, -90 = topo, 90 = base.
+    ...faixa("pa", r.pa, r.paMax, -4 - extensao(r.paMax), -4, ESTILO_ARCO_RECURSO.pa),
+    ...faixa("par", r.par, r.parMax, 4, 4 + extensao(r.parMax), ESTILO_ARCO_RECURSO.par),
+  ];
+}
+
+/** Raio dos arcos PA/PAr: concêntrico, logo fora dos arcos PV/PM. */
+export const DESLOCAMENTO_RAIO_ARCOS_ACOES = 11;
