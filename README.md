@@ -11,7 +11,8 @@ nome personalizado na criação), ajustes do Mestre na v0.10.0
 (arcos 35/35/20/10 na borda, luz leve, cópia de token, balão de
 talento, RP/descrição/notas e suporte Dice+), correções do
 teste visual na v0.10.1, rolagem até o log na v0.10.2 e os
-ganhos seguros de leveza da pesquisa na v0.11.0: guias Ficha | Iniciativa |
+ganhos seguros de leveza da pesquisa na v0.11.0 e a correção da
+piscada de retratos/rolagem pesquisada na v0.11.1: guias Ficha | Iniciativa |
 Bastidores no mesmo plugin, criação guiada, talentos simples,
 itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, recursos
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
@@ -146,6 +147,38 @@ antigos nunca são apagados nos pushes):
   registra no log; cancelar volta sem rolar. Ameaça/oculto rola
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
+
+## v0.11.1 — retratos sem piscar e rolagem até o log
+
+Bug relatado pelo Mestre: abrir as opções do plugin na iniciativa
+fazia os retratos dos tokens piscarem e a rolagem não descia até o
+log no fim — sintomas que já tinham aparecido antes. Pesquisa
+antes de corrigir (código + documentação oficial do Owlbear +
+extensões de referência) em
+`../pesquisa-piscada-rolagem.md`; o Mestre escolheu corrigir a
+causa **sem mudar o tamanho do painel** (nada de altura fixa 600
+como Battle Board/Clash!).
+
+- **Causa da piscada:** o toggle de "☰ Opções" (e do log) zerava
+  o HTML guardado e redesenhava a guia, derrotando a guarda
+  anti-piscada da v0.8 e recriando todos os retratos; medição de
+  altura e `setWidth` incondicional amplificavam. Agora toggle de
+  opções/log **não redesenha**: sincroniza o HTML guardado por
+  função pura idempotente, pede a altura e, ao abrir, rola a
+  lista até o fim. Entradas do log montam sempre que o log está
+  aberto; abrir o log popula só o nó das entradas, com leitura
+  fresca. O colapso da lista ganhou o mesmo tratamento.
+- **Causa da rolagem:** dois roladores aninhados (guia e lista)
+  brigando pela roda e a restauração de posição lutando com o
+  gesto. Agora **um rolador só na iniciativa**
+  (`#guia-iniciativa { overflow: hidden }`, Ficha/Bastidores
+  mantêm o da guia), cadeia `min-height:0` conferida e
+  restauração só se a lista recriada nasceu em 0.
+- **Fundo:** `setWidth` só quando a largura muda de verdade
+  (troca de guia), sem repintar o iframe à toa.
+- Testes travam a regressão: toggle sem zerar guarda nem
+  desenhar, sincronização pura idempotente, CSS de um rolador só
+  e guarda do `setWidth`.
 
 ## v0.11.0 — leveza: ganhos seguros da pesquisa
 

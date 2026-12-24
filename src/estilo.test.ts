@@ -227,7 +227,7 @@ describe("v0.10.0: arcos na borda, luz leve, cópia, balão, Dice+", () => {
   it("leveza: só a guia/subguia visível é montada", () => {
     expect(painel).toContain('if (guiaAtual === "iniciativa") {');
     expect(painel).toContain('subguiaFicha === "jogo"');
-    expect(painel).toContain("opcoesAbertas && logAberto");
+    expect(painel).toContain("const entradasLog = logAberto");
   });
 });
 
@@ -260,5 +260,51 @@ describe("v0.10.2: rolagem da iniciativa chega ao log no fim", () => {
     expect(painel).toContain("const rolagemLista = lista?.scrollTop ?? 0;");
     expect(painel).toContain("if (lista) lista.scrollTop = rolagemLista;");
     expect(painel).toContain("secao.scrollTop = rolagemSecao;");
+  });
+});
+
+describe("v0.11.1: abrir opções/log não pisca retrato nem trava rolagem", () => {
+  it("toggle de opções/log não zera a guarda nem redesenha", () => {
+    // Causa da piscada: toggle zerava ultimoHtmlPainel e chamava
+    // desenhar(), reconstruindo a lista e recriando os <img>.
+    expect(painel.match(/ultimoHtmlPainel = "";/g)).toHaveLength(1); // só a declaração
+    const opcoes = painel.slice(painel.indexOf('".opcoes")?.addEventListener("toggle"'));
+    expect(opcoes.slice(0, opcoes.indexOf("});"))).toContain(
+      "aoAlternarDetalhes(opcoesAbertas)");
+    expect(opcoes.slice(0, opcoes.indexOf("});"))).not.toContain("desenhar()");
+    const log = painel.slice(
+      painel.indexOf('".log-interno")?.addEventListener("toggle"'),
+      painel.indexOf("// Editar recurso na linha"));
+    expect(log).toContain("aoAlternarDetalhes(true)");
+    expect(log).toContain("sincronizarEntradasLog(");
+    expect(log).not.toContain("desenhar()");
+    // Colapso da lista sincroniza a string, sem zerar a guarda.
+    expect(painel).toContain(
+      "ultimoHtmlPainel = sincronizarColapsoLista(ultimoHtmlPainel, listaColapsada);");
+  });
+
+  it("entradas do log montam só com logAberto (sem opcoesAbertas)", () => {
+    expect(painel).toContain("const entradasLog = logAberto");
+    expect(painel).not.toContain("opcoesAbertas && logAberto");
+  });
+
+  it("um rolador só na iniciativa; ficha/bastidores mantêm o da guia", () => {
+    expect(css).toMatch(/#guia-iniciativa \{ overflow:hidden; \}/);
+    expect(css).toMatch(/\.guia-conteudo \{[^}]*min-height:0;[^}]*overflow-y:auto;/);
+    expect(css).toMatch(/\.lista-combate \{[^}]*min-height:0;[^}]*overflow-y:auto;/);
+    expect(css).toMatch(/\.guia-conteudo \.painel \{[^}]*height:100%;[^}]*min-height:0;/);
+  });
+
+  it("abrir opções/log rola até o fim; restauração não briga com o gesto", () => {
+    expect(painel).toContain("pedirAlturaDoConteudo(abriu)");
+    expect(painel).toContain("lista.scrollTop = lista.scrollHeight;");
+    expect(painel).toContain(
+      "if (lista && lista.scrollTop === 0) lista.scrollTop = rolagemAnterior;");
+  });
+
+  it("fundo só chama setWidth quando a largura muda de verdade", () => {
+    expect(fundo).toContain("larguraDesejada !== larguraPainelAtual");
+    expect(fundo).toContain(
+      "await OBR.popover.setWidth(idPainelAtual, larguraDesejada)");
   });
 });

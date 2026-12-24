@@ -591,6 +591,11 @@ let idPainelAtual: string | null = null;
 /** Última altura medida do conteúdo: reabrir/levantar o painel não
  *  volta para uma altura fixa com espaço vazio. */
 let alturaPainelAtual = ALTURA_PAINEL_INICIAL;
+/** Última largura aplicada ao popover do painel (v0.11.1): setWidth
+ *  incondicional a cada aviso de altura redimensionava/repintava o
+ *  iframe mesmo sem a largura mudar — amplificava a piscada ao
+ *  abrir opções/log. Só chama quando a guia muda a largura. */
+let larguraPainelAtual = LARGURA_PAINEL;
 /** Estado visual do painel, para reabrir (camada/colapso) sem perder. */
 let painelColapsadoAtual = false;
 let painelOpcoesAbertas = false;
@@ -609,6 +614,8 @@ async function abrirPainelInterno(
   const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
   sequenciaPainel += 1;
   const novoId = `${POPOVER_PAINEL}-${sequenciaPainel}`;
+  const larguraAbertura = painelGuiaAtual === "iniciativa"
+    ? LARGURA_PAINEL : LARGURA_PAINEL_FICHA;
   ultimaTransicaoPainelEm = Date.now();
   try {
     await OBR.popover.open({
@@ -618,7 +625,7 @@ async function abrirPainelInterno(
       + (painelTokenFicha ? `&token=${encodeURIComponent(painelTokenFicha)}` : "")
       + `&colapsado=${painelColapsadoAtual ? 1 : 0}`
       + `&opcoes=${painelOpcoesAbertas ? 1 : 0}&log=${painelLogAberto ? 1 : 0}`,
-    width: painelGuiaAtual === "iniciativa" ? LARGURA_PAINEL : LARGURA_PAINEL_FICHA,
+    width: larguraAbertura,
     height: Math.max(ALTURA_PAINEL_MINIMA,
       Math.min(alturaPainelAtual, ALTURA_PAINEL_MAXIMA, alturaTela - 72)),
     anchorReference: "POSITION",
@@ -637,6 +644,7 @@ async function abrirPainelInterno(
   }
   const antigo = idPainelAtual;
   idPainelAtual = novoId;
+  larguraPainelAtual = larguraAbertura;
   camada = painelAbriuNaFrente(camada);
   if (antigo && antigo !== novoId) {
     await OBR.popover.close(antigo).catch(() => undefined);
@@ -967,12 +975,19 @@ OBR.onReady(async () => {
         if (typeof dados?.token === "string" || dados?.token === null) {
           painelTokenFicha = dados.token;
         }
-        if (idPainelAtual) {
+        const larguraDesejada = painelGuiaAtual === "iniciativa"
+          ? LARGURA_PAINEL : LARGURA_PAINEL_FICHA;
+        if (idPainelAtual && larguraDesejada !== larguraPainelAtual) {
           // Trocar de guia redimensiona o MESMO popover (sem recarregar):
-          // iniciativa 213 px, ficha/bastidores expandem.
-          await OBR.popover.setWidth(idPainelAtual,
-            painelGuiaAtual === "iniciativa" ? LARGURA_PAINEL : LARGURA_PAINEL_FICHA)
-            .catch((erro) => console.error("Degraus: painel não alargou", erro));
+          // iniciativa 213 px, ficha/bastidores expandem. Largura igual
+          // não chama setWidth (v0.11.1): redimensionar à toa repinta
+          // o iframe e amplificava a piscada dos retratos.
+          larguraPainelAtual = larguraDesejada;
+          await OBR.popover.setWidth(idPainelAtual, larguraDesejada)
+            .catch((erro) => {
+              larguraPainelAtual = 0; // tenta de novo no próximo aviso
+              console.error("Degraus: painel não alargou", erro);
+            });
         }
         const pedida = Number(dados?.altura);
         if (Number.isFinite(pedida) && idPainelAtual) {

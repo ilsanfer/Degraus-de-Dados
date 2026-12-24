@@ -203,3 +203,63 @@ export function criarDesenhoCoalescido(
   };
   return pedir;
 }
+
+/**
+ * Sincronização do HTML guardado do painel (v0.11.1): abrir/fechar
+ * "☰ Opções", o log ou colapsar a lista é mudança só de estado
+ * visual nativo (<details>/hidden) — NÃO pode redesenhar a guia,
+ * porque reconstruir a lista recria todos os <img class="retrato">
+ * e eles piscam (bug que voltou: o toggle zerava ultimoHtmlPainel
+ * e chamava desenhar(), derrotando a guarda de HTML idêntico da
+ * v0.8). Em vez disso, o HTML guardado é atualizado na string, no
+ * formato EXATO que o template gera (inclusive o espaço antes de
+ * ">" quando fechado), para o próximo desenho idêntico continuar
+ * sendo ignorado. Funções puras e idempotentes.
+ */
+export function sincronizarOpenDetalhes(
+  html: string, opcoesAbertas: boolean, logAberto: boolean,
+): string {
+  return html
+    .replace(/<details class="opcoes"(?: open)? >|<details class="opcoes" open>/,
+      `<details class="opcoes"${opcoesAbertas ? " open" : " "}>`)
+    .replace(/<details class="log-interno"(?: open)? >|<details class="log-interno" open>/,
+      `<details class="log-interno"${logAberto ? " open" : " "}>`);
+}
+
+/**
+ * Segmento interno da <ul class="log-lista"> no formato exato do
+ * template do painel (quebra e indentação incluídas). Entradas já
+ * escapadas; vazio vira o placeholder. Usado no desenho e ao abrir
+ * o log sem redesenhar (só o nó da lista é atualizado).
+ */
+export function segmentoEntradasLog(entradasEscapadas: string[]): string {
+  const itens = entradasEscapadas.length
+    ? entradasEscapadas.map((h) => `<li>${h}</li>`).join("")
+    : `<li class="log-vazio">Nada nesta rodada ainda.</li>`;
+  return `\n            ${itens}\n          `;
+}
+
+export function sincronizarEntradasLog(html: string, segmento: string): string {
+  return html.replace(
+    /(<ul class="log-lista">)[\s\S]*?(<\/ul>)/,
+    (_todo, abre: string, fecha: string) => `${abre}${segmento}${fecha}`,
+  );
+}
+
+/** Mesmo cuidado no colapso da lista (divisor): sincroniza a string
+ *  guardada em vez de zerá-la e forçar reconstrução com retratos. */
+export function sincronizarColapsoLista(html: string, colapsada: boolean): string {
+  return html
+    .replace(/<div class="painel(?: lista-colapsada)?">/,
+      `<div class="painel${colapsada ? " lista-colapsada" : ""}">`)
+    .replace(/aria-expanded="(?:true|false)"/,
+      `aria-expanded="${!colapsada}"`)
+    .replace(/title="(?:Mostrar a lista da iniciativa|Minimizar a lista, mantendo só o topo)"/,
+      `title="${colapsada
+        ? "Mostrar a lista da iniciativa"
+        : "Minimizar a lista, mantendo só o topo"}"`)
+    .replace(/<span class="divisor-seta">[▸▾]<\/span>/,
+      `<span class="divisor-seta">${colapsada ? "▸" : "▾"}</span>`)
+    .replace(/<main class="lista-combate"(?: hidden)? >|<main class="lista-combate" hidden>/,
+      `<main class="lista-combate"${colapsada ? " hidden" : " "}>`);
+}

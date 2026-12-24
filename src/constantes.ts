@@ -9,7 +9,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.11.0";
+export const VERSAO = "0.11.1";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no

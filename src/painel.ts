@@ -5,7 +5,9 @@ import {
 } from "./constantes";
 import {
   criarDesenhoCoalescido, impressaoGrupo, impressaoItensSemPulso,
-  impressaoJogador, impressaoMetadadosCena,
+  impressaoJogador, impressaoMetadadosCena, segmentoEntradasLog,
+  sincronizarColapsoLista, sincronizarEntradasLog,
+  sincronizarOpenDetalhes,
 } from "./reconciliacao";
 import {
   PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
@@ -114,7 +116,7 @@ let ultimaGuiaMedida: Guia | null = null;
  * iniciativa 213 px (consolidada), ficha/bastidores expandem.
  * O fundo limita ao teto/à tela e redimensiona o mesmo popover.
  */
-function pedirAlturaDoConteudo() {
+function pedirAlturaDoConteudo(rolarListaAoFim = false) {
   requestAnimationFrame(() => {
     const shell = document.querySelector<HTMLElement>(".painel-shell");
     if (!shell) return;
@@ -141,6 +143,16 @@ function pedirAlturaDoConteudo() {
     });
     secao.scrollTop = rolagemSecao;
     if (lista) lista.scrollTop = rolagemLista;
+    // Abrir opções/log (v0.11.1): o conteúdo novo nasce no fim da
+    // lista — rolar até lá depois da medição, para o log/opções
+    // abrirem visíveis em vez de abaixo da dobra. O log tem
+    // rolador próprio (max-height): desce também até a última
+    // entrada. Redimensionar depois só amplia a área visível.
+    if (rolarListaAoFim && lista) {
+      lista.scrollTop = lista.scrollHeight;
+      const logLista = secao.querySelector<HTMLElement>(".log-lista");
+      if (logLista) logLista.scrollTop = logLista.scrollHeight;
+    }
     if (Math.abs(altura - ultimaAlturaPedida) <= 2) return;
     ultimaAlturaPedida = altura;
     OBR.broadcast.sendMessage(CANAL_UI,
@@ -153,6 +165,20 @@ function pedirAlturaDoConteudo() {
 let mensagem = "";
 let geracaoDesenho = 0;
 let ultimoHtmlPainel = "";
+/**
+ * Abrir/fechar opções ou log NÃO redesenha (v0.11.1): o <details>
+ * nativo já alternou no DOM; redesenhar reconstruía a lista e
+ * recriava os retratos (piscada que voltou). Só sincroniza o HTML
+ * guardado (guarda de idêntico continua valendo), força o aviso de
+ * altura/estado ao fundo (para reabrir preservando o estado) e,
+ * ao abrir, rola a lista até o fim após a medição.
+ */
+function aoAlternarDetalhes(abriu: boolean) {
+  ultimoHtmlPainel = sincronizarOpenDetalhes(
+    ultimoHtmlPainel, opcoesAbertas, logAberto);
+  ultimaAlturaPedida = 0;
+  pedirAlturaDoConteudo(abriu);
+}
 // Editando um número de recurso na linha: redesenho não pode trocar
 // o DOM e destruir o input focado (mesmo cuidado do editor do token).
 let editandoRecurso = false;
@@ -1394,9 +1420,13 @@ async function desenharUmaVez() {
     .filter((p) => !visivelParaMim(p.tokenId))
     .map((p) => tokens.get(p.tokenId)?.name)
     .filter((n): n is string => !!n);
-  // Log colapsado não monta entradas (leveza): <details> fechado
-  // esconde do olho, mas o DOM já montado continua custando.
-  const entradasLog = opcoesAbertas && logAberto
+  // Log fechado não monta entradas (leveza): <details> fechado
+  // esconde do olho, mas o DOM já montado continua custando — e
+  // entrada nova com log fechado mudaria o HTML e reconstruiria
+  // os retratos à toa. Só logAberto decide (v0.11.1): com o log
+  // aberto dentro das opções fechadas, as entradas já estão
+  // montadas e abrir as opções não precisa redesenhar nada.
+  const entradasLog = logAberto
     ? filtrarLogParaPapel(historicoRodadaAtual(combate, OBR.room.id)
       .filter((h) => !nomesOcultos.some((nome) => h.includes(nome))), quem.papel)
     : [];
@@ -1425,11 +1455,7 @@ async function desenharUmaVez() {
         <summary>☰ Opções do plugin</summary>
         <details class="log-interno" ${logAberto ? "open" : ""}>
           <summary>📜 Log da rodada ${combate.rodada}</summary>
-          <ul class="log-lista">
-            ${entradasLog.length
-              ? entradasLog.map((h) => `<li>${escapar(h)}</li>`).join("")
-              : `<li class="log-vazio">Nada nesta rodada ainda.</li>`}
-          </ul>
+          <ul class="log-lista">${segmentoEntradasLog(entradasLog.map(escapar))}</ul>
         </details>
         <p>Recursos no token: selecionar abre PV acima, PM abaixo e PA/PAr à
         direita — clique no número, digite <strong>-3</strong> e Enter. Dono do
@@ -1451,7 +1477,11 @@ async function desenharUmaVez() {
   containerGuia("iniciativa").innerHTML = htmlPainel;
 
   const lista = document.querySelector(".lista-combate");
-  if (lista) lista.scrollTop = rolagemAnterior;
+  // Só restaura se a lista recriada nasceu em 0 (v0.11.1): se o
+  // usuário já rolou durante o desenho assíncrono, reaplicar a
+  // posição capturada no início brigava com o gesto e a barra
+  // parecia não descer até o fim.
+  if (lista && lista.scrollTop === 0) lista.scrollTop = rolagemAnterior;
 
   const agir = async (novo: Combate | null, falha: string) => {
     if (novo) await sincronizarSelo(novo);
@@ -1570,15 +1600,51 @@ async function desenharUmaVez() {
       if (seta) seta.textContent = listaColapsada ? "▸" : "▾";
     }
     // O HTML guardado precisa refletir o novo estado, senão o próximo
-    // redesenho idêntico ao antigo seria ignorado por engano.
-    ultimoHtmlPainel = "";
+    // redesenho idêntico ao antigo seria ignorado por engano — mas
+    // sincronizando a string (v0.11.1), não zerando: zerar forçava
+    // reconstruir a lista e recriar os retratos no próximo desenho.
+    ultimoHtmlPainel = sincronizarColapsoLista(ultimoHtmlPainel, listaColapsada);
     ultimaAlturaPedida = 0;
     pedirAlturaDoConteudo();
   });
-  document.querySelector(".log-interno")?.addEventListener("toggle", (e) => {
+  document.querySelector(".log-interno")?.addEventListener("toggle", async (e) => {
     logAberto = (e.target as HTMLDetailsElement).open;
-    ultimoHtmlPainel = "";
-    desenhar();
+    if (!logAberto) {
+      // Fechado, o próximo desenho gera o placeholder: sincronizar
+      // já, para ele não reconstruir a lista (retratos) à toa.
+      ultimoHtmlPainel = sincronizarEntradasLog(
+        ultimoHtmlPainel, segmentoEntradasLog([]));
+      aoAlternarDetalhes(false);
+      return;
+    }
+    aoAlternarDetalhes(true);
+    // Abrir o log popula SÓ o nó da lista de entradas, com leitura
+    // fresca (a closure do último desenho pode estar velha se só o
+    // log mudou) — sem redesenhar a guia nem tocar nos retratos.
+    // Se um desenho começou no meio, ele já gera as entradas.
+    const geracao = geracaoDesenho;
+    const fresco = await Promise.all([
+      lerCombate(), tokensDaCena(), quemAtual(),
+    ]).catch(() => null);
+    if (!fresco || geracao !== geracaoDesenho || !logAberto) return;
+    const [combateAgora, tokensAgora, quemAgora] = fresco;
+    const ocultosAgora = combateAgora.participantes
+      .filter((p) => !podeVerParticipante(
+        tokensAgora.get(p.tokenId)?.visible ?? true, quemAgora.papel))
+      .map((p) => tokensAgora.get(p.tokenId)?.name)
+      .filter((n): n is string => !!n);
+    const entradasAgora = filtrarLogParaPapel(
+      historicoRodadaAtual(combateAgora, OBR.room.id)
+        .filter((h) => !ocultosAgora.some((nome) => h.includes(nome))),
+      quemAgora.papel);
+    const segmento = segmentoEntradasLog(entradasAgora.map(escapar));
+    const logLista = document.querySelector(".log-lista");
+    if (logLista) logLista.innerHTML = segmento;
+    ultimoHtmlPainel = sincronizarEntradasLog(
+      sincronizarOpenDetalhes(ultimoHtmlPainel, opcoesAbertas, logAberto),
+      segmento);
+    ultimaAlturaPedida = 0;
+    pedirAlturaDoConteudo(true);
   });
 
   // Editar recurso na linha sem selecionar o token por acidente.
@@ -1644,8 +1710,7 @@ async function desenharUmaVez() {
 
   document.querySelector(".opcoes")?.addEventListener("toggle", (e) => {
     opcoesAbertas = (e.target as HTMLDetailsElement).open;
-    ultimoHtmlPainel = "";
-    desenhar();
+    aoAlternarDetalhes(opcoesAbertas);
   });
   document.getElementById("ativar")?.addEventListener("click", async () => {
     const selecaoAtual = await OBR.player.getSelection();
