@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  camadaInicial, editorAbriu, editorFechou, logAbriu, logFechou,
+  camadaInicial, editorAbriu, editorFechou,
   painelAbriuNaFrente, painelFechou, precisaLevantarPainel,
-  precisaReempilharAposLog,
 } from "./camada";
 
 // Bug de camada: barrinhas acima do painel do plugin, inclusive ao
@@ -40,32 +39,8 @@ describe("camada painel × barrinhas", () => {
     expect(precisaLevantarPainel(e)).toBe(false);
   });
 
-  it("log aberto depois de painel/barrinhas exige reempilhar (log atrás)", () => {
-    let e = painelAbriuNaFrente(editorAbriu(camadaInicial()));
-    e = logAbriu(e); // log abriu por último: ficaria na frente
-    expect(precisaReempilharAposLog(e)).toBe(true);
-    e = editorAbriu(e); // reempilha editor...
-    expect(precisaReempilharAposLog(e)).toBe(true); // painel ainda atrás do log
-    e = painelAbriuNaFrente(e); // ...e painel por último
-    expect(precisaReempilharAposLog(e)).toBe(false);
-    expect(precisaLevantarPainel(e)).toBe(false);
-  });
 
-  it("log aberto antes de painel/barrinhas já nasce atrás", () => {
-    let e = logAbriu(camadaInicial());
-    expect(precisaReempilharAposLog(e)).toBe(false);
-    e = painelAbriuNaFrente(editorAbriu(e));
-    expect(precisaReempilharAposLog(e)).toBe(false);
-    e = logFechou(e);
-    expect(precisaReempilharAposLog(e)).toBe(false);
-  });
 
-  it("minimizar/expandir o log reabre e exige reempilhar de novo", () => {
-    let e = painelAbriuNaFrente(logAbriu(camadaInicial()));
-    expect(precisaReempilharAposLog(e)).toBe(false);
-    e = logAbriu(e); // minimizar/expandir reabre o popover
-    expect(precisaReempilharAposLog(e)).toBe(true);
-  });
 
   it("reabrir barrinhas depois de fechar exige novo levantamento", () => {
     let e = painelAbriuNaFrente(editorAbriu(camadaInicial()));

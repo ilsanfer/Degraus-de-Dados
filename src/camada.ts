@@ -25,14 +25,12 @@
 export interface EstadoCamada {
   painelAberto: boolean;
   editorAberto: boolean;
-  logAberto: boolean;
   /** Sobe a cada abertura/redimensionamento das barrinhas. */
   geracaoEditor: number;
   /** Geração do editor para a qual o painel já foi aberto por último. */
   painelNaFrenteParaGeracao: number;
   /** Ordem de abertura (maior = aberto por último = mais na frente). */
   sequencia: number;
-  sequenciaLog: number;
   sequenciaEditor: number;
   sequenciaPainel: number;
 }
@@ -40,11 +38,9 @@ export interface EstadoCamada {
 export const camadaInicial = (): EstadoCamada => ({
   painelAberto: false,
   editorAberto: false,
-  logAberto: false,
   geracaoEditor: 0,
   painelNaFrenteParaGeracao: 0,
   sequencia: 0,
-  sequenciaLog: 0,
   sequenciaEditor: 0,
   sequenciaPainel: 0,
 });
@@ -75,32 +71,6 @@ export const painelAbriuNaFrente = (e: EstadoCamada): EstadoCamada => ({
   sequencia: e.sequencia + 1,
   sequenciaPainel: e.sequencia + 1,
 });
-
-/**
- * Log aberto/reaberto (minimizar/expandir também reempilha): ele é o
- * mais discreto da pilha e deve ficar ATRÁS das barrinhas e do painel
- * (decisão do usuário: minimamente invasivo, sem sobrepor menus).
- * Como não há z-index, abrir o log por último o poria na frente —
- * por isso quem abre o log reempilha editor e painel depois dele.
- */
-export const logAbriu = (e: EstadoCamada): EstadoCamada => ({
-  ...e,
-  logAberto: true,
-  sequencia: e.sequencia + 1,
-  sequenciaLog: e.sequencia + 1,
-});
-
-export const logFechou = (e: EstadoCamada): EstadoCamada => ({
-  ...e,
-  logAberto: false,
-});
-
-/** Log ficou na frente de barrinhas/painel e precisa ir para trás? */
-export const precisaReempilharAposLog = (e: EstadoCamada): boolean =>
-  e.logAberto && (
-    (e.editorAberto && e.sequenciaEditor < e.sequenciaLog)
-    || (e.painelAberto && e.sequenciaPainel < e.sequenciaLog)
-  );
 
 export const painelFechou = (e: EstadoCamada): EstadoCamada => ({
   ...e,

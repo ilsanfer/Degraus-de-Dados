@@ -5,7 +5,7 @@ import {
   voltarTurno, type Combate, type FolegoAntes, type Grupo, type ModoConcluir,
   type QuemComanda,
 } from "./iniciativa";
-import { PADRAO, normalizar, restaurarFolego, type Recursos } from "./recursos";
+import { PADRAO, normalizar, podeEditar, restaurarFolego, type Recursos } from "./recursos";
 
 /**
  * Armazenamento da iniciativa: metadados da CENA, como string JSON
@@ -71,6 +71,30 @@ export async function tokensDaCena(): Promise<Map<string, Item>> {
 export function recursosDoToken(token: Item | undefined): Recursos | null {
   const bruto = token?.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined;
   return bruto ? normalizar(bruto) : null;
+}
+
+/**
+ * Edição de recursos pela iniciativa (v0.7.0): mesma fonte do token/
+ * ficha, mutação sobre o estado relido na escrita e permissão
+ * revalidada sobre ele (mestre todos; jogador só o próprio token).
+ * Retorna false se a escrita foi recusada.
+ */
+export async function editarRecursosToken(
+  tokenId: string,
+  mutacao: (r: Recursos) => Recursos,
+  quem: QuemComanda,
+): Promise<boolean> {
+  let aplicado = false;
+  await OBR.scene.items.updateItems<Item>([tokenId], (itens) => {
+    for (const item of itens) {
+      const atual = normalizar(
+        item.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
+      if (!podeEditar(atual, quem)) return;
+      item.metadata[CHAVE_RECURSOS] = normalizar(mutacao(atual));
+      aplicado = true;
+    }
+  });
+  return aplicado;
 }
 
 async function gravarRecursos(tokenId: string, mutacao: (r: Recursos) => Recursos) {

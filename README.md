@@ -3,10 +3,10 @@
 Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
 Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
 Etapa 2 (iniciativa dinâmica) auditada e limpa na v0.5.3, com
-correções e arcos PA/PAr na v0.6.0: fôlego de
-combate, botão Preparar, log em popup inferior esquerdo, recursos na
-iniciativa, ocultos/ameaças protegidos para jogadores e painel
-compacto na frente das barrinhas do token.
+correções e arcos PA/PAr na v0.6.0 e menu resumido na v0.7.0:
+fôlego de combate, botão Preparar, recursos editáveis na iniciativa,
+ocultos/ameaças protegidos para jogadores e painel compacto
+semitransparente na frente das barrinhas do token.
 
 ## Versão estável de referência — v0.4.1 (retorno)
 
@@ -60,8 +60,9 @@ volta-se para ela. Caminho de retorno preservado no repositório
   contadores, no log nem nas indicações — só o mestre vê. Recursos
   na linha da iniciativa: jogador vê os dos Aliados, nunca os das
   Ameaças.
-- **Log (v0.5.0):** popup minimizável no canto inferior esquerdo,
-  só histórico da rodada atual; abre ao iniciar o combate.
+- **Log:** histórico só da rodada atual. Na v0.5.0 era popup no
+  canto inferior esquerdo; na v0.7.0 voltou para dentro do menu,
+  colapsado nas opções do plugin (o popup poluía a visibilidade).
 - **Camada (v0.5.0, corrigida na v0.5.1):** a documentação do
   Owlbear (Popover/Action) não expõe z-index nem ordem de
   empilhamento, e reabrir o painel no mesmo id depois das barrinhas
@@ -102,6 +103,18 @@ volta-se para ela. Caminho de retorno preservado no repositório
   arcos à direita integrados aos representativos: 2 laranja de PA
   e 1 verde de PAr no padrão, mesma estética de PV/PM; menus do
   editor iguais, com pips clicáveis.
+- **v0.7.0 (menu resumido e colapsável):** painel um terço mais
+  estreito (320 → 213 px) e semitransparente de verdade (vidro
+  escuro translúcido como as barras nativas; alpha alto lia como
+  opaco). A linha divisória entre o topo (agindo) e Aliados colapsa
+  a lista de tokens mantendo só a parte superior. Na iniciativa dá
+  para modificar PV/PM/PA/PAr de cada token na própria linha
+  (−/número digitável/+, pips clicáveis), respeitando visibilidade
+  (ameaça nunca para jogador, oculto só para o mestre) e dono
+  (mestre todos, jogador o próprio, revalidado na escrita). Arcos
+  PA/PAr à direita mantidos como na v0.6.0. Log dentro do menu,
+  colapsado nas opções; popup externo removido (o fundo fecha um
+  popup de log que versão anterior tenha deixado aberto).
 - Estado nos metadados da
   cena como JSON atômico; toda escrita relê e valida o estado mais
   novo. Token apagado sai da iniciativa na reconciliação do mestre.
@@ -143,11 +156,10 @@ quase simultâneas não se sobrescreverem com valor velho.
 - `src/reconciliacao.ts` — papéis válidos; item antigo/malformado é
   apagado na reconciliação.
 - `src/iniciativa.ts` — máquina de estados pura da iniciativa.
-- `src/painel.ts` — painel da ação: combate + ☰ opções (recursos).
+- `src/painel.ts` — painel da ação: combate, recursos editáveis, ☰ opções + log colapsado.
 - `src/combate.ts` — persistência da iniciativa, Preparar e fôlego;
   escrita relê e valida o estado mais novo.
-- `src/log.ts` — popup minimizável do log da rodada atual.
-- `src/camada.ts` — máquina de estados da ordem painel/log/barrinhas.
+- `src/camada.ts` — máquina de estados da ordem painel/barrinhas.
 - `src/constantes.ts` — versão e dimensões aprovadas. Ao subir versão,
   atualizar também `public/manifest.json` e `package.json`
   (teste `versao.test.ts` trava divergência/cache velho).

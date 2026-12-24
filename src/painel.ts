@@ -1,16 +1,20 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import "./estilo.css";
 import { CANAL_UI, CHAVE_RECURSOS } from "./constantes";
-import { PADRAO, fracao, type Recursos } from "./recursos";
+import {
+  PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
+  podeEditar, type Recursos, type Recurso,
+} from "./recursos";
 import {
   ROTULO_ESTADO, agindoEfetivo, contadores, encerrarCombate, estadoParticipante,
+  historicoRodadaAtual,
   iniciarCombate, moverParticipante, outroGrupo, participanteDe,
   podeComandar, podeVerParticipante, podeVerRecursos, reiniciarCombate,
   removerParticipantes, revisaoAceita, rotuloGrupo, selecionarAgindo,
   textoSeloRodada, type Combate, type Grupo, type ModoConcluir,
 } from "./iniciativa";
 import {
-  atualizarCombate, concluirComFolego, donoIdDoToken, lerCombate,
+  atualizarCombate, concluirComFolego, donoIdDoToken, editarRecursosToken, lerCombate,
   prepararCena, quemAtual, recursosDoToken, tokensDaCena, voltarComFolego,
 } from "./combate";
 
@@ -18,9 +22,11 @@ import {
  * Painel do plugin (popover customizado hidePaper aberto pelo fundo
  * por último, com id rotativo, para ficar na frente das barrinhas do
  * token — a API não tem z-index, ver src/camada.ts): só combate, compacto — ícones
- * onde a ação é intuitiva (▶ ↺ ■ ↩ ⇄ × 📜 ✕), texto onde é
- * específica (Preparar, Passar/Perder iniciativa). O log saiu daqui
- * para o popup do canto inferior esquerdo (src/log.ts).
+ * onde a ação é intuitiva (▶ ↺ ■ ↩ ⇄ × ✕), texto onde é
+ * específica (Preparar, Passar/Perder iniciativa). v0.7.0: um terço
+ * mais estreito, lista colapsável pela linha divisória abaixo do
+ * topo, recursos editáveis na própria linha e log de volta aqui
+ * dentro, colapsado nas opções do plugin.
  * Token oculto não aparece para jogador; recurso de Ameaça também não.
  */
 
@@ -75,6 +81,11 @@ function pedirAlturaDoConteudo() {
 let mensagem = "";
 let geracaoDesenho = 0;
 let opcoesAbertas = false;
+let listaColapsada = false;
+let logAberto = false;
+// Editando um número de recurso na linha: redesenho não pode trocar
+// o DOM e destruir o input focado (mesmo cuidado do editor do token).
+let editandoRecurso = false;
 let ultimaRevisaoSelo = -1;
 let ultimoSelo: string | undefined | null = null;
 async function sincronizarSelo(combate: Combate) {
@@ -100,22 +111,39 @@ function retrato(token: Item | undefined, nome: string) {
   return `<span class="retrato retrato-letra">${escapar((nome || "?").slice(0, 1).toUpperCase())}</span>`;
 }
 
-/** Recursos compactos da linha: mini-barras PV/PM + pips PA/PAr. */
-function recursosHtml(r: Recursos) {
-  const barra = (classe: string, atual: number, max: number, rotulo: string) => `
+/**
+ * Recursos da linha, editáveis na iniciativa (v0.7.0): PV/PM com
+ * −, número (digitar -3/+2/valor/10/20) e + sobre a mini-barra;
+ * PA/PAr como pips clicáveis. Só aparece para quem pode VER o
+ * recurso (Ameaça nunca para jogador) e só edita quem pode editar
+ * o token (mestre todos; jogador o próprio) — revalidado na escrita.
+ */
+function recursosHtml(tokenId: string, r: Recursos, editavel: boolean) {
+  const desabilitado = editavel ? "" : "disabled";
+  const barra = (recurso: "pv" | "pm", atual: number, max: number, rotulo: string) => `
     <span class="mini-recurso" title="${rotulo} ${atual}/${max}">
-      <span class="mini-trilha"><span class="mini-preenchimento ${classe}"
-        style="width:${Math.round(fracao(atual, max) * 100)}%"></span></span>
-      <span class="mini-numero">${atual}/${max}</span>
+      <button class="mini-passo" data-recurso-passo="${tokenId}:${recurso}:-1" ${desabilitado}
+        aria-label="tirar 1 de ${rotulo}">−</button>
+      <span class="mini-trilha"><span class="mini-preenchimento ${recurso}"
+        style="width:${Math.round(fracao(atual, max) * 100)}%"></span>
+        <input class="mini-valor" data-recurso-valor="${tokenId}:${recurso}"
+          value="${atual}/${max}" ${desabilitado} inputmode="text"
+          autocomplete="off" spellcheck="false"
+          aria-label="${rotulo} ${atual} de ${max}. Digite -3, +2 ou um valor e aperte Enter" /></span>
+      <button class="mini-passo" data-recurso-passo="${tokenId}:${recurso}:1" ${desabilitado}
+        aria-label="somar 1 de ${rotulo}">+</button>
     </span>`;
-  const pips = (atual: number, max: number, classe: string, rotulo: string) =>
-    `<span class="mini-pips" title="${rotulo} ${atual}/${max}">${Array.from(
-      { length: Math.min(max, 6) },
-      (_, i) => `<span class="mini-pip ${classe} ${i < atual ? "aceso" : ""}"></span>`,
-    ).join("")}</span>`;
+  const pips = (recurso: "pa" | "par", atual: number, max: number, rotulo: string) =>
+    `<span class="mini-pips" title="${rotulo} ${atual}/${max}">
+      <span class="mini-rotulo">${rotulo}</span>${Array.from(
+        { length: Math.min(max, 6) },
+        (_, i) => `<button class="mini-pip ${recurso} ${i < atual ? "aceso" : ""}"
+          data-recurso-pip="${tokenId}:${recurso}:${i}" ${desabilitado}
+          aria-label="${rotulo} ${i + 1} de ${max}${i < atual ? ", aceso" : ", apagado"}"></button>`,
+      ).join("")}</span>`;
   return `<span class="recursos-linha">
     ${barra("pv", r.pv, r.pvMax, "PV")}${barra("pm", r.pm, r.pmMax, "PM")}
-    ${pips(r.pa, r.paMax, "pa", "PA")}${pips(r.par, r.parMax, "par", "PAr")}
+    ${pips("pa", r.pa, r.paMax, "PA")}${pips("par", r.par, r.parMax, "PAr")}
   </span>`;
 }
 
@@ -178,7 +206,6 @@ async function desenharUmaVez() {
         "Encerrar: sair de combate e remover as luzes, sem apagar recursos", "icone")}
       ${botao("voltar-turno", "↩", ehMestre && combate.pilha.length > 0,
         "Voltar turno: desfaz a última transição, inclusive a virada de rodada e o fôlego", "icone")}
-      ${botao("log", "📜", true, "Mostrar/ocultar o log da rodada", "icone")}
       ${botao("fechar", "✕", true, "Fechar o painel", "icone")}
     </div>
     ${combate.fase === "combate" ? `
@@ -205,19 +232,20 @@ async function desenharUmaVez() {
         const destino = outroGrupo(grupo);
         const recursos = podeVerRecursos(grupo, quem.papel)
           ? recursosDoToken(token) : null;
+        const editavel = !!recursos && podeEditar(recursos, quem);
         const oculto = token && !token.visible
           ? `<span class="oculto" title="Oculto para os jogadores">👁‍🗨</span>` : "";
         return `
         <div class="linha-participante estado-${estado} ${selecionados.has(p.tokenId) ? "selecionado" : ""}"
              data-token="${p.tokenId}" title="${escapar(nome)} — ${ROTULO_ESTADO[estado]}">
           ${retrato(token, nome)}
-          <span class="nome-bloco"><span class="nome">${escapar(nome)} ${oculto}</span>
-          ${recursos ? recursosHtml(recursos) : ""}</span>
+          <span class="nome-bloco"><span class="nome">${escapar(nome)} ${oculto}</span></span>
           <span class="estado">${ROTULO_ESTADO[estado]}</span>
           ${comanda ? `<button class="mini" data-mover="${p.tokenId}:${destino}"
               title="Mover para ${rotuloGrupo(destino)} (mantém o já agiu)">⇄</button>
             <button class="mini" data-remover="${p.tokenId}"
               title="Remover da iniciativa (não apaga o token)">×</button>` : ""}
+          ${recursos ? recursosHtml(p.tokenId, recursos, editavel) : ""}
         </div>`;
       }).join("");
     return `
@@ -228,6 +256,15 @@ async function desenharUmaVez() {
     </section>`;
   };
 
+  // Log dentro do menu, colapsado como as opções do plugin (v0.7.0):
+  // só rodada atual e, para jogador, sem entrada que mencione oculto.
+  const nomesOcultos = combate.participantes
+    .filter((p) => !visivelParaMim(p.tokenId))
+    .map((p) => tokens.get(p.tokenId)?.name)
+    .filter((n): n is string => !!n);
+  const entradasLog = historicoRodadaAtual(combate)
+    .filter((h) => !nomesOcultos.some((nome) => h.includes(nome)));
+
   app.innerHTML = `
   <div class="painel">
     <header class="topo">
@@ -235,7 +272,11 @@ async function desenharUmaVez() {
       ${controles}
       ${mensagem ? `<div class="mensagem">${escapar(mensagem)}</div>` : ""}
     </header>
-    <main class="lista-combate">
+    <button class="divisor-lista" id="alternar-lista" aria-expanded="${!listaColapsada}"
+      title="${listaColapsada ? "Mostrar a lista da iniciativa" : "Minimizar a lista, mantendo só o topo"}">
+      <span class="divisor-linha"></span><span class="divisor-seta">${listaColapsada ? "▸" : "▾"}</span><span class="divisor-linha"></span>
+    </button>
+    <main class="lista-combate" ${listaColapsada ? "hidden" : ""}>
       ${combateVisivel.participantes.length === 0 ? `
         <p class="vazio grande">${ehMestre
           ? `Use <strong>⚙ Preparar</strong> para puxar todos os tokens da cena
@@ -246,6 +287,14 @@ async function desenharUmaVez() {
       ${grupoHtml("ameacas")}
       <details class="opcoes" ${opcoesAbertas ? "open" : ""}>
         <summary>☰ Opções do plugin</summary>
+        <details class="log-interno" ${logAberto ? "open" : ""}>
+          <summary>📜 Log da rodada ${combate.rodada}</summary>
+          <ul class="log-lista">
+            ${entradasLog.length
+              ? entradasLog.map((h) => `<li>${escapar(h)}</li>`).join("")
+              : `<li class="log-vazio">Nada nesta rodada ainda.</li>`}
+          </ul>
+        </details>
         <p>Recursos no token: selecionar abre PV acima, PM abaixo e PA/PAr à
         direita — clique no número, digite <strong>-3</strong> e Enter. Dono do
         token é quem detém a ficha. Ao passar/perder o turno, o fôlego de
@@ -297,9 +346,6 @@ async function desenharUmaVez() {
     agirMutacao(encerrarCombate, "Combate já encerrado."));
   document.getElementById("voltar-turno")?.addEventListener("click", async () =>
     agir(await voltarComFolego(), "Nada para voltar."));
-  document.getElementById("log")?.addEventListener("click", () =>
-    OBR.broadcast.sendMessage(CANAL_UI, { tipo: "log-alternar" },
-      { destination: "LOCAL" }).catch(() => undefined));
   document.getElementById("fechar")?.addEventListener("click", async () => {
     // Quem fecha é o fundo: o id do painel é rotativo (camada), então
     // fechar um id fixo aqui fecharia o popover errado ou nenhum.
@@ -364,6 +410,76 @@ async function desenharUmaVez() {
       desenhar();
     }));
 
+  document.getElementById("alternar-lista")?.addEventListener("click", () => {
+    listaColapsada = !listaColapsada;
+    desenhar();
+  });
+  document.querySelector(".log-interno")?.addEventListener("toggle", (e) => {
+    logAberto = (e.target as HTMLDetailsElement).open;
+    pedirAlturaDoConteudo();
+  });
+
+  // Editar recurso na linha sem selecionar o token por acidente.
+  const salvarRecurso = async (
+    tokenId: string, mutacao: (r: Recursos) => Recursos,
+  ) => {
+    const aplicado = await editarRecursosToken(tokenId, mutacao, await quemAtual())
+      .catch(() => false);
+    mensagem = aplicado ? "" : "Só o dono do token ou o mestre edita estes recursos.";
+    desenhar();
+  };
+  app.querySelectorAll<HTMLElement>(".recursos-linha").forEach((el) =>
+    el.addEventListener("click", (e) => e.stopPropagation()));
+  app.querySelectorAll<HTMLButtonElement>("[data-recurso-passo]").forEach((b) =>
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const [tokenId, recurso, delta] = b.dataset.recursoPasso!.split(":");
+      salvarRecurso(tokenId, (atual) => ajustar(atual, recurso as Recurso, Number(delta)));
+    }));
+  app.querySelectorAll<HTMLButtonElement>("[data-recurso-pip]").forEach((b) =>
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const [tokenId, recurso, indice] = b.dataset.recursoPip!.split(":");
+      salvarRecurso(tokenId, (atual) =>
+        clicarPip(atual, recurso as "pa" | "par", Number(indice)));
+    }));
+  app.querySelectorAll<HTMLInputElement>("[data-recurso-valor]").forEach((input) => {
+    let confirmado = false;
+    const focar = () => {
+      editandoRecurso = true;
+      if (document.activeElement !== input) input.focus({ preventScroll: true });
+      input.select();
+    };
+    input.addEventListener("pointerdown", (e) => {
+      if (input.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      focar();
+    });
+    input.addEventListener("click", (e) => { e.stopPropagation(); if (!input.disabled) focar(); });
+    input.addEventListener("focus", () => { editandoRecurso = true; input.select(); });
+    const confirmar = async () => {
+      if (confirmado) return;
+      const [tokenId, recurso] = input.dataset.recursoValor!.split(":");
+      confirmado = true;
+      editandoRecurso = false;
+      const entrada = input.value;
+      input.blur();
+      await salvarRecurso(tokenId, (atual) =>
+        aplicarEntrada(atual, recurso as Recurso, entrada) ?? atual);
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); confirmar(); }
+      if (e.key === "Escape") {
+        confirmado = true;
+        editandoRecurso = false;
+        input.blur();
+        desenhar();
+      }
+    });
+    input.addEventListener("blur", () => { if (!confirmado) confirmar(); });
+  });
+
   document.querySelector(".opcoes")?.addEventListener("toggle", (e) => {
     opcoesAbertas = (e.target as HTMLDetailsElement).open;
     pedirAlturaDoConteudo();
@@ -402,6 +518,8 @@ async function desenharUmaVez() {
 let tentativasDesenho = 0;
 let redesenhoAgendado: ReturnType<typeof setTimeout> | null = null;
 async function desenhar() {
+  if (deveIgnorarRedesenho(editandoRecurso, document.activeElement?.tagName)
+      && document.activeElement?.classList.contains("mini-valor")) return;
   try {
     await Promise.race([
       desenharUmaVez(),

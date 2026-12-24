@@ -4,7 +4,7 @@ export const CHAVE_INDICADOR = `${ID}/indicador`;
 /** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
 export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
 
-export const VERSAO = "0.6.0";
+export const VERSAO = "0.7.0";
 
 /**
  * Editor aprovado (v0.3.5, auditoria v0.3.6 sem mudar design):
@@ -34,19 +34,20 @@ export const ALTURA_BARRA_ACOES_ABERTA = 26;
  * empilhamento, e reabrir o painel no mesmo id depois das barrinhas
  * não bastou. O painel é aberto por último como popover novo, com id
  * rotativo a partir desta base, deixando as barrinhas ATRÁS dele, sem
- * recolhê-las (decisão do usuário; ver src/camada.ts). O log mora no
- * canto inferior esquerdo, minimizável e minimamente invasivo.
+ * recolhê-las (decisão do usuário; ver src/camada.ts). O log voltou
+ * para dentro do painel, colapsado nas opções do plugin (v0.7.0):
+ * popup externo poluía a visibilidade.
  */
 export const POPOVER_PAINEL = `${ID}/painel`;
+/** Só para fechar um popup de log aberto por versão anterior. */
 export const POPOVER_LOG = `${ID}/log`;
-export const LARGURA_PAINEL = 320;
+/** v0.7.0: um terço mais estreito que os 320 px da v0.6.0. */
+export const LARGURA_PAINEL = 213;
 /** Altura inicial; depois o painel mede o conteúdo e pede o ajuste
  *  exato ao fundo (sem altura vazia), até este teto com rolagem. */
 export const ALTURA_PAINEL_INICIAL = 380;
 export const ALTURA_PAINEL_MAXIMA = 520;
-export const ALTURA_PAINEL_MINIMA = 220;
-export const LARGURA_LOG = 224;
-export const ALTURA_LOG = 104;
-export const ALTURA_LOG_MINIMIZADO = 28;
-/** Broadcast local (só neste cliente) entre painel/log e o fundo. */
+/** Baixa o bastante para o painel colapsado mostrar só o topo. */
+export const ALTURA_PAINEL_MINIMA = 96;
+/** Broadcast local (só neste cliente) entre painel/editor e o fundo. */
 export const CANAL_UI = `${ID}/ui`;

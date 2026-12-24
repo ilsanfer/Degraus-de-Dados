@@ -1,10 +1,10 @@
 import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
 import {
-  ALTURA_BARRA_ACOES_FECHADA, ALTURA_BARRA_RECURSO, ALTURA_LOG,
-  ALTURA_LOG_MINIMIZADO, ALTURA_PAINEL_INICIAL,
+  ALTURA_BARRA_ACOES_FECHADA, ALTURA_BARRA_RECURSO,
+  ALTURA_PAINEL_INICIAL,
   ALTURA_PAINEL_MAXIMA, ALTURA_PAINEL_MINIMA, CANAL_UI, CHAVE_INDICADOR,
   CHAVE_INICIATIVA, CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES,
-  LARGURA_BARRA_RECURSO, LARGURA_LOG, LARGURA_PAINEL,
+  LARGURA_BARRA_RECURSO, LARGURA_PAINEL,
   POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_LOG, POPOVER_PAINEL,
   POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
@@ -25,9 +25,8 @@ import {
 } from "./combate";
 import { marcaObsoleta, type MarcaIndicador as Marca } from "./reconciliacao";
 import {
-  camadaInicial, editorAbriu, editorFechou, logAbriu, logFechou,
+  camadaInicial, editorAbriu, editorFechou,
   painelAbriuNaFrente, painelFechou, precisaLevantarPainel,
-  precisaReempilharAposLog,
 } from "./camada";
 
 const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: number) => {
@@ -324,7 +323,7 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
 }
 
 /**
- * Painel e log como popovers customizados. Docs oficiais (Popover/
+ * Painel como popover customizado. Docs oficiais (Popover/
  * Action) não expõem z-index nem ordem de empilhamento — só abrir,
  * fechar e redimensionar. Reabrir o painel no mesmo id depois das
  * barrinhas NÃO bastou (bug visto pelo usuário: barrinhas acima do
@@ -335,10 +334,7 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
  * Clicar no ícone da ação alterna o painel: o popover da ação abre e
  * é fechado na hora, quem aparece é o nosso, por último.
  */
-let logAberto = false;
 let tokenEditorAtual: Item | null = null;
-let logMinimizado = false;
-let logSuprimidoRodada: number | null = null;
 let sequenciaPainel = 0;
 let idPainelAtual: string | null = null;
 /** Última altura medida do conteúdo: reabrir/levantar o painel não
@@ -386,60 +382,6 @@ async function fecharPainelInterno() {
   idPainelAtual = null;
   if (id) await OBR.popover.close(id).catch(() => undefined);
   await aoMudarPainel(false);
-}
-
-async function abrirLogInterno() {
-  const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
-  const altura = logMinimizado ? ALTURA_LOG_MINIMIZADO : ALTURA_LOG;
-  logAberto = true;
-  await OBR.popover.open({
-    id: POPOVER_LOG,
-    url: `/Degraus-de-Dados/log.html?v=${VERSAO}${logMinimizado ? "&min=1" : ""}`,
-    width: LARGURA_LOG,
-    height: altura,
-    anchorReference: "POSITION",
-    anchorPosition: { left: 12, top: Math.max(56, alturaTela - altura - 12) },
-    anchorOrigin: { horizontal: "LEFT", vertical: "TOP" },
-    transformOrigin: { horizontal: "LEFT", vertical: "TOP" },
-    hidePaper: true,
-    disableClickAway: true,
-    marginThreshold: 0,
-  }).catch(() => undefined);
-  camada = logAbriu(camada);
-  // Log é o mais discreto: nunca sobrepõe barrinhas nem painel.
-  // Sem z-index, abrir por último o poria na frente — então, se ele
-  // ficou na frente, reempilha na ordem editor -> painel (painel por
-  // último, como sempre). Minimizar/expandir passa por aqui também.
-  if (precisaReempilharAposLog(camada)) {
-    if (camada.editorAberto && tokenEditorAtual) {
-      await abrirEditorInterno(tokenEditorAtual).catch(() => undefined);
-    }
-    if (camada.painelAberto) await abrirPainelInterno();
-  }
-}
-
-async function fecharLogInterno() {
-  logAberto = false;
-  camada = logFechou(camada);
-  await OBR.popover.close(POPOVER_LOG).catch(() => undefined);
-}
-
-/**
- * Log acompanha o combate: abre ao iniciar (e na virada de rodada, se
- * foi fechado), fecha ao encerrar/sair de combate. Fechar manualmente
- * suprime até a próxima rodada; o 📜 do painel reabre na hora.
- */
-function sincronizarLog(combate: Combate) {
-  // Enfileirado como toda UI; quem chama não aguarda (pode estar
-  // dentro da própria fila, ex.: fechar painel -> aoMudarCombate).
-  enfileirarUI(async () => {
-    if (combate.fase !== "combate") {
-      logSuprimidoRodada = null;
-      if (logAberto) await fecharLogInterno();
-      return;
-    }
-    if (!logAberto && logSuprimidoRodada !== combate.rodada) await abrirLogInterno();
-  }).catch(() => undefined);
 }
 
 /**
@@ -577,7 +519,6 @@ async function aoMudarCombate(combate: Combate) {
       "INFO").catch(() => undefined);
   }
   ultimaRodada = combate.rodada;
-  sincronizarLog(combate);
   reconciliar();
   // Iniciar (ou virar detentor) com token já selecionado no canvas:
   // sincroniza o foco sem esperar um clique novo de seleção.
@@ -590,6 +531,9 @@ async function aoMudarCombate(combate: Combate) {
 }
 
 OBR.onReady(async () => {
+  // v0.7.0: log voltou para dentro do painel; fecha popup externo
+  // que uma versão anterior possa ter deixado aberto nesta sessão.
+  await OBR.popover.close(POPOVER_LOG).catch(() => undefined);
   // Menu nativo do Owlbear: adicionar seleção à iniciativa (mestre),
   // passar/perder do token selecionado e ☰ opções do plugin.
   await OBR.contextMenu.create({
@@ -703,15 +647,6 @@ OBR.onReady(async () => {
         }
       }
       else if (tipo === "painel-fechar") await fecharPainelInterno();
-      else if (tipo === "log-alternar") {
-        if (logAberto) { logSuprimidoRodada = ultimaRodada; await fecharLogInterno(); }
-        else { logSuprimidoRodada = null; await abrirLogInterno(); }
-      } else if (tipo === "log-fechar") {
-        logSuprimidoRodada = ultimaRodada;
-        logAberto = false;
-        camada = logFechou(camada);
-      } else if (tipo === "log-minimizar") { logMinimizado = true; await abrirLogInterno(); }
-      else if (tipo === "log-expandir") { logMinimizado = false; await abrirLogInterno(); }
     }).catch(() => undefined);
   });
   lerCombate().then(aoMudarCombate).catch(() => undefined);
