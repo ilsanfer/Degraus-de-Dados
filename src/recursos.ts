@@ -85,6 +85,25 @@ export function podeEditar(r: Recursos, quem: QuemEdita): boolean {
 export const fracao = (atual: number, max: number) => (max <= 0 ? 0 : Math.max(0, Math.min(1, atual / max)));
 
 /**
+ * Leitura visual dos arcos representativos PV/PM.
+ *
+ * A trilha e o valor têm a mesma espessura e ocupam exatamente o mesmo
+ * caminho. Sem ordem explícita, a trilha escura pode ser desenhada sobre
+ * o arco colorido e um recurso cheio parece esgotado. Por isso o valor
+ * fica sempre numa camada acima da trilha, com opacidade total; a parte
+ * gasta aparece só como trilha bem apagada.
+ */
+export const ESTILO_ARCO_RECURSO = {
+  pv: "#e5484d",
+  pm: "#3e8bff",
+  trilha: "#2a2140",
+  opacidadeValor: 1,
+  opacidadeTrilha: 0.38,
+  camadaTrilha: 0,
+  camadaValor: 10,
+} as const;
+
+/**
  * Posição de item de texto no Owlbear é o canto superior-esquerdo da caixa
  * (largura/altura), não o centro como nas formas. Para o texto ficar centrado
  * em (cx, cy) com textAlign CENTER / textAlignVertical MIDDLE, a posição

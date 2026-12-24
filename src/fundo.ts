@@ -1,14 +1,15 @@
 import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
 import {
   ALTURA_BARRA_ACOES_FECHADA, ALTURA_BARRA_RECURSO, ALTURA_LOG,
-  ALTURA_LOG_MINIMIZADO, ALTURA_PAINEL, CANAL_UI, CHAVE_INDICADOR,
+  ALTURA_LOG_MINIMIZADO, ALTURA_PAINEL_INICIAL,
+  ALTURA_PAINEL_MAXIMA, ALTURA_PAINEL_MINIMA, CANAL_UI, CHAVE_INDICADOR,
   CHAVE_INICIATIVA, CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES,
   LARGURA_BARRA_RECURSO, LARGURA_LOG, LARGURA_PAINEL,
   POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_LOG, POPOVER_PAINEL,
   POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
 import {
-  layoutEditorTela, caixaTextoCentrado, fracao, normalizar, type Recursos,
+  ESTILO_ARCO_RECURSO, layoutEditorTela, caixaTextoCentrado, fracao, normalizar, type Recursos,
 } from "./recursos";
 import {
   adicionarParticipantes, devePreservarFocoPainel,
@@ -50,10 +51,16 @@ async function indicadoresDoToken(
   const raio = largura / 2 + 16;
   const fonte = Math.max(15, Math.min(30, largura / 5));
   const visivel = token.visible;
-  const sig = (extra: string) => ["v6", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  // v7: força redesenho dos indicadores antigos com camada explícita.
+  // Sem isso, arcos já criados manteriam a ordem ambígua que fazia a
+  // trilha escura cobrir PV/PM cheios e parecer recurso esgotado.
+  const sig = (extra: string) => ["v7", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
   const itens: Item[] = [];
-  const marcar = (construtor: Construtor, papel: string, assinatura: string): Item =>
+  const camadaBase = Date.now();
+  const marcar = (construtor: Construtor, papel: string, assinatura: string, camada = 20): Item =>
     construtor
+      .zIndex(camadaBase + camada)
+      .disableAutoZIndex(true)
       .layer("ATTACHMENT")
       .attachedTo(token.id)
       .locked(true)
@@ -63,17 +70,18 @@ async function indicadoresDoToken(
       .metadata({ [CHAVE_INDICADOR]: { tokenId: token.id, papel, assinatura } satisfies Marca })
       .build();
 
-  const arco = (papel: string, inicio: number, fim: number, cor: string, larguraLinha: number, assinatura: string, raioArco = raio, traco: number[] = [], opacidade = 0.95) =>
+  const arco = (papel: string, inicio: number, fim: number, cor: string, larguraLinha: number, assinatura: string, raioArco = raio, traco: number[] = [], opacidade = 0.95, camada = 20) =>
     marcar(buildCurve().points(pontosArco(cx, cy, raioArco, inicio, fim))
       .fillOpacity(0).strokeColor(cor).strokeOpacity(opacidade).strokeWidth(larguraLinha)
-      .strokeDash(traco).tension(0), papel, assinatura);
+      .strokeDash(traco).tension(0), papel, assinatura, camada);
 
   if (r) {
   // Trilhas + arcos de valor: PV por cima (vermelho), PM por baixo (azul).
-  itens.push(arco("pv-trilha", 180, 360, "#3a2a55", 7, sig("pv-trilha")));
-  if (r.pv > 0) itens.push(arco("pv-arco", 180, 180 + 180 * fracao(r.pv, r.pvMax), "#e5484d", 7, sig(`pv${r.pv}/${r.pvMax}`)));
-  itens.push(arco("pm-trilha", 180, 0, "#3a2a55", 7, sig("pm-trilha")));
-  if (r.pm > 0) itens.push(arco("pm-arco", 180, 180 - 180 * fracao(r.pm, r.pmMax), "#3e8bff", 7, sig(`pm${r.pm}/${r.pmMax}`)));
+  // Valor sempre acima da trilha e opaco; trilha apagada só marca o gasto.
+  itens.push(arco("pv-trilha", 180, 360, ESTILO_ARCO_RECURSO.trilha, 7, sig("pv-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
+  if (r.pv > 0) itens.push(arco("pv-arco", 180, 180 + 180 * fracao(r.pv, r.pvMax), ESTILO_ARCO_RECURSO.pv, 7, sig(`pv${r.pv}/${r.pvMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
+  itens.push(arco("pm-trilha", 180, 0, ESTILO_ARCO_RECURSO.trilha, 7, sig("pm-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
+  if (r.pm > 0) itens.push(arco("pm-arco", 180, 180 - 180 * fracao(r.pm, r.pmMax), ESTILO_ARCO_RECURSO.pm, 7, sig(`pm${r.pm}/${r.pmMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
 
   // Texto precisa de textType PLAIN para usar plainText; a posição do texto é o
   // canto superior-esquerdo da caixa, por isso caixaTextoCentrado recua metade.
@@ -101,7 +109,7 @@ async function indicadoresDoToken(
   if (r.pv === 0) {
     itens.push(marcar(buildShape().shapeType("CIRCLE").width(largura).height(largura)
       .position({ x: cx, y: cy })
-      .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte")));
+      .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte"), 15));
   }
   }
 
@@ -112,10 +120,10 @@ async function indicadoresDoToken(
   if (luz) {
     const g = geometriaLuzIniciativa(largura, luz.agindo);
     itens.push(arco("iniciativa-luz", 0, 360, "#ffe9a8", g.espessuraHalo,
-      sig(`iniciativa-luz-halo-${luz.grupo}-${luz.agindo}`), g.raio, g.traco, g.opacidadeHalo));
+      sig(`iniciativa-luz-halo-${luz.grupo}-${luz.agindo}`), g.raio, g.traco, g.opacidadeHalo, 5));
     itens.push(arco("iniciativa-luz", 0, 360, luz.agindo ? "#ffffff" : "#fff3c4",
       g.espessuraNucleo, sig(`iniciativa-luz-nucleo-${luz.grupo}-${luz.agindo}`),
-      g.raio, g.traco, g.opacidadeNucleo));
+      g.raio, g.traco, g.opacidadeNucleo, 6));
   }
   return itens;
 }
@@ -320,6 +328,9 @@ let logMinimizado = false;
 let logSuprimidoRodada: number | null = null;
 let sequenciaPainel = 0;
 let idPainelAtual: string | null = null;
+/** Última altura medida do conteúdo: reabrir/levantar o painel não
+ *  volta para uma altura fixa com espaço vazio. */
+let alturaPainelAtual = ALTURA_PAINEL_INICIAL;
 
 async function abrirPainelInterno() {
   const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
@@ -331,7 +342,8 @@ async function abrirPainelInterno() {
     id: novoId,
     url: `/Degraus-de-Dados/index.html?v=${VERSAO}`,
     width: LARGURA_PAINEL,
-    height: Math.max(320, Math.min(ALTURA_PAINEL, alturaTela - 72)),
+    height: Math.max(ALTURA_PAINEL_MINIMA,
+      Math.min(alturaPainelAtual, ALTURA_PAINEL_MAXIMA, alturaTela - 72)),
     anchorReference: "POSITION",
     anchorPosition: { left: 12, top: 56 },
     anchorOrigin: { horizontal: "LEFT", vertical: "TOP" },
@@ -652,7 +664,20 @@ OBR.onReady(async () => {
       return;
     }
     enfileirarUI(async () => {
-      if (tipo === "painel-fechar") await fecharPainelInterno();
+      if (tipo === "painel-altura") {
+        const pedida = Number((evento.data as { altura?: unknown } | null)?.altura);
+        if (Number.isFinite(pedida) && idPainelAtual) {
+          const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
+          const altura = Math.round(Math.max(ALTURA_PAINEL_MINIMA,
+            Math.min(pedida, ALTURA_PAINEL_MAXIMA, alturaTela - 72)));
+          if (Math.abs(altura - alturaPainelAtual) > 2) {
+            alturaPainelAtual = altura;
+            await OBR.popover.setHeight(idPainelAtual, altura)
+              .catch(() => undefined);
+          }
+        }
+      }
+      else if (tipo === "painel-fechar") await fecharPainelInterno();
       else if (tipo === "log-alternar") {
         if (logAberto) { logSuprimidoRodada = ultimaRodada; await fecharLogInterno(); }
         else { logSuprimidoRodada = null; await abrirLogInterno(); }

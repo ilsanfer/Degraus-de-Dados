@@ -4,7 +4,7 @@ export const CHAVE_INDICADOR = `${ID}/indicador`;
 /** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
 export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
 
-export const VERSAO = "0.5.1";
+export const VERSAO = "0.5.2";
 
 /**
  * Editor aprovado (v0.3.5, auditoria v0.3.6 sem mudar design):
@@ -40,9 +40,13 @@ export const ALTURA_BARRA_ACOES_ABERTA = 26;
 export const POPOVER_PAINEL = `${ID}/painel`;
 export const POPOVER_LOG = `${ID}/log`;
 export const LARGURA_PAINEL = 320;
-export const ALTURA_PAINEL = 600;
-export const LARGURA_LOG = 252;
-export const ALTURA_LOG = 132;
-export const ALTURA_LOG_MINIMIZADO = 30;
+/** Altura inicial; depois o painel mede o conteúdo e pede o ajuste
+ *  exato ao fundo (sem altura vazia), até este teto com rolagem. */
+export const ALTURA_PAINEL_INICIAL = 380;
+export const ALTURA_PAINEL_MAXIMA = 520;
+export const ALTURA_PAINEL_MINIMA = 220;
+export const LARGURA_LOG = 224;
+export const ALTURA_LOG = 104;
+export const ALTURA_LOG_MINIMIZADO = 28;
 /** Broadcast local (só neste cliente) entre painel/log e o fundo. */
 export const CANAL_UI = `${ID}/ui`;

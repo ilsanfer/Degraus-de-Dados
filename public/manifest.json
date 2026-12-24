@@ -1,17 +1,17 @@
 {
   "action": {
-    "height": 600,
+    "height": 380,
     "icon": "/Degraus-de-Dados/icon.svg",
-    "popover": "/Degraus-de-Dados/index.html?v=0.5.1",
+    "popover": "/Degraus-de-Dados/index.html?v=0.5.2",
     "title": "Degraus de Dados — Iniciativa",
-    "width": 360
+    "width": 320
   },
   "author": "Degraus de Dados",
-  "background_url": "/Degraus-de-Dados/background.html?v=0.5.1",
+  "background_url": "/Degraus-de-Dados/background.html?v=0.5.2",
   "description": "Recursos editáveis no token e iniciativa dinâmica por grupos. Etapas 1 e 2.",
   "homepage_url": "https://github.com/ilsanfer/Degraus-de-Dados",
   "icon": "/Degraus-de-Dados/icon.svg",
   "manifest_version": 1,
   "name": "Degraus de Dados",
-  "version": "0.5.1"
+  "version": "0.5.2"
 }

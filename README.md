@@ -79,6 +79,12 @@ volta-se para ela. Caminho de retorno preservado no repositório
   reempilha editor e painel depois dele, sem sobrepor menus. Painel
   mais estreito (320 px) e painel/log semitransparentes como as
   barras nativas do Owlbear (vidro escuro translúcido com blur).
+- **v0.5.2:** reteste mostrou painel largo/preto opaco com altura
+  vazia — o popover da ação no manifest ainda era 360×600 e o
+  painel abria fixo em 600 px com fundo quase opaco. Agora ação e
+  painel são 320 px, o painel mede o conteúdo e pede a altura exata
+  ao fundo (teto 520 px, depois rola), painel/log mais
+  translúcidos e log menor (224×104).
 - Sem reforço no meio do combate nesta etapa. Estado nos metadados da
   cena como JSON atômico; toda escrita relê e valida o estado mais
   novo. Token apagado sai da iniciativa na reconciliação do mestre.

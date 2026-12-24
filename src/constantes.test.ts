@@ -5,13 +5,14 @@ import {
   ALTURA_BARRA_RECURSO,
   LARGURA_BARRA_ACOES,
   LARGURA_BARRA_ACOES_ABERTA,
-  LARGURA_BARRA_RECURSO,
+  ALTURA_LOG, ALTURA_PAINEL_INICIAL, ALTURA_PAINEL_MAXIMA,
+  LARGURA_BARRA_RECURSO, LARGURA_LOG, LARGURA_PAINEL,
   VERSAO,
 } from "./constantes";
 
 describe("tamanho aprovado das barras", () => {
   it("barras um pouco maiores que a v0.3.4 (76×14), sem voltar ao cartão", () => {
-    expect(VERSAO).toBe("0.5.1");
+    expect(VERSAO).toBe("0.5.2");
     expect(LARGURA_BARRA_RECURSO).toBeGreaterThan(76);
     expect(LARGURA_BARRA_RECURSO).toBeLessThanOrEqual(92);
     expect(ALTURA_BARRA_RECURSO).toBeGreaterThan(14);
@@ -25,5 +26,13 @@ describe("tamanho aprovado das barras", () => {
     expect(ALTURA_BARRA_ACOES_ABERTA).toBeLessThanOrEqual(28);
     expect(ALTURA_BARRA_ACOES_ABERTA).toBeLessThan(ALTURA_BARRA_ACOES_FECHADA);
     expect(ALTURA_BARRA_ACOES_ABERTA).toBeGreaterThanOrEqual(24); // seletor legível
+  });
+
+  it("painel estreito 320, altura do conteúdo e log menor", () => {
+    expect(LARGURA_PAINEL).toBe(320);
+    expect(ALTURA_PAINEL_INICIAL).toBeLessThan(600);
+    expect(ALTURA_PAINEL_MAXIMA).toBeLessThan(600);
+    expect(LARGURA_LOG).toBeLessThan(252);
+    expect(ALTURA_LOG).toBeLessThan(132);
   });
 });

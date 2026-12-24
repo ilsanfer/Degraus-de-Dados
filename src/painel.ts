@@ -44,6 +44,34 @@ function desenharCarregando() {
 desenharCarregando();
 
 let detentorInicial: Grupo = "aliados";
+let ultimaAlturaPedida = 0;
+/**
+ * Altura exata do conteúdo (sem espaço vazio): mede com a lista em
+ * altura natural e pede ao fundo para redimensionar o popover. O
+ * fundo limita ao teto/à tela; acima disso a lista rola como antes.
+ */
+function pedirAlturaDoConteudo() {
+  requestAnimationFrame(() => {
+    const painel = document.querySelector<HTMLElement>(".painel");
+    const lista = document.querySelector<HTMLElement>(".lista-combate");
+    if (!painel || !lista) return;
+    const alturaAnterior = painel.style.height;
+    const flexAnterior = lista.style.flex;
+    const overflowAnterior = lista.style.overflowY;
+    painel.style.height = "auto";
+    lista.style.flex = "0 0 auto";
+    lista.style.overflowY = "visible";
+    const altura = Math.ceil(painel.offsetHeight) + 2;
+    painel.style.height = alturaAnterior;
+    lista.style.flex = flexAnterior;
+    lista.style.overflowY = overflowAnterior;
+    if (Math.abs(altura - ultimaAlturaPedida) <= 2) return;
+    ultimaAlturaPedida = altura;
+    OBR.broadcast.sendMessage(CANAL_UI,
+      { tipo: "painel-altura", altura }, { destination: "LOCAL" })
+      .catch(() => undefined);
+  });
+}
 let mensagem = "";
 let geracaoDesenho = 0;
 let opcoesAbertas = false;
@@ -229,6 +257,7 @@ async function desenharUmaVez() {
 
   const lista = document.querySelector(".lista-combate");
   if (lista) lista.scrollTop = rolagemAnterior;
+  pedirAlturaDoConteudo();
 
   const agir = async (novo: Combate | null, falha: string) => {
     if (novo) await sincronizarSelo(novo);
@@ -331,6 +360,7 @@ async function desenharUmaVez() {
 
   document.querySelector(".opcoes")?.addEventListener("toggle", (e) => {
     opcoesAbertas = (e.target as HTMLDetailsElement).open;
+    pedirAlturaDoConteudo();
   });
   document.getElementById("ativar")?.addEventListener("click", async () => {
     const selecaoAtual = await OBR.player.getSelection();

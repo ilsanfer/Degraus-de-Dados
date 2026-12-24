@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PADRAO, ajustar, aplicarEntrada, clicarPip, normalizar, podeEditar } from "./recursos";
+import { ESTILO_ARCO_RECURSO, PADRAO, ajustar, aplicarEntrada, clicarPip, fracao, normalizar, podeEditar } from "./recursos";
 
 describe("cálculo ao digitar no número", () => {
   it("padrão é 15 PV, 8 PM, 2 PA, 1 PAr", () => {
@@ -30,6 +30,20 @@ describe("cálculo ao digitar no número", () => {
   it("normaliza valores quebrados", () => {
     expect(normalizar({ pv: 99, pvMax: 10 }).pv).toBe(10);
     expect(normalizar(undefined)).toEqual(PADRAO);
+  });
+});
+
+describe("arcos PV/PM cheios não parecem esgotados", () => {
+  it("valor cheio cobre a trilha inteira, acima dela e sem transparência", () => {
+    expect(fracao(PADRAO.pv, PADRAO.pvMax)).toBe(1);
+    expect(fracao(PADRAO.pm, PADRAO.pmMax)).toBe(1);
+    expect(ESTILO_ARCO_RECURSO.camadaValor).toBeGreaterThan(ESTILO_ARCO_RECURSO.camadaTrilha);
+    expect(ESTILO_ARCO_RECURSO.opacidadeValor).toBe(1);
+    expect(ESTILO_ARCO_RECURSO.opacidadeTrilha).toBeLessThan(0.5);
+  });
+  it("mantém PV vermelho e PM azul do design aprovado", () => {
+    expect(ESTILO_ARCO_RECURSO.pv).toBe("#e5484d");
+    expect(ESTILO_ARCO_RECURSO.pm).toBe("#3e8bff");
   });
 });
 
