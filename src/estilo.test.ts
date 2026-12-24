@@ -243,3 +243,22 @@ describe("v0.10.1: correções do teste visual", () => {
     expect(painel).toContain("nomeCampo");
   });
 });
+
+describe("v0.10.2: rolagem da iniciativa chega ao log no fim", () => {
+  it("lista-combate encolhe (min-height:0) e tem folga no fim", () => {
+    // Sem min-height:0 o item flex cresce até o conteúdo, o painel
+    // corta o excedente e a rolagem para antes do log (bug v0.10.1).
+    expect(css).toMatch(/\.lista-combate \{[^}]*min-height:0;[^}]*overflow-y:auto;/);
+    expect(css).toMatch(/\.lista-combate \{[^}]*padding:0 6px 14px;/);
+    expect(css).toMatch(/\.guia-conteudo \.painel \{[^}]*min-height:0;/);
+  });
+  it("ficha/bastidores têm folga no fim da rolagem", () => {
+    expect(css).toContain(".ficha, .bastidores { padding:9px 9px 16px; }");
+    expect(css).toMatch(/\.guia-conteudo \{[^}]*min-height:0;[^}]*overflow-y:auto;/);
+  });
+  it("medir altura restaura a rolagem (não salta para o topo)", () => {
+    expect(painel).toContain("const rolagemLista = lista?.scrollTop ?? 0;");
+    expect(painel).toContain("if (lista) lista.scrollTop = rolagemLista;");
+    expect(painel).toContain("secao.scrollTop = rolagemSecao;");
+  });
+});

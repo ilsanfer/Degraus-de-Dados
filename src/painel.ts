@@ -117,6 +117,10 @@ function pedirAlturaDoConteudo() {
     const guardar = [shell, secao, painel, lista].map((el) => el ? {
       height: el.style.height, flex: el.style.flex, overflowY: el.style.overflowY,
     } : null);
+    // Medir desliga o overflow por um instante; sem guardar/restaurar,
+    // o navegador zera o scrollTop e a lista salta para o topo (v0.10.2).
+    const rolagemSecao = secao.scrollTop;
+    const rolagemLista = lista?.scrollTop ?? 0;
     shell.style.height = "auto";
     secao.style.height = "auto";
     secao.style.flex = "0 0 auto";
@@ -128,6 +132,8 @@ function pedirAlturaDoConteudo() {
       const g = guardar[i];
       if (el && g) { el.style.height = g.height; el.style.flex = g.flex; el.style.overflowY = g.overflowY; }
     });
+    secao.scrollTop = rolagemSecao;
+    if (lista) lista.scrollTop = rolagemLista;
     if (Math.abs(altura - ultimaAlturaPedida) <= 2) return;
     ultimaAlturaPedida = altura;
     OBR.broadcast.sendMessage(CANAL_UI,

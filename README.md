@@ -10,7 +10,7 @@ correção da roda/luz na v0.8.1, a primeira versão da Etapa 3
 nome personalizado na criação), ajustes do Mestre na v0.10.0
 (arcos 35/35/20/10 na borda, luz leve, cópia de token, balão de
 talento, RP/descrição/notas e suporte Dice+) e correções do
-teste visual na v0.10.1: guias Ficha | Iniciativa |
+teste visual na v0.10.1 e rolagem até o log na v0.10.2: guias Ficha | Iniciativa |
 Bastidores no mesmo plugin, criação guiada, talentos simples,
 itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, recursos
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
@@ -145,6 +145,22 @@ antigos nunca são apagados nos pushes):
   registra no log; cancelar volta sem rolar. Ameaça/oculto rola
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
+
+## v0.10.2 — rolagem da iniciativa chega ao log
+
+- **Causa:** `.lista-combate` é item flex sem `min-height:0` — item
+  flex não encolhe abaixo do conteúdo, então a lista crescia até a
+  altura total, estourava o painel (cortado pelo `overflow:hidden`)
+  e a barra de rolagem parava antes do "Log da rodada" no fim do
+  menu, com o log cortado/inacessível.
+- **Correção:** `min-height:0` na lista (e no painel dentro da
+  guia), folga de 14 px no fim da lista e 16 px no fim de
+  Ficha/Bastidores (mesmo defeito conferido: lá o conteúdo é bloco
+  direto do container de rolagem, só faltava folga). Expandir o
+  log mantém a rolagem alcançando a última entrada.
+- **Sem salto de rolagem:** medir a altura do conteúdo desliga o
+  overflow por um instante e o navegador zerava o `scrollTop`;
+  agora a posição é guardada e restaurada após a medição.
 
 ## v0.10.1 — correções do teste visual da v0.10.0
 
