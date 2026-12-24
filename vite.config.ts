@@ -11,6 +11,7 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         background: resolve(__dirname, "background.html"),
         editor: resolve(__dirname, "editor.html"),
+        log: resolve(__dirname, "log.html"),
       },
     },
   },

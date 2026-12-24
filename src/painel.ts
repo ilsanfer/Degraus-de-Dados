@@ -1,22 +1,26 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import "./estilo.css";
-import { CHAVE_RECURSOS } from "./constantes";
-import { PADRAO } from "./recursos";
+import { CANAL_UI, CHAVE_RECURSOS, POPOVER_PAINEL } from "./constantes";
+import { PADRAO, fracao, type Recursos } from "./recursos";
 import {
-  ROTULO_ESTADO, concluirTurno, contadores, encerrarCombate,
-  estadoParticipante, iniciarCombate, moverParticipante, outroGrupo,
-  participanteDe, podeComandar, reiniciarCombate, removerParticipantes,
-  revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada, voltarTurno,
-  type Combate, type Grupo, type ModoConcluir,
+  ROTULO_ESTADO, contadores, encerrarCombate, estadoParticipante,
+  iniciarCombate, moverParticipante, outroGrupo, participanteDe,
+  podeComandar, podeVerParticipante, podeVerRecursos, reiniciarCombate,
+  removerParticipantes, revisaoAceita, rotuloGrupo, selecionarAgindo,
+  textoSeloRodada, type Combate, type Grupo, type ModoConcluir,
 } from "./iniciativa";
-import { atualizarCombate, donoIdDoToken, lerCombate, quemAtual, tokensDaCena } from "./combate";
+import {
+  atualizarCombate, concluirComFolego, donoIdDoToken, lerCombate,
+  prepararCena, quemAtual, recursosDoToken, tokensDaCena, voltarComFolego,
+} from "./combate";
 
 /**
- * Painel da barra superior (ação do plugin): só combate.
- * Minimalista e semitransparente, cabeçalho fixo, grupos fixos
- * Aliados/Ameaças com contadores, máximo de linhas visível antes de
- * rolar e rolagem preservada entre redesenhos. Opções raras (recursos
- * da Etapa 1) ficam no ☰ recolhido no fim.
+ * Painel do plugin (popover customizado aberto pelo fundo, para ficar
+ * na frente das barrinhas do token): só combate, compacto — ícones
+ * onde a ação é intuitiva (▶ ↺ ■ ↩ ⇄ × 📜 ✕), texto onde é
+ * específica (Preparar, Passar/Perder iniciativa). O log saiu daqui
+ * para o popup do canto inferior esquerdo (src/log.ts).
+ * Token oculto não aparece para jogador; recurso de Ameaça também não.
  */
 
 const app = document.getElementById("app")!;
@@ -26,8 +30,6 @@ let detentorInicial: Grupo = "aliados";
 let mensagem = "";
 let geracaoDesenho = 0;
 let opcoesAbertas = false;
-// Selo de rodada também sincronizado pelo painel (quem conclui o turno
-// aqui atualiza o ícone na hora; revisão velha nunca regride o selo).
 let ultimaRevisaoSelo = -1;
 let ultimoSelo: string | undefined | null = null;
 async function sincronizarSelo(combate: Combate) {
@@ -53,6 +55,25 @@ function retrato(token: Item | undefined, nome: string) {
   return `<span class="retrato retrato-letra">${escapar((nome || "?").slice(0, 1).toUpperCase())}</span>`;
 }
 
+/** Recursos compactos da linha: mini-barras PV/PM + pips PA/PAr. */
+function recursosHtml(r: Recursos) {
+  const barra = (classe: string, atual: number, max: number, rotulo: string) => `
+    <span class="mini-recurso" title="${rotulo} ${atual}/${max}">
+      <span class="mini-trilha"><span class="mini-preenchimento ${classe}"
+        style="width:${Math.round(fracao(atual, max) * 100)}%"></span></span>
+      <span class="mini-numero">${atual}/${max}</span>
+    </span>`;
+  const pips = (atual: number, max: number, classe: string, rotulo: string) =>
+    `<span class="mini-pips" title="${rotulo} ${atual}/${max}">${Array.from(
+      { length: Math.min(max, 6) },
+      (_, i) => `<span class="mini-pip ${classe} ${i < atual ? "aceso" : ""}"></span>`,
+    ).join("")}</span>`;
+  return `<span class="recursos-linha">
+    ${barra("pv", r.pv, r.pvMax, "PV")}${barra("pm", r.pm, r.pmMax, "PM")}
+    ${pips(r.pa, r.paMax, "pa", "PA")}${pips(r.par, r.parMax, "par", "PAr")}
+  </span>`;
+}
+
 async function desenhar() {
   const minhaGeracao = ++geracaoDesenho;
   const rolagemAnterior = document.querySelector(".lista-combate")?.scrollTop ?? 0;
@@ -63,19 +84,28 @@ async function desenhar() {
   sincronizarSelo(combate);
   const ehMestre = quem.papel === "GM";
   const selecionados = new Set(selecao ?? []);
+  // Oculto do Owlbear: para jogador o participante não existe (lista,
+  // contadores e nome do agindo), só o mestre o vê na iniciativa.
+  const visivelParaMim = (tokenId: string) =>
+    podeVerParticipante(tokens.get(tokenId)?.visible ?? true, quem.papel);
+  const combateVisivel: Combate = {
+    ...combate,
+    participantes: combate.participantes.filter((p) => visivelParaMim(p.tokenId)),
+  };
   const agindo = combate.agindoId ? tokens.get(combate.agindoId) : undefined;
+  const agindoVisivel = combate.agindoId ? visivelParaMim(combate.agindoId) : false;
   const podeConcluirAgindo = !!combate.agindoId
     && podeComandar(donoIdDoToken(agindo), quem);
 
   const cabecalhoEstado = combate.fase === "combate"
-    ? `Rodada ${combate.rodada} · Iniciativa: <strong>${combate.detentor ? rotuloGrupo(combate.detentor) : "—"}</strong>`
+    ? `Rodada ${combate.rodada} · <strong>${combate.detentor ? rotuloGrupo(combate.detentor) : "—"}</strong>`
     : combate.fase === "encerrado"
-      ? `Combate encerrado (rodada ${combate.rodada})`
-      : "Preparando combate";
+      ? `Encerrado (rodada ${combate.rodada})`
+      : "Preparando";
 
   const botao = (id: string, rotulo: string, habilitado: boolean, titulo: string, classe = "") =>
     `<button class="controle ${classe}" id="${id}" ${habilitado ? "" : "disabled"}
-       title="${escapar(titulo)}">${rotulo}</button>`;
+       title="${escapar(titulo)}" aria-label="${escapar(titulo)}">${rotulo}</button>`;
 
   const controles = `
     <div class="controles">
@@ -86,35 +116,37 @@ async function desenhar() {
               data-detentor="${g}" ${ehMestre ? "" : "disabled"}
               title="${rotuloGrupo(g)} abrem com a iniciativa">${rotuloGrupo(g)}</button>`).join("")}
         </span>
-        ${botao("iniciar", "▶ Iniciar", ehMestre && combate.participantes.length > 0,
-          ehMestre ? "Iniciar combate com o grupo escolhido" : "Só o mestre inicia o combate", "principal")}
-      ` : botao("iniciar", "▶ Iniciar", false, "Combate já iniciado")}
-      ${botao("reiniciar", "↺ Reiniciar", ehMestre && combate.participantes.length > 0,
-        "Voltar à rodada 1 mantendo participantes e grupos")}
-      ${botao("encerrar", "■ Encerrar", ehMestre && combate.fase !== "encerrado",
-        "Sair de combate e remover as luzes, sem apagar recursos")}
-      ${botao("passar-turno", "Passar turno", podeConcluirAgindo,
-        combate.agindoId
-          ? "Encerra o turno; o grupo continua escolhendo"
-          : "Selecione um token com luz para ele agir")}
-      ${botao("voltar-turno", "↩ Voltar turno", ehMestre && combate.pilha.length > 0,
-        "Desfaz a última transição, inclusive a virada de rodada")}
+        ${botao("iniciar", "▶", ehMestre && combate.participantes.length > 0,
+          ehMestre ? "Iniciar combate com o grupo escolhido" : "Só o mestre inicia o combate", "principal icone")}
+      ` : ""}
+      ${botao("preparar", "⚙ Preparar", ehMestre && combate.fase !== "combate",
+        combate.fase === "combate"
+          ? "Em combate não prepara (sem reforço nesta etapa)"
+          : "Puxar todos os tokens da cena: mestre → Ameaças, jogadores → Aliados, com recursos")}
+      ${botao("reiniciar", "↺", ehMestre && combate.participantes.length > 0,
+        "Reiniciar: voltar à rodada 1 mantendo participantes e grupos", "icone")}
+      ${botao("encerrar", "■", ehMestre && combate.fase !== "encerrado",
+        "Encerrar: sair de combate e remover as luzes, sem apagar recursos", "icone")}
+      ${botao("voltar-turno", "↩", ehMestre && combate.pilha.length > 0,
+        "Voltar turno: desfaz a última transição, inclusive a virada de rodada e o fôlego", "icone")}
+      ${botao("log", "📜", true, "Mostrar/ocultar o log da rodada", "icone")}
+      ${botao("fechar", "✕", true, "Fechar o painel", "icone")}
     </div>
     ${combate.fase === "combate" ? `
     <div class="acoes-turno">
       ${botao("passar-iniciativa", "Passar iniciativa", podeConcluirAgindo,
-        "Terminou: o mesmo grupo continua escolhendo quem age", "passar")}
+        "Terminou: fôlego recupera PA/PAr e o mesmo grupo continua escolhendo", "passar")}
       ${botao("perder-iniciativa", "Perder iniciativa", podeConcluirAgindo,
-        "Quebrou: o outro grupo passa a escolher quem age", "perder")}
+        "Quebrou: fôlego recupera PA/PAr e o outro grupo passa a escolher", "perder")}
     </div>
     <p class="dica-turno">${combate.agindoId
-      ? `Agindo: <strong>${escapar(agindo?.name || "Token")}</strong>`
-      : `Grupo com a iniciativa escolhe quem age — selecione um token com luz.`}</p>` : ""}`;
+      ? `Agindo: <strong>${agindoVisivel ? escapar(agindo?.name || "Token") : "—"}</strong>`
+      : `Grupo com a iniciativa escolhe — selecione um token com luz.`}</p>` : ""}`;
 
   const grupoHtml = (grupo: Grupo) => {
-    const { podemAgir, total } = contadores(combate, grupo);
+    const { podemAgir, total } = contadores(combateVisivel, grupo);
     const detem = combate.fase === "combate" && combate.detentor === grupo;
-    const linhas = combate.participantes
+    const linhas = combateVisivel.participantes
       .filter((p) => p.grupo === grupo)
       .map((p) => {
         const token = tokens.get(p.tokenId);
@@ -122,11 +154,16 @@ async function desenhar() {
         const estado = estadoParticipante(combate, p.tokenId);
         const comanda = podeComandar(donoIdDoToken(token), quem);
         const destino = outroGrupo(grupo);
+        const recursos = podeVerRecursos(grupo, quem.papel)
+          ? recursosDoToken(token) : null;
+        const oculto = token && !token.visible
+          ? `<span class="oculto" title="Oculto para os jogadores">👁‍🗨</span>` : "";
         return `
         <div class="linha-participante estado-${estado} ${selecionados.has(p.tokenId) ? "selecionado" : ""}"
              data-token="${p.tokenId}" title="${escapar(nome)} — ${ROTULO_ESTADO[estado]}">
           ${retrato(token, nome)}
-          <span class="nome">${escapar(nome)}</span>
+          <span class="nome-bloco"><span class="nome">${escapar(nome)} ${oculto}</span>
+          ${recursos ? recursosHtml(recursos) : ""}</span>
           <span class="estado">${ROTULO_ESTADO[estado]}</span>
           ${comanda ? `<button class="mini" data-mover="${p.tokenId}:${destino}"
               title="Mover para ${rotuloGrupo(destino)} (mantém o já agiu)">⇄</button>
@@ -136,14 +173,11 @@ async function desenhar() {
       }).join("");
     return `
     <section class="grupo ${detem ? "detem" : ""}">
-      <h2>${rotuloGrupo(grupo)} <span class="contador">${podemAgir}/${total} podem agir</span>
+      <h2>${rotuloGrupo(grupo)} <span class="contador">${podemAgir}/${total}</span>
         ${detem ? `<span class="selo">iniciativa</span>` : ""}</h2>
       ${linhas || `<p class="vazio">Ninguém aqui ainda.</p>`}
     </section>`;
   };
-
-  const historico = combate.historico.slice(-4).reverse()
-    .map((h) => `<li>${escapar(h)}</li>`).join("");
 
   app.innerHTML = `
   <div class="painel">
@@ -153,18 +187,20 @@ async function desenhar() {
       ${mensagem ? `<div class="mensagem">${escapar(mensagem)}</div>` : ""}
     </header>
     <main class="lista-combate">
-      ${combate.participantes.length === 0 ? `
-        <p class="vazio grande">Selecione os tokens no mapa, abra o menu do Owlbear
-        e use <strong>Adicionar à iniciativa</strong>. Todos entram como Ameaças;
-        depois mova os personagens para Aliados aqui.</p>` : ""}
+      ${combateVisivel.participantes.length === 0 ? `
+        <p class="vazio grande">${ehMestre
+          ? `Use <strong>⚙ Preparar</strong> para puxar todos os tokens da cena
+             (mestre → Ameaças, jogadores → Aliados), ou selecione tokens e use
+             <strong>Adicionar à iniciativa</strong> no menu do Owlbear.`
+          : `Nenhum participante visível ainda.`}</p>` : ""}
       ${grupoHtml("aliados")}
       ${grupoHtml("ameacas")}
-      ${historico ? `<ul class="historico">${historico}</ul>` : ""}
       <details class="opcoes" ${opcoesAbertas ? "open" : ""}>
         <summary>☰ Opções do plugin</summary>
-        <p>Recursos no token (Etapa 1): selecionar um token abre PV acima,
-        PM abaixo e PA/PAr à direita. Clique no número, digite <strong>-3</strong>
-        e Enter. Dono do token é quem detém a ficha.</p>
+        <p>Recursos no token: selecionar abre PV acima, PM abaixo e PA/PAr à
+        direita — clique no número, digite <strong>-3</strong> e Enter. Dono do
+        token é quem detém a ficha. Ao passar/perder o turno, o fôlego de
+        combate recupera PA/PAr cheios de quem agiu.</p>
         ${ehMestre ? `
         <div class="linha">
           <button class="controle" id="ativar">Ativar recursos no selecionado</button>
@@ -177,12 +213,14 @@ async function desenhar() {
   const lista = document.querySelector(".lista-combate");
   if (lista) lista.scrollTop = rolagemAnterior;
 
-  const agir = async (mutacao: (atual: Combate) => Combate | null, falha: string) => {
-    const novo = await atualizarCombate(mutacao);
+  const agir = async (novo: Combate | null, falha: string) => {
     if (novo) await sincronizarSelo(novo);
     mensagem = novo ? "" : falha;
     desenhar();
   };
+  const agirMutacao = async (
+    mutacao: (atual: Combate) => Combate | null, falha: string,
+  ) => agir(await atualizarCombate(mutacao), falha);
 
   app.querySelectorAll<HTMLButtonElement>("[data-detentor]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -190,14 +228,33 @@ async function desenhar() {
       desenhar();
     }));
   document.getElementById("iniciar")?.addEventListener("click", () =>
-    agir((atual) => iniciarCombate(atual, detentorInicial),
+    agirMutacao((atual) => iniciarCombate(atual, detentorInicial),
       "Não dá para iniciar: o grupo escolhido está vazio."));
+  document.getElementById("preparar")?.addEventListener("click", async () => {
+    const novo = await prepararCena().catch(() => null);
+    if (novo) {
+      const aliados = novo.participantes.filter((p) => p.grupo === "aliados").length;
+      mensagem = `Preparado: ${aliados} Aliado(s), ${novo.participantes.length - aliados} Ameaça(s), todos com recursos.`;
+      desenhar();
+    } else {
+      mensagem = "Nada para preparar (sem tokens na cena ou combate em andamento).";
+      desenhar();
+    }
+  });
   document.getElementById("reiniciar")?.addEventListener("click", () =>
-    agir(reiniciarCombate, "Nada para reiniciar."));
+    agirMutacao(reiniciarCombate, "Nada para reiniciar."));
   document.getElementById("encerrar")?.addEventListener("click", () =>
-    agir(encerrarCombate, "Combate já encerrado."));
-  document.getElementById("voltar-turno")?.addEventListener("click", () =>
-    agir(voltarTurno, "Nada para voltar."));
+    agirMutacao(encerrarCombate, "Combate já encerrado."));
+  document.getElementById("voltar-turno")?.addEventListener("click", async () =>
+    agir(await voltarComFolego(), "Nada para voltar."));
+  document.getElementById("log")?.addEventListener("click", () =>
+    OBR.broadcast.sendMessage(CANAL_UI, { tipo: "log-alternar" },
+      { destination: "LOCAL" }).catch(() => undefined));
+  document.getElementById("fechar")?.addEventListener("click", async () => {
+    await OBR.broadcast.sendMessage(CANAL_UI, { tipo: "painel-fechar" },
+      { destination: "LOCAL" }).catch(() => undefined);
+    await OBR.popover.close(POPOVER_PAINEL).catch(() => undefined);
+  });
 
   const concluir = (modo: ModoConcluir) => async () => {
     const atual = await lerCombate();
@@ -208,11 +265,9 @@ async function desenhar() {
       desenhar();
       return;
     }
-    agir((estado) => estado.agindoId
-      ? concluirTurno(estado, estado.agindoId, modo, token?.name || "Token")
-      : null, "Este turno já foi concluído.");
+    agir(await concluirComFolego(atual.agindoId, modo, token?.name || "Token"),
+      "Este turno já foi concluído.");
   };
-  document.getElementById("passar-turno")?.addEventListener("click", concluir("passar"));
   document.getElementById("passar-iniciativa")?.addEventListener("click", concluir("passar"));
   document.getElementById("perder-iniciativa")?.addEventListener("click", concluir("perder"));
 
@@ -226,7 +281,7 @@ async function desenhar() {
         desenhar();
         return;
       }
-      agir((atual) => moverParticipante(atual, tokenId, grupo as Grupo),
+      agirMutacao((atual) => moverParticipante(atual, tokenId, grupo as Grupo),
         "Token já está nesse grupo.");
     }));
   app.querySelectorAll<HTMLButtonElement>("[data-remover]").forEach((b) =>
@@ -239,7 +294,8 @@ async function desenhar() {
         desenhar();
         return;
       }
-      agir((atual) => removerParticipantes(atual, [tokenId]), "Token já saiu da iniciativa.");
+      agirMutacao((atual) => removerParticipantes(atual, [tokenId]),
+        "Token já saiu da iniciativa.");
     }));
   app.querySelectorAll<HTMLElement>(".linha-participante").forEach((linha) =>
     linha.addEventListener("click", async () => {

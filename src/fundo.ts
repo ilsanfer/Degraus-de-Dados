@@ -1,21 +1,25 @@
 import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
 import {
-  ALTURA_BARRA_ACOES_FECHADA, ALTURA_BARRA_RECURSO, CHAVE_INDICADOR,
+  ALTURA_BARRA_ACOES_FECHADA, ALTURA_BARRA_RECURSO, ALTURA_LOG,
+  ALTURA_LOG_MINIMIZADO, ALTURA_PAINEL, CANAL_UI, CHAVE_INDICADOR,
   CHAVE_INICIATIVA, CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES,
-  LARGURA_BARRA_RECURSO,
-  POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_PM, POPOVER_PV, VERSAO,
+  LARGURA_BARRA_RECURSO, LARGURA_LOG, LARGURA_PAINEL,
+  POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_LOG, POPOVER_PAINEL,
+  POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
 import {
   layoutEditorTela, caixaTextoCentrado, fracao, normalizar, type Recursos,
 } from "./recursos";
 import {
-  adicionarParticipantes, concluirTurno, devePreservarFocoPainel,
+  adicionarParticipantes, devePreservarFocoPainel,
   focoRecenteValido, geometriaLuzIniciativa, luzVisivel,
   normalizarCombate, participanteDe, podeComandar, removerParticipantes,
   revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada,
   type Combate, type Grupo, type ModoConcluir,
 } from "./iniciativa";
-import { atualizarCombate, donoIdDoToken, lerCombate, quemAtual } from "./combate";
+import {
+  atualizarCombate, concluirComFolego, donoIdDoToken, lerCombate, quemAtual,
+} from "./combate";
 import { marcaObsoleta, type MarcaIndicador as Marca } from "./reconciliacao";
 
 const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: number) => {
@@ -270,12 +274,85 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
 }
 
 /**
+ * Painel e log como popovers customizados: a API não tem z-index, a
+ * ordem de abertura é a camada. O painel é (re)aberto DEPOIS das
+ * barrinhas do token, então elas ficam atrás dele sem recolher
+ * (decisão do usuário). Clicar no ícone da ação alterna o painel: o
+ * popover da ação abre e é fechado na hora, quem aparece é o nosso.
+ */
+let logAberto = false;
+let logMinimizado = false;
+let logSuprimidoRodada: number | null = null;
+
+async function abrirPainel() {
+  const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
+  painelAberto = true;
+  ultimaTransicaoPainelEm = Date.now();
+  await OBR.popover.open({
+    id: POPOVER_PAINEL,
+    url: `/Degraus-de-Dados/index.html?v=${VERSAO}`,
+    width: LARGURA_PAINEL,
+    height: Math.max(320, Math.min(ALTURA_PAINEL, alturaTela - 72)),
+    anchorReference: "POSITION",
+    anchorPosition: { left: 12, top: 56 },
+    anchorOrigin: { horizontal: "LEFT", vertical: "TOP" },
+    transformOrigin: { horizontal: "LEFT", vertical: "TOP" },
+    disableClickAway: true,
+    marginThreshold: 0,
+  }).catch(() => undefined);
+}
+
+async function fecharPainel() {
+  painelAberto = false;
+  ultimaTransicaoPainelEm = Date.now();
+  await OBR.popover.close(POPOVER_PAINEL).catch(() => undefined);
+  await aoMudarPainel(false);
+}
+
+async function abrirLog() {
+  const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
+  const altura = logMinimizado ? ALTURA_LOG_MINIMIZADO : ALTURA_LOG;
+  logAberto = true;
+  await OBR.popover.open({
+    id: POPOVER_LOG,
+    url: `/Degraus-de-Dados/log.html?v=${VERSAO}${logMinimizado ? "&min=1" : ""}`,
+    width: LARGURA_LOG,
+    height: altura,
+    anchorReference: "POSITION",
+    anchorPosition: { left: 12, top: Math.max(56, alturaTela - altura - 12) },
+    anchorOrigin: { horizontal: "LEFT", vertical: "TOP" },
+    transformOrigin: { horizontal: "LEFT", vertical: "TOP" },
+    hidePaper: true,
+    disableClickAway: true,
+    marginThreshold: 0,
+  }).catch(() => undefined);
+}
+
+async function fecharLog() {
+  logAberto = false;
+  await OBR.popover.close(POPOVER_LOG).catch(() => undefined);
+}
+
+/**
+ * Log acompanha o combate: abre ao iniciar (e na virada de rodada, se
+ * foi fechado), fecha ao encerrar/sair de combate. Fechar manualmente
+ * suprime até a próxima rodada; o 📜 do painel reabre na hora.
+ */
+async function sincronizarLog(combate: Combate) {
+  if (combate.fase !== "combate") {
+    logSuprimidoRodada = null;
+    if (logAberto) await fecharLog();
+    return;
+  }
+  if (!logAberto && logSuprimidoRodada !== combate.rodada) await abrirLog();
+}
+
+/**
  * Transição do painel: restaura agindo recém-desfeito pela desseleção
  * do próprio abrir/fechar e, ao fechar, restaura a seleção do token
  * agindo (barrinhas voltam; desselecionar depois cancela o foco).
  */
 async function aoMudarPainel(aberto: boolean) {
-  painelAberto = aberto;
   ultimaTransicaoPainelEm = Date.now();
   if (!(await OBR.scene.isReady())) return;
   let combate = await lerCombate();
@@ -361,6 +438,7 @@ async function aoMudarSelecao(selecao: string[] | undefined) {
     return;
   }
   await abrirEditor(token);
+  if (painelAberto) await abrirPainel();
 }
 
 async function concluirPeloMenu(token: Item, modo: ModoConcluir) {
@@ -369,8 +447,7 @@ async function concluirPeloMenu(token: Item, modo: ModoConcluir) {
     await OBR.notification.show("Só o dono do token ou o mestre comanda este turno.", "WARNING");
     return;
   }
-  const novo = await atualizarCombate((atual) =>
-    concluirTurno(atual, token.id, modo, token.name || "Token"));
+  const novo = await concluirComFolego(token.id, modo, token.name || "Token");
   if (!novo) {
     await OBR.notification.show(
       "Este token não pode concluir o turno agora (sem iniciativa ou já agiu).", "WARNING");
@@ -390,6 +467,7 @@ async function aoMudarCombate(combate: Combate) {
       "INFO").catch(() => undefined);
   }
   ultimaRodada = combate.rodada;
+  sincronizarLog(combate);
   reconciliar();
 }
 
@@ -418,7 +496,7 @@ OBR.onReady(async () => {
       } else {
         await OBR.notification.show("Estes tokens já estão na iniciativa.", "INFO");
       }
-      await OBR.action.open().catch(() => undefined);
+      await abrirPainel();
     },
   });
   for (const modo of ["passar", "perder"] as ModoConcluir[]) {
@@ -442,7 +520,7 @@ OBR.onReady(async () => {
       label: "☰ Opções do plugin",
       filter: { every: [{ key: "layer", value: "CHARACTER" }] },
     }],
-    onClick: async () => { await OBR.action.open().catch(() => undefined); },
+    onClick: async () => { await abrirPainel(); },
   });
   await OBR.contextMenu.create({
     id: `${ID}/editor`,
@@ -468,7 +546,24 @@ OBR.onReady(async () => {
   OBR.scene.onMetadataChange((metadados) => {
     aoMudarCombate(normalizarCombate(metadados[CHAVE_INICIATIVA]));
   });
-  OBR.action.onOpenChange((aberto) => { aoMudarPainel(aberto); });
+  OBR.action.onOpenChange(async (aberto) => {
+    if (!aberto) return;
+    await OBR.action.close().catch(() => undefined);
+    if (painelAberto) await fecharPainel();
+    else { await abrirPainel(); await aoMudarPainel(true); }
+  });
+  OBR.broadcast.onMessage(CANAL_UI, async (evento) => {
+    const tipo = (evento.data as { tipo?: string } | null)?.tipo;
+    if (tipo === "painel-fechar") await fecharPainel();
+    else if (tipo === "log-alternar") {
+      if (logAberto) { logSuprimidoRodada = ultimaRodada; await fecharLog(); }
+      else { logSuprimidoRodada = null; await abrirLog(); }
+    } else if (tipo === "log-fechar") {
+      logSuprimidoRodada = ultimaRodada;
+      logAberto = false;
+    } else if (tipo === "log-minimizar") { logMinimizado = true; await abrirLog(); }
+    else if (tipo === "log-expandir") { logMinimizado = false; await abrirLog(); }
+  });
   lerCombate().then(aoMudarCombate).catch(() => undefined);
   OBR.scene.onReadyChange((pronta) => {
     if (!pronta) return;

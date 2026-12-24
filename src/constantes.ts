@@ -4,7 +4,7 @@ export const CHAVE_INDICADOR = `${ID}/indicador`;
 /** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
 export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
 
-export const VERSAO = "0.4.1";
+export const VERSAO = "0.5.0";
 
 /**
  * Editor aprovado (v0.3.5, auditoria v0.3.6 sem mudar design):
@@ -27,3 +27,21 @@ export const LARGURA_BARRA_ACOES = 24;
 export const LARGURA_BARRA_ACOES_ABERTA = 118;
 export const ALTURA_BARRA_ACOES_FECHADA = 72;
 export const ALTURA_BARRA_ACOES_ABERTA = 26;
+
+/**
+ * Painel e log como popovers customizados (não o popover da ação):
+ * a API de popover do Owlbear não tem z-index — a ordem de abertura é
+ * a prioridade de camada. Reabrir o painel depois das barrinhas do
+ * token deixa as barrinhas ATRÁS do painel, sem recolhê-las
+ * (decisão do usuário). O log mora no canto inferior esquerdo,
+ * minimizável e minimamente invasivo.
+ */
+export const POPOVER_PAINEL = `${ID}/painel`;
+export const POPOVER_LOG = `${ID}/log`;
+export const LARGURA_PAINEL = 360;
+export const ALTURA_PAINEL = 600;
+export const LARGURA_LOG = 300;
+export const ALTURA_LOG = 164;
+export const ALTURA_LOG_MINIMIZADO = 34;
+/** Broadcast local (só neste cliente) entre painel/log e o fundo. */
+export const CANAL_UI = `${ID}/ui`;

@@ -19,6 +19,9 @@ export interface Participante {
   agiu: boolean;
 }
 
+/** PA/PAr de antes do fôlego, para o voltar turno desfazer a recuperação. */
+export interface FolegoAntes { tokenId: string; pa: number; par: number; }
+
 /** Foto do núcleo do estado, para o voltar turno desfazer a transição. */
 export interface FotoCombate {
   fase: FaseCombate;
@@ -26,6 +29,7 @@ export interface FotoCombate {
   detentor: Grupo | null;
   agindoId: string | null;
   participantes: Participante[];
+  folegoAntes?: FolegoAntes | null;
 }
 
 export interface Combate extends FotoCombate {
@@ -50,7 +54,7 @@ export const COMBATE_VAZIO: Combate = {
   pilha: [],
 };
 
-const MAX_HISTORICO = 12;
+const MAX_HISTORICO = 40;
 const MAX_PILHA = 24;
 const MAX_PARTICIPANTES = 200;
 
@@ -91,7 +95,14 @@ function normalizarFoto(bruto: unknown): FotoCombate | null {
     fase === "combate" && agindo && detentor && agindo.grupo === detentor && !agindo.agiu
       ? agindo.tokenId
       : null;
-  return { fase, rodada, detentor: fase === "combate" ? detentor : null, agindoId, participantes };
+  const f = b.folegoAntes;
+  const folegoAntes = f && typeof f.tokenId === "string" && f.tokenId
+    && Number.isFinite(Number(f.pa)) && Number.isFinite(Number(f.par))
+    ? { tokenId: f.tokenId, pa: Math.max(0, Math.round(Number(f.pa))),
+        par: Math.max(0, Math.round(Number(f.par))) }
+    : null;
+  return { fase, rodada, detentor: fase === "combate" ? detentor : null, agindoId,
+    participantes, folegoAntes };
 }
 
 /** Aceita objeto, string JSON (forma gravada) ou lixo: sempre devolve válido. */
@@ -128,16 +139,31 @@ const fotoDe = (c: FotoCombate): FotoCombate => ({
   detentor: c.detentor,
   agindoId: c.agindoId,
   participantes: c.participantes.map((p) => ({ ...p })),
+  folegoAntes: c.folegoAntes ? { ...c.folegoAntes } : null,
 });
 
+/**
+ * Histórico carimbado com a rodada ("R2 · ..."): o popup de log mostra
+ * só a rodada atual. Entradas antigas sem carimbo ficam fora do log.
+ */
+export function historicoRodadaAtual(c: Combate): string[] {
+  const prefixo = `R${c.rodada} · `;
+  return c.historico.filter((h) => h.startsWith(prefixo))
+    .map((h) => h.slice(prefixo.length));
+}
+
 /** Aplica transição registrando foto anterior e motivo no histórico. */
-function transitar(c: Combate, foto: FotoCombate, motivo: string): Combate {
+function transitar(
+  c: Combate, foto: FotoCombate, motivo: string, folegoAntes?: FolegoAntes | null,
+): Combate {
+  const anterior = fotoDe(c);
+  anterior.folegoAntes = folegoAntes ?? null;
   return {
     versao: 1,
     ...fotoDe(foto),
     revisao: c.revisao,
-    historico: [...c.historico, motivo].slice(-MAX_HISTORICO),
-    pilha: [...c.pilha, fotoDe(c)].slice(-MAX_PILHA),
+    historico: [...c.historico, `R${foto.rodada} · ${motivo}`].slice(-MAX_HISTORICO),
+    pilha: [...c.pilha, anterior].slice(-MAX_PILHA),
   };
 }
 
@@ -371,6 +397,7 @@ export function concluirTurno(
   tokenId: string,
   modo: ModoConcluir,
   nome = "Token",
+  folegoAntes?: FolegoAntes | null,
 ): Combate | null {
   if (c.fase !== "combate" || !c.detentor) return null;
   const atual = participanteDe(c, tokenId);
@@ -391,13 +418,15 @@ export function concluirTurno(
       ? desejado
       : outroGrupo(desejado);
     return transitar(c, foto,
-      `Rodada ${foto.rodada} — ${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor)}`);
+      `Rodada ${foto.rodada} — ${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor)}`,
+      folegoAntes);
   }
 
   foto.detentor = desejado;
   const nota = corrigirDetentor(foto);
   return transitar(c, foto,
-    `${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor ?? desejado)}${nota}`);
+    `${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor ?? desejado)}${nota}`,
+    folegoAntes);
 }
 
 /** Voltar turno desfaz a última transição, inclusive a virada de rodada. */
@@ -408,7 +437,7 @@ export function voltarTurno(c: Combate): Combate | null {
     versao: 1,
     ...fotoDe(anterior),
     revisao: c.revisao,
-    historico: [...c.historico, "Voltou o turno"].slice(-MAX_HISTORICO),
+    historico: [...c.historico, `R${anterior.rodada} · Voltou o turno`].slice(-MAX_HISTORICO),
     pilha: c.pilha.slice(0, -1),
   };
 }
@@ -423,4 +452,51 @@ export interface QuemComanda { id: string; papel: "GM" | "PLAYER"; }
 export function podeComandar(donoId: string | null, quem: QuemComanda): boolean {
   if (quem.papel === "GM") return true;
   return donoId !== null && donoId === quem.id;
+}
+
+/**
+ * Botão Preparar: puxa TODOS os tokens da cena de uma vez — do mestre
+ * para Ameaças, dos jogadores para Aliados (classificação feita por
+ * quem chama, a partir do criador/dono do token). Re-preparar
+ * reclassifica e limpa o "já agiu"; mover depois continua possível.
+ * Em combate não prepara (reforço segue fora desta etapa). Token
+ * oculto do Owlbear entra igual; quem esconde dele é a exibição.
+ */
+export function prepararParticipantes(
+  c: Combate,
+  entradas: { tokenId: string; grupo: Grupo }[],
+): Combate | null {
+  if (c.fase === "combate") return null;
+  const vistos = new Set<string>();
+  const participantes: Participante[] = [];
+  for (const e of entradas) {
+    if (!e.tokenId || vistos.has(e.tokenId) || !grupoValido(e.grupo)) continue;
+    vistos.add(e.tokenId);
+    participantes.push({ tokenId: e.tokenId, grupo: e.grupo, agiu: false });
+    if (participantes.length >= MAX_PARTICIPANTES) break;
+  }
+  if (!participantes.length) return null;
+  const aliados = participantes.filter((p) => p.grupo === "aliados").length;
+  const foto: FotoCombate = {
+    fase: "preparando", rodada: 1, detentor: null, agindoId: null, participantes,
+  };
+  return transitar(c, foto,
+    `Preparado: ${aliados} Aliado(s), ${participantes.length - aliados} Ameaça(s)`);
+}
+
+/**
+ * Token oculto pela ferramenta do Owlbear entra na iniciativa, mas
+ * para jogador ele não existe: fora da lista, dos contadores e das
+ * indicações (a luz acompanha a visibilidade do token). Só o mestre vê.
+ */
+export function podeVerParticipante(tokenVisivel: boolean, papel: "GM" | "PLAYER"): boolean {
+  return papel === "GM" || tokenVisivel;
+}
+
+/**
+ * Recursos na iniciativa: mestre vê todos; jogador vê os dos Aliados,
+ * nunca os das Ameaças (decisão do usuário).
+ */
+export function podeVerRecursos(grupo: Grupo, papel: "GM" | "PLAYER"): boolean {
+  return papel === "GM" || grupo === "aliados";
 }

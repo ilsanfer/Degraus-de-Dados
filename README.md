@@ -2,9 +2,28 @@
 
 Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
 Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
-Etapa 2 (iniciativa dinâmica) na v0.4.1: correções do teste da
-v0.4.0 (painel não desfaz o agindo, selo acompanha a rodada) e luz
-intermitente contida no lugar do círculo amarelo grande.
+Etapa 2 (iniciativa dinâmica) na v0.5.0: fôlego de combate, botão
+Preparar, log em popup inferior esquerdo, recursos na iniciativa,
+ocultos/ameaças protegidos para jogadores e painel compacto na frente
+das barrinhas do token.
+
+## Versão estável de referência — v0.4.1 (retorno)
+
+A **v0.4.1 está funcionando bem e é a versão estável de referência**
+(observação do usuário em 2026-12-24): se uma atualização quebrar,
+volta-se para ela. Caminho de retorno preservado no repositório
+(assets antigos nunca são apagados nos pushes):
+
+- Manifest de retorno instalável:
+  `https://ilsanfer.github.io/Degraus-de-Dados/manifest-0.4.1.json`
+  (remover a extensão atual da sala e adicionar por esse manifest).
+- Cópias congeladas: `public/manifest-0.4.1.json`,
+  `public/index-0.4.1.html`, `public/background-0.4.1.html` e
+  `public/editor-0.4.1.html`, apontando para os assets com hash da
+  v0.4.1 que permanecem em `docs/assets/`.
+- Ressalva: o fundo da v0.4.1 abre `editor.html` (sem o sufixo) para
+  as barrinhas; o editor atual é compatível, então o retorno mantém
+  painel/fundo/iniciativa da v0.4.1 com o editor vigente.
 
 ## Etapa 2 — Iniciativa dinâmica por grupos
 
@@ -29,6 +48,24 @@ intermitente contida no lugar do círculo amarelo grande.
   nativo do token. Rodada vira sozinha quando todos agiram; quem abre
   a nova rodada depende do último token (passar = grupo dele continua,
   perder = outro grupo abre). Aviso curto e rodada no ícone superior.
+- **Fôlego de combate (v0.5.0):** passar/perder o turno recupera
+  PA/PAr cheios de quem acabou de agir, na hora; a virada de rodada
+  não renova ninguém. Voltar turno desfaz também o fôlego.
+- **Preparar (v0.5.0):** botão do mestre puxa todos os tokens da cena
+  (inclusive ocultos): do mestre → Ameaças, dos jogadores → Aliados,
+  todos ganhando recursos (padrão ou o que a ficha registrar na mesma
+  fonte; dono = jogador criador). Mover depois continua possível.
+  Token oculto entra, mas para jogador não aparece na lista, nos
+  contadores, no log nem nas indicações — só o mestre vê. Recursos
+  na linha da iniciativa: jogador vê os dos Aliados, nunca os das
+  Ameaças.
+- **Log (v0.5.0):** popup minimizável no canto inferior esquerdo,
+  só histórico da rodada atual; abre ao iniciar o combate.
+- **Camada (v0.5.0):** painel e log são popovers customizados; como
+  a API não tem z-index, o painel é reaberto depois das barrinhas do
+  token e fica na frente — barrinhas atrás, sem recolher. Ícone da
+  ação alterna o painel. Interface compacta: ícones onde intuitivo,
+  texto onde específico (Preparar, Passar/Perder iniciativa).
 - Sem reforço no meio do combate nesta etapa. Estado nos metadados da
   cena como JSON atômico; toda escrita relê e valida o estado mais
   novo. Token apagado sai da iniciativa na reconciliação do mestre.

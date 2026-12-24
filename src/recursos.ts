@@ -126,3 +126,12 @@ export function layoutEditorTela(
 export function deveIgnorarRedesenho(editando: boolean, tagElementoAtivo: string | undefined): boolean {
   return editando || tagElementoAtivo === "INPUT" || tagElementoAtivo === "SELECT";
 }
+
+/**
+ * Fôlego de combate: ao passar/perder o turno, PA e PAr de quem acabou
+ * de agir voltam CHEIOS na hora. Não renova na virada de rodada — só
+ * no fim do turno do próprio personagem (quem chama garante o momento).
+ */
+export function restaurarFolego(r: Recursos): Recursos {
+  return normalizar({ ...r, pa: r.paMax, par: r.parMax });
+}

@@ -1,0 +1,17 @@
+{
+  "action": {
+    "height": 640,
+    "icon": "/Degraus-de-Dados/icon.svg",
+    "popover": "/Degraus-de-Dados/index-0.4.1.html?v=0.4.1",
+    "title": "Degraus de Dados — Iniciativa",
+    "width": 380
+  },
+  "author": "Degraus de Dados",
+  "background_url": "/Degraus-de-Dados/background-0.4.1.html?v=0.4.1",
+  "description": "VERSAO ESTAVEL DE REFERENCIA (v0.4.1) - retorno se a v0.5.0 quebrar. Recursos no token e iniciativa dinamica.",
+  "homepage_url": "https://github.com/ilsanfer/Degraus-de-Dados",
+  "icon": "/Degraus-de-Dados/icon.svg",
+  "manifest_version": 1,
+  "name": "Degraus de Dados",
+  "version": "0.4.1"
+}

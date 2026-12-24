@@ -263,3 +263,76 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
       .toBeGreaterThan(geometriaLuzIniciativa(140, false).opacidadeNucleo);
   });
 });
+
+import {
+  historicoRodadaAtual, podeVerParticipante, podeVerRecursos,
+  prepararParticipantes,
+} from "./iniciativa";
+import { PADRAO, restaurarFolego } from "./recursos";
+
+describe("v0.5.0: preparar, fôlego, log e visibilidade", () => {
+  it("preparar puxa todos: mestre Ameaças, jogadores Aliados, re-preparar reclassifica", () => {
+    const c = prepararParticipantes(COMBATE_VAZIO, [
+      { tokenId: "pj1", grupo: "aliados" },
+      { tokenId: "pj1", grupo: "ameacas" },
+      { tokenId: "npc1", grupo: "ameacas" },
+      { tokenId: "oculto", grupo: "ameacas" },
+    ])!;
+    expect(c.fase).toBe("preparando");
+    expect(c.participantes).toEqual([
+      { tokenId: "pj1", grupo: "aliados", agiu: false },
+      { tokenId: "npc1", grupo: "ameacas", agiu: false },
+      { tokenId: "oculto", grupo: "ameacas", agiu: false },
+    ]);
+    const movido = moverParticipante(c, "npc1", "aliados")!;
+    const repreparado = prepararParticipantes(movido, [
+      { tokenId: "pj1", grupo: "aliados" },
+      { tokenId: "npc1", grupo: "ameacas" },
+    ])!;
+    expect(repreparado.participantes.find((p) => p.tokenId === "npc1")!.grupo)
+      .toBe("ameacas");
+    expect(prepararParticipantes(emCombate(), [{ tokenId: "x", grupo: "aliados" }]))
+      .toBeNull();
+    expect(prepararParticipantes(COMBATE_VAZIO, [])).toBeNull();
+  });
+
+  it("fôlego recupera PA/PAr cheios sem tocar PV/PM", () => {
+    const gasto = { ...PADRAO, pv: 7, pm: 3, pa: 0, par: 0 };
+    expect(restaurarFolego(gasto)).toEqual({ ...gasto, pa: 2, par: 1 });
+    const maior = { ...PADRAO, pa: 1, paMax: 3, par: 0, parMax: 2 };
+    expect(restaurarFolego(maior)).toMatchObject({ pa: 3, par: 2 });
+  });
+
+  it("concluir guarda PA/PAr de antes para o voltar desfazer o fôlego", () => {
+    const c = concluirTurno(emCombate(), "a1", "passar", "A1",
+      { tokenId: "a1", pa: 0, par: 0 })!;
+    expect(c.pilha[c.pilha.length - 1].folegoAntes)
+      .toEqual({ tokenId: "a1", pa: 0, par: 0 });
+    const volta = normalizarCombate(serializarCombate(c));
+    expect(volta.pilha[volta.pilha.length - 1].folegoAntes)
+      .toEqual({ tokenId: "a1", pa: 0, par: 0 });
+  });
+
+  it("log mostra só a rodada atual", () => {
+    let c = emCombate();
+    c = concluirTurno(c, "a1", "perder", "A1")!;
+    expect(historicoRodadaAtual(c).some((h) => h.includes("A1 perdeu"))).toBe(true);
+    c = concluirTurno(c, "m1", "passar", "M1")!;
+    c = concluirTurno(c, "m2", "passar", "M2")!;
+    c = concluirTurno(c, "a2", "passar", "A2")!; // vira rodada 2
+    expect(c.rodada).toBe(2);
+    const log = historicoRodadaAtual(c);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toContain("Rodada 2");
+    expect(log.some((h) => h.includes("A1 perdeu"))).toBe(false);
+  });
+
+  it("oculto só o mestre vê; recurso de Ameaça jogador não vê", () => {
+    expect(podeVerParticipante(false, "PLAYER")).toBe(false);
+    expect(podeVerParticipante(false, "GM")).toBe(true);
+    expect(podeVerParticipante(true, "PLAYER")).toBe(true);
+    expect(podeVerRecursos("ameacas", "PLAYER")).toBe(false);
+    expect(podeVerRecursos("aliados", "PLAYER")).toBe(true);
+    expect(podeVerRecursos("ameacas", "GM")).toBe(true);
+  });
+});
