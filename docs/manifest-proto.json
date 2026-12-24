@@ -1,0 +1,17 @@
+{
+  "action": {
+    "height": 380,
+    "icon": "/Degraus-de-Dados/proto/icon.svg",
+    "popover": "/Degraus-de-Dados/proto/index.html?v=0.0.1-proto",
+    "title": "Degraus de Dados (protótipo local)",
+    "width": 213
+  },
+  "author": "Degraus de Dados",
+  "background_url": "/Degraus-de-Dados/proto/background.html?v=0.0.1-proto",
+  "description": "Protótipo: indicadores locais por cliente (OBR.scene.local). Não é a versão de jogo.",
+  "homepage_url": "https://github.com/ilsanfer/Degraus-de-Dados",
+  "icon": "/Degraus-de-Dados/proto/icon.svg",
+  "manifest_version": 1,
+  "name": "Degraus de Dados (protótipo local)",
+  "version": "0.0.1-proto"
+}
