@@ -349,3 +349,32 @@ describe("v0.5.0: preparar, fôlego, log e visibilidade", () => {
     expect(podeVerRecursos("ameacas", "GM")).toBe(true);
   });
 });
+
+describe("auditoria Etapa 2: estado corrompido sem beco", () => {
+  it("combate sem detentor recupera grupo com elegível", () => {
+    const c = normalizarCombate({
+      fase: "combate", rodada: 2, detentor: null, agindoId: null,
+      participantes: [
+        { tokenId: "a1", grupo: "aliados", agiu: true },
+        { tokenId: "m1", grupo: "ameacas", agiu: false },
+      ],
+    });
+    expect(c.detentor).toBe("ameacas");
+    expect(luzVisivel(c, "m1")).toBe(true);
+  });
+
+  it("histórico e fôlego corrompidos têm teto defensivo", () => {
+    const c = normalizarCombate({
+      fase: "combate", rodada: 1, detentor: "aliados",
+      participantes: [{ tokenId: "a1", grupo: "aliados", agiu: false }],
+      historico: ["R1 · " + "x".repeat(1000)],
+      pilha: [{
+        fase: "combate", rodada: 1, detentor: "aliados", agindoId: null,
+        participantes: [{ tokenId: "a1", grupo: "aliados", agiu: false }],
+        folegoAntes: { tokenId: "a1", pa: 1e9, par: -5 },
+      }],
+    });
+    expect(c.historico[0].length).toBeLessThanOrEqual(240);
+    expect(c.pilha[0].folegoAntes).toEqual({ tokenId: "a1", pa: 999, par: 0 });
+  });
+});

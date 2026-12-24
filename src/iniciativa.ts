@@ -57,6 +57,7 @@ export const COMBATE_VAZIO: Combate = {
 const MAX_HISTORICO = 40;
 const MAX_PILHA = 24;
 const MAX_PARTICIPANTES = 200;
+const MAX_TEXTO_HISTORICO = 240;
 
 export const outroGrupo = (g: Grupo): Grupo => (g === "aliados" ? "ameacas" : "aliados");
 export const rotuloGrupo = (g: Grupo) => (g === "aliados" ? "Aliados" : "Ameaças");
@@ -98,11 +99,19 @@ function normalizarFoto(bruto: unknown): FotoCombate | null {
   const f = b.folegoAntes;
   const folegoAntes = f && typeof f.tokenId === "string" && f.tokenId
     && Number.isFinite(Number(f.pa)) && Number.isFinite(Number(f.par))
-    ? { tokenId: f.tokenId, pa: Math.max(0, Math.round(Number(f.pa))),
-        par: Math.max(0, Math.round(Number(f.par))) }
+    ? { tokenId: f.tokenId,
+        pa: Math.min(999, Math.max(0, Math.round(Number(f.pa)))),
+        par: Math.min(999, Math.max(0, Math.round(Number(f.par)))) }
     : null;
-  return { fase, rodada, detentor: fase === "combate" ? detentor : null, agindoId,
-    participantes, folegoAntes };
+  // Estado gravado/corrompido sem detentor em combate seria um beco:
+  // ninguém tem luz e ninguém conclui. Recupera para o primeiro grupo
+  // com elegível, sem inventar turno de ninguém.
+  const detentorRecuperado = fase === "combate" && !detentor
+    ? (["aliados", "ameacas"] as Grupo[])
+      .find((g) => participantes.some((p) => p.grupo === g && !p.agiu)) ?? null
+    : detentor;
+  return { fase, rodada, detentor: fase === "combate" ? detentorRecuperado : null,
+    agindoId, participantes, folegoAntes };
 }
 
 /** Aceita objeto, string JSON (forma gravada) ou lixo: sempre devolve válido. */
@@ -117,7 +126,8 @@ export function normalizarCombate(bruto: unknown): Combate {
   const b = (valor && typeof valor === "object" ? valor : {}) as Partial<Combate>;
   const revisaoBruta = Math.round(Number(b.revisao));
   const historico = Array.isArray(b.historico)
-    ? b.historico.filter((h): h is string => typeof h === "string" && !!h).slice(-MAX_HISTORICO)
+    ? b.historico.filter((h): h is string => typeof h === "string" && !!h)
+      .map((h) => h.slice(0, MAX_TEXTO_HISTORICO)).slice(-MAX_HISTORICO)
     : [];
   const pilha = Array.isArray(b.pilha)
     ? b.pilha.map(normalizarFoto).filter((f): f is FotoCombate => f !== null).slice(-MAX_PILHA)
@@ -165,7 +175,8 @@ function transitar(
     versao: 1,
     ...fotoDe(foto),
     revisao: c.revisao,
-    historico: [...c.historico, `R${foto.rodada} · ${motivo}`].slice(-MAX_HISTORICO),
+    historico: [...c.historico, `R${foto.rodada} · ${motivo}`.slice(0, MAX_TEXTO_HISTORICO)]
+      .slice(-MAX_HISTORICO),
     pilha: [...c.pilha, anterior].slice(-MAX_PILHA),
   };
 }

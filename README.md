@@ -2,10 +2,10 @@
 
 Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
 Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
-Etapa 2 (iniciativa dinâmica) na v0.5.0: fôlego de combate, botão
-Preparar, log em popup inferior esquerdo, recursos na iniciativa,
-ocultos/ameaças protegidos para jogadores e painel compacto na frente
-das barrinhas do token.
+Etapa 2 (iniciativa dinâmica) auditada e limpa na v0.5.3: fôlego de
+combate, botão Preparar, log em popup inferior esquerdo, recursos na
+iniciativa, ocultos/ameaças protegidos para jogadores e painel
+compacto na frente das barrinhas do token.
 
 ## Versão estável de referência — v0.4.1 (retorno)
 
@@ -85,6 +85,13 @@ volta-se para ela. Caminho de retorno preservado no repositório
   painel são 320 px, o painel mede o conteúdo e pede a altura exata
   ao fundo (teto 520 px, depois rola), painel/log mais
   translúcidos e log menor (224×104).
+- **v0.5.3 (auditoria/limpeza da Etapa 2):** título do painel não
+  trunca mais no painel estreito (o estado da rodada quebra linha);
+  CSS morto removido; escritas de combate serializadas neste cliente;
+  Preparar em combate não grava recursos/dono como efeito colateral;
+  voltar captura o fôlego da foto relida; histórico/fôlego corrompidos
+  têm teto e combate sem detentor recupera grupo com elegível em vez
+  de travar sem luz. Comportamento aprovado não mudou.
 - Sem reforço no meio do combate nesta etapa. Estado nos metadados da
   cena como JSON atômico; toda escrita relê e valida o estado mais
   novo. Token apagado sai da iniciativa na reconciliação do mestre.
@@ -125,13 +132,40 @@ quase simultâneas não se sobrescreverem com valor velho.
 - `src/reconciliacao.ts` — papéis válidos; item antigo/malformado é
   apagado na reconciliação.
 - `src/iniciativa.ts` — máquina de estados pura da iniciativa.
-- `src/combate.ts` — estado nos metadados da cena; escrita relê/valida.
 - `src/painel.ts` — painel da ação: combate + ☰ opções (recursos).
+- `src/combate.ts` — persistência da iniciativa, Preparar e fôlego;
+  escrita relê e valida o estado mais novo.
+- `src/log.ts` — popup minimizável do log da rodada atual.
+- `src/camada.ts` — máquina de estados da ordem painel/log/barrinhas.
 - `src/constantes.ts` — versão e dimensões aprovadas. Ao subir versão,
   atualizar também `public/manifest.json` e `package.json`
   (teste `versao.test.ts` trava divergência/cache velho).
 
-## Limites conhecidos
+## Limites conhecidos e riscos para a ficha futura
+
+- **Concorrência entre clientes:** reler + revisão monotônica evita
+  cópia velha do desenho e regressão de selo, mas o SDK não oferece
+  compare-and-swap: duas escritas simultâneas de clientes diferentes
+  ainda podem se sobrescrever. A ficha deve escrever recursos pela
+  mesma fonte do token e reler antes de mutar, nunca guardar cópia
+  própria de PV/PM/PA/PAr.
+- **Turno + fôlego não são uma transação:** concluir grava o combate
+  e depois os recursos do token; falha na segunda escrita deixa o
+  turno concluído sem recuperar PA/PAr (agora registrada no console).
+  O mesmo vale para o voltar. Automação futura da ficha deve tratar
+  essas escritas como etapas recuperáveis, não como atomicidade.
+- **Dono = ficha:** `donoId` nos recursos é a identidade de comando.
+  Ao vincular/transferir uma ficha, atualizar esse campo junto; dono
+  antigo/offline pode classificar o token como Aliado no Preparar e
+  manter comando para quem não detém mais a ficha.
+- **Privacidade é de interface:** metadados da cena/token são legíveis
+  via SDK. Ocultos e recursos de Ameaças não aparecem para jogadores
+  na interface, mas não são segredo técnico sem servidor. O log filtra
+  nomes de ocultos por texto; histórico estruturado por tokenId seria
+  mais robusto quando a ficha trouxer nomes/identidades estáveis.
+- **PA/PAr extremos:** o teto defensivo geral é 999, mas pips/indicadores
+  não foram desenhados para dezenas de ações; antes de a ficha gerar
+  máximos altos, definir representação (arcos à direita já pedidos).
 
 - Âncoras das barrinhas são fixadas na seleção: arrastar o token ou
   dar zoom com elas abertas não reposiciona até selecionar de novo

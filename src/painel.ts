@@ -35,7 +35,7 @@ function desenharCarregando() {
   app.innerHTML = `
   <div class="painel">
     <header class="topo">
-      <div class="titulo"><span>Degraus de Dados</span>
+      <div class="titulo"><span class="nome-plugin">Degraus de Dados</span>
       <span class="estado-combate">Carregando…</span></div>
     </header>
     <main class="lista-combate"><p class="vazio grande">Lendo a cena…</p></main>
@@ -227,7 +227,7 @@ async function desenharUmaVez() {
   app.innerHTML = `
   <div class="painel">
     <header class="topo">
-      <div class="titulo"><span>Degraus de Dados</span><span class="estado-combate">${cabecalhoEstado}</span></div>
+      <div class="titulo"><span class="nome-plugin">Degraus de Dados</span><span class="estado-combate">${cabecalhoEstado}</span></div>
       ${controles}
       ${mensagem ? `<div class="mensagem">${escapar(mensagem)}</div>` : ""}
     </header>

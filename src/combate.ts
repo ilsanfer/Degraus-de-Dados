@@ -2,7 +2,8 @@ import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { CHAVE_INICIATIVA, CHAVE_RECURSOS } from "./constantes";
 import {
   concluirTurno, normalizarCombate, prepararParticipantes, serializarCombate,
-  voltarTurno, type Combate, type Grupo, type ModoConcluir, type QuemComanda,
+  voltarTurno, type Combate, type FolegoAntes, type Grupo, type ModoConcluir,
+  type QuemComanda,
 } from "./iniciativa";
 import { PADRAO, normalizar, restaurarFolego, type Recursos } from "./recursos";
 
@@ -10,8 +11,11 @@ import { PADRAO, normalizar, restaurarFolego, type Recursos } from "./recursos";
  * Armazenamento da iniciativa: metadados da CENA, como string JSON
  * atômica (setMetadata faz merge profundo; string evita estado meio
  * atualizado). Toda escrita relê o estado mais novo, valida a transição
- * sobre ele e incrementa a revisão — cliques quase simultâneos de
- * mestre/jogador não se sobrescrevem com cópia velha do desenho.
+ * sobre ele e incrementa a revisão — cliques quase simultâneos não se
+ * sobrescrevem com cópia velha do desenho. A fila abaixo serializa as
+ * escritas deste cliente/contexto; entre clientes diferentes não há
+ * compare-and-swap no SDK, então a revisão detecta regressão, mas não
+ * torna a escrita distribuída atômica (risco documentado no README).
  */
 
 export async function lerCombate(): Promise<Combate> {
@@ -23,18 +27,25 @@ export async function lerCombate(): Promise<Combate> {
  * Aplica a mutação sobre o estado relido. Retorna o novo estado, ou
  * null se a transição era inválida/sem efeito (nada é gravado).
  */
-export async function atualizarCombate(
+let filaEscritaCombate: Promise<void> = Promise.resolve();
+
+export function atualizarCombate(
   mutacao: (atual: Combate) => Combate | null,
 ): Promise<Combate | null> {
-  const atual = await lerCombate();
-  const novo = mutacao(atual);
-  if (!novo) return null;
-  const gravado: Combate = { ...novo, revisao: atual.revisao + 1 };
-  if (serializarCombate({ ...gravado, revisao: atual.revisao }) === serializarCombate(atual)) {
-    return null;
-  }
-  await OBR.scene.setMetadata({ [CHAVE_INICIATIVA]: serializarCombate(gravado) });
-  return gravado;
+  const execucao = filaEscritaCombate.then(async () => {
+    const atual = await lerCombate();
+    const novo = mutacao(atual);
+    if (!novo) return null;
+    const gravado: Combate = { ...novo, revisao: atual.revisao + 1 };
+    if (serializarCombate({ ...gravado, revisao: atual.revisao }) === serializarCombate(atual)) {
+      return null;
+    }
+    await OBR.scene.setMetadata({ [CHAVE_INICIATIVA]: serializarCombate(gravado) });
+    return gravado;
+  });
+  // Uma falha não pode travar as próximas escritas deste contexto.
+  filaEscritaCombate = execucao.then(() => undefined, () => undefined);
+  return execucao;
 }
 
 export async function quemAtual(): Promise<QuemComanda> {
@@ -84,20 +95,31 @@ export async function concluirComFolego(
   const novo = await atualizarCombate((atual) => concluirTurno(
     atual, tokenId, modo, nome, { tokenId, pa: antes.pa, par: antes.par }));
   if (!novo) return null;
-  await gravarRecursos(tokenId, restaurarFolego).catch(() => undefined);
+  await gravarRecursos(tokenId, restaurarFolego).catch((erro) => {
+    // Turno e recursos são escritas separadas no SDK: se esta falhar,
+    // o turno já concluiu. Registrar em vez de esconder a divergência.
+    console.error("Degraus: fôlego não gravou após concluir o turno", erro);
+  });
   return novo;
 }
 
 /** Voltar turno desfaz a transição e o fôlego que ela recuperou. */
 export async function voltarComFolego(): Promise<Combate | null> {
-  const atual = await lerCombate();
-  const folego = atual.pilha[atual.pilha.length - 1]?.folegoAntes;
-  const novo = await atualizarCombate(voltarTurno);
+  let folego: FolegoAntes | null = null;
+  const novo = await atualizarCombate((atual) => {
+    // Captura da foto do estado efetivamente relido para a escrita,
+    // não de uma leitura anterior que outra transição pode ter mudado.
+    folego = atual.pilha[atual.pilha.length - 1]?.folegoAntes ?? null;
+    return voltarTurno(atual);
+  });
   if (!novo) return null;
   if (folego) {
-    await gravarRecursos(folego.tokenId,
-      (r) => normalizar({ ...r, pa: folego.pa, par: folego.par }))
-      .catch(() => undefined);
+    const restaurar = folego as FolegoAntes;
+    await gravarRecursos(restaurar.tokenId,
+      (r) => normalizar({ ...r, pa: restaurar.pa, par: restaurar.par }))
+      .catch((erro) => {
+        console.error("Degraus: fôlego não restaurou ao voltar o turno", erro);
+      });
   }
   return novo;
 }
@@ -111,6 +133,9 @@ export async function voltarComFolego(): Promise<Combate | null> {
  * são preservados; mover de grupo depois continua possível.
  */
 export async function prepararCena(): Promise<Combate | null> {
+  // Em combate, Preparar não pode nem gravar recursos/dono como efeito
+  // colateral de uma operação que será recusada pela máquina de estados.
+  if ((await lerCombate()).fase === "combate") return null;
   const [tokens, jogadores, quem] = await Promise.all([
     tokensDaCena(), OBR.party.getPlayers().catch(() => []), quemAtual(),
   ]);
