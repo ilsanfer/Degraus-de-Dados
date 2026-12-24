@@ -1,9 +1,9 @@
 /**
  * Etapa 2 — iniciativa dinâmica por grupos (lógica pura, sem Owlbear).
  *
- * A posse da iniciativa é do GRUPO, não uma ordem numérica: vários
- * círculos = grupo escolhendo quem age; um círculo = token agindo;
- * nenhum = já agiu, grupo sem iniciativa ou fora de combate.
+ * A posse da iniciativa é do GRUPO, não uma ordem numérica: várias
+ * luzes = grupo escolhendo quem age; uma luz = token agindo;
+ * nenhuma = já agiu, grupo sem iniciativa ou fora de combate.
  * Passar iniciativa mantém a escolha no mesmo grupo; perder entrega ao
  * outro. Quem detém a nova rodada é decidido pelo último token da
  * rodada anterior: passar mantém o grupo dele, perder entrega ao outro.
@@ -152,12 +152,69 @@ export function contadores(c: Combate, grupo: Grupo) {
   return { podemAgir: doGrupo.filter((p) => !p.agiu).length, total: doGrupo.length };
 }
 
-/** Círculo visível: elegível do grupo detentor; com agindo, só ele. */
-export function circuloVisivel(c: Combate, tokenId: string): boolean {
+/** Luz visível: elegível do grupo detentor; com agindo, só ele. */
+export function luzVisivel(c: Combate, tokenId: string): boolean {
   if (c.fase !== "combate" || !c.detentor) return false;
   const p = participanteDe(c, tokenId);
   if (!p || p.grupo !== c.detentor || p.agiu) return false;
   return c.agindoId === null || c.agindoId === tokenId;
+}
+
+/**
+ * Geometria da luz de iniciativa: anel de luz tracejado (intermitente)
+ * CONTIDO entre a borda do token e os arcos representativos PV/PM
+ * (que ficam a +16 da borda, com 7 de espessura). Nada passa dos arcos,
+ * então vizinhos não são afetados — substitui o círculo amarelo grande.
+ * Elegível: tracejado. Agindo: contínuo e mais forte (não é só cor).
+ */
+export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
+  const raioToken = Math.max(0, larguraToken) / 2;
+  const raioArcos = raioToken + 16;
+  const raio = raioToken + 8;
+  const espessuraHalo = 7;
+  const espessuraNucleo = agindo ? 3.5 : 3;
+  return {
+    raio,
+    raioInterno: raio - espessuraHalo / 2,
+    raioExterno: raio + espessuraHalo / 2,
+    raioArcos,
+    espessuraHalo,
+    espessuraNucleo,
+    traco: agindo ? [] as number[] : [12, 9],
+    opacidadeHalo: agindo ? 0.38 : 0.22,
+    opacidadeNucleo: agindo ? 1 : 0.9,
+  };
+}
+
+/** Selo do ícone superior: rodada em combate; fora dele, sem selo. */
+export function textoSeloRodada(c: Combate): string | undefined {
+  return c.fase === "combate" ? String(c.rodada) : undefined;
+}
+
+/**
+ * Revisão monotônica: estado relido velho (corrida entre evento de
+ * metadados e getMetadata) nunca regride selo/aviso de rodada.
+ */
+export function revisaoAceita(revisao: number, ultimaRevisao: number): boolean {
+  return revisao >= ultimaRevisao;
+}
+
+/** Janela em que abrir/fechar o painel não pode desfazer o agindo. */
+export const JANELA_PRESERVAR_FOCO_MS = 2500;
+
+export function devePreservarFocoPainel(
+  painelAberto: boolean,
+  ultimaTransicaoPainelEm: number | null,
+  agora: number,
+): boolean {
+  if (painelAberto) return true;
+  return ultimaTransicaoPainelEm !== null
+    && agora - ultimaTransicaoPainelEm <= JANELA_PRESERVAR_FOCO_MS;
+}
+
+/** Foco limpo há pouco pode ser restaurado se o painel abrir/fechar já. */
+export function focoRecenteValido(limpoEm: number | null, agora: number): boolean {
+  return limpoEm !== null && agora - limpoEm <= JANELA_PRESERVAR_FOCO_MS;
 }
 
 export type EstadoParticipante = "agindo" | "pode-agir" | "aguardando" | "ja-agiu" | "preparando";
@@ -241,7 +298,7 @@ export function removerParticipantes(c: Combate, tokenIds: string[]): Combate | 
   return transitar(c, foto, `Participante removido da iniciativa${nota}`);
 }
 
-/** Preparar ≠ iniciar: círculos só nascem aqui, com detentor explícito. */
+/** Preparar ≠ iniciar: luzes só nascem aqui, com detentor explícito. */
 export function iniciarCombate(c: Combate, detentor: Grupo): Combate | null {
   if (c.fase === "combate" || !c.participantes.length) return null;
   if (!c.participantes.some((p) => p.grupo === detentor)) return null;
@@ -272,7 +329,7 @@ export function reiniciarCombate(c: Combate): Combate | null {
   return transitar(c, foto, "Combate reiniciado na rodada 1");
 }
 
-/** Encerrar remove círculos e sai de combate, sem apagar participantes. */
+/** Encerrar remove as luzes e sai de combate, sem apagar participantes. */
 export function encerrarCombate(c: Combate): Combate | null {
   if (c.fase === "encerrado") return null;
   const foto: FotoCombate = {
@@ -286,8 +343,8 @@ export function encerrarCombate(c: Combate): Combate | null {
 }
 
 /**
- * Seleção é foco: selecionar elegível mantém o círculo só nele;
- * desselecionar devolve os círculos ao grupo sem marcar "já agiu".
+ * Seleção é foco: selecionar elegível mantém a luz só nele;
+ * desselecionar devolve as luzes ao grupo sem marcar "já agiu".
  * Não entra na pilha do voltar turno (foco não é transição de turno).
  */
 export function selecionarAgindo(c: Combate, tokenId: string | null): Combate | null {

@@ -1,15 +1,18 @@
 import OBR, { buildCurve, buildShape, buildText, type Item } from "@owlbear-rodeo/sdk";
 import {
   ALTURA_BARRA_ACOES_FECHADA, ALTURA_BARRA_RECURSO, CHAVE_INDICADOR,
-  CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES, LARGURA_BARRA_RECURSO,
+  CHAVE_INICIATIVA, CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES,
+  LARGURA_BARRA_RECURSO,
   POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
 import {
   layoutEditorTela, caixaTextoCentrado, fracao, normalizar, type Recursos,
 } from "./recursos";
 import {
-  adicionarParticipantes, circuloVisivel, concluirTurno, participanteDe,
-  podeComandar, removerParticipantes, rotuloGrupo, selecionarAgindo,
+  adicionarParticipantes, concluirTurno, devePreservarFocoPainel,
+  focoRecenteValido, geometriaLuzIniciativa, luzVisivel,
+  normalizarCombate, participanteDe, podeComandar, removerParticipantes,
+  revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada,
   type Combate, type Grupo, type ModoConcluir,
 } from "./iniciativa";
 import { atualizarCombate, donoIdDoToken, lerCombate, quemAtual } from "./combate";
@@ -29,7 +32,7 @@ type Construtor = any;
 async function indicadoresDoToken(
   token: Item,
   r: Recursos | null,
-  circulo: { grupo: Grupo; agindo: boolean } | null,
+  luz: { grupo: Grupo; agindo: boolean } | null,
 ): Promise<Item[]> {
   const limites = await OBR.scene.items.getItemBounds([token.id]);
   const cx = (limites.min.x + limites.max.x) / 2;
@@ -51,9 +54,10 @@ async function indicadoresDoToken(
       .metadata({ [CHAVE_INDICADOR]: { tokenId: token.id, papel, assinatura } satisfies Marca })
       .build();
 
-  const arco = (papel: string, inicio: number, fim: number, cor: string, larguraLinha: number, assinatura: string, raioArco = raio) =>
+  const arco = (papel: string, inicio: number, fim: number, cor: string, larguraLinha: number, assinatura: string, raioArco = raio, traco: number[] = [], opacidade = 0.95) =>
     marcar(buildCurve().points(pontosArco(cx, cy, raioArco, inicio, fim))
-      .fillOpacity(0).strokeColor(cor).strokeOpacity(0.95).strokeWidth(larguraLinha).tension(0), papel, assinatura);
+      .fillOpacity(0).strokeColor(cor).strokeOpacity(opacidade).strokeWidth(larguraLinha)
+      .strokeDash(traco).tension(0), papel, assinatura);
 
   if (r) {
   // Trilhas + arcos de valor: PV por cima (vermelho), PM por baixo (azul).
@@ -92,18 +96,17 @@ async function indicadoresDoToken(
   }
   }
 
-  // Círculo de iniciativa (Etapa 2): anel dourado FORA dos arcos PV/PM e
-  // dos pips, forma distinta da seleção nativa. Agindo ganha segundo
-  // anel branco externo — estado não depende só de cor.
-  if (circulo) {
-    const raioCirculo = largura / 2 + 34;
-    const espessura = Math.max(4, largura / 28);
-    itens.push(arco("iniciativa-circulo", 0, 360, "#ffd166", espessura,
-      sig(`iniciativa-${circulo.grupo}-${circulo.agindo}`), raioCirculo));
-    if (circulo.agindo) {
-      itens.push(arco("iniciativa-circulo", 0, 360, "#ffffff", 2,
-        sig(`iniciativa-agindo-anel-${circulo.grupo}`), raioCirculo + 11));
-    }
+  // Luz de iniciativa (Etapa 2, v0.4.1): sem círculo amarelo grande.
+  // Luz tracejada/intermitente contida entre a borda do token e os
+  // arcos PV/PM representativos — não passa dos arcos nem afeta
+  // vizinhos. Agindo: luz contínua e mais forte, no mesmo espaço.
+  if (luz) {
+    const g = geometriaLuzIniciativa(largura, luz.agindo);
+    itens.push(arco("iniciativa-luz", 0, 360, "#ffe9a8", g.espessuraHalo,
+      sig(`iniciativa-luz-halo-${luz.grupo}-${luz.agindo}`), g.raio, g.traco, g.opacidadeHalo));
+    itens.push(arco("iniciativa-luz", 0, 360, luz.agindo ? "#ffffff" : "#fff3c4",
+      g.espessuraNucleo, sig(`iniciativa-luz-nucleo-${luz.grupo}-${luz.agindo}`),
+      g.raio, g.traco, g.opacidadeNucleo));
   }
   return itens;
 }
@@ -156,10 +159,10 @@ async function reconciliarUmaVez() {
       ? normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>)
       : null;
     const participante = participanteDe(combate, token.id);
-    const circulo = participante && circuloVisivel(combate, token.id)
+    const luz = participante && luzVisivel(combate, token.id)
       ? { grupo: participante.grupo, agindo: combate.agindoId === token.id }
       : null;
-    desejados.push(...await indicadoresDoToken(token, recursos, circulo));
+    desejados.push(...await indicadoresDoToken(token, recursos, luz));
   }
   const chave = (i: Item) => {
     const m = i.metadata[CHAVE_INDICADOR] as Marca;
@@ -222,15 +225,23 @@ async function reconciliarUmaVez() {
 // é desselecionar o token.
 let ultimaSelecao = "";
 // Foco de iniciativa posto por ESTE cliente ao selecionar um elegível:
-// desselecionar devolve os círculos ao grupo sem marcar "já agiu".
+// desselecionar devolve as luzes ao grupo sem marcar "já agiu".
 let focoLocal: string | null = null;
+// Abrir/fechar o painel da barra superior desseleciona no Owlbear e
+// desfazia o agindo (bug do teste v0.4.0). Enquanto o painel está
+// aberto — e numa janela curta após abrir/fechar — seleção vazia NÃO
+// limpa o foco. Se a desseleção chegar antes do evento do painel, o
+// foco recém-limpo é lembrado e restaurado na transição do painel.
+let painelAberto = false;
+let ultimaTransicaoPainelEm: number | null = null;
+let focoRecemLimpo: { tokenId: string; em: number } | null = null;
 
 async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
   if (!(await OBR.scene.isReady())) return;
   const combate = await lerCombate();
-  if (combate.fase !== "combate") { focoLocal = null; return; }
+  if (combate.fase !== "combate") { focoLocal = null; focoRecemLimpo = null; return; }
   const unico = selecao?.length === 1 ? selecao[0] : null;
-  if (unico && circuloVisivel({ ...combate, agindoId: null }, unico)) {
+  if (unico && luzVisivel({ ...combate, agindoId: null }, unico)) {
     const [token] = await OBR.scene.items.getItems<Item>([unico]);
     const quem = await quemAtual();
     if (token && podeComandar(donoIdDoToken(token), quem)) {
@@ -238,14 +249,58 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
         await atualizarCombate((atual) => selecionarAgindo(atual, unico));
       }
       focoLocal = unico;
+      focoRecemLimpo = null;
       return;
     }
   }
   if (focoLocal && combate.agindoId === focoLocal && unico !== focoLocal) {
+    const selecaoVazia = !selecao || selecao.length === 0;
+    if (selecaoVazia && devePreservarFocoPainel(
+      painelAberto, ultimaTransicaoPainelEm, Date.now())) {
+      return; // painel abriu/fechou: preserva foco/agindo
+    }
+    const limpo = focoLocal;
     await atualizarCombate((atual) =>
-      atual.agindoId === focoLocal ? selecionarAgindo(atual, null) : null);
+      atual.agindoId === limpo ? selecionarAgindo(atual, null) : null);
+    // Só seleção vazia pode ser o clique no painel chegando antes do
+    // evento de abrir/fechar; selecionar outro token é decisão do usuário.
+    focoRecemLimpo = selecaoVazia ? { tokenId: limpo, em: Date.now() } : null;
   }
   if (unico !== focoLocal) focoLocal = null;
+}
+
+/**
+ * Transição do painel: restaura agindo recém-desfeito pela desseleção
+ * do próprio abrir/fechar e, ao fechar, restaura a seleção do token
+ * agindo (barrinhas voltam; desselecionar depois cancela o foco).
+ */
+async function aoMudarPainel(aberto: boolean) {
+  painelAberto = aberto;
+  ultimaTransicaoPainelEm = Date.now();
+  if (!(await OBR.scene.isReady())) return;
+  let combate = await lerCombate();
+  await aoMudarCombate(combate);
+  if (combate.fase !== "combate") return;
+  if (!combate.agindoId && focoRecemLimpo
+      && focoRecenteValido(focoRecemLimpo.em, Date.now())) {
+    const tokenId = focoRecemLimpo.tokenId;
+    const [token] = await OBR.scene.items.getItems<Item>([tokenId]);
+    if (token && podeComandar(donoIdDoToken(token), await quemAtual())) {
+      const restaurado = await atualizarCombate((atual) =>
+        atual.agindoId === null ? selecionarAgindo(atual, tokenId) : null);
+      if (restaurado) {
+        combate = restaurado;
+        focoLocal = tokenId;
+      }
+    }
+    focoRecemLimpo = null;
+  }
+  if (!aberto && combate.agindoId && focoLocal === combate.agindoId) {
+    const selecao = await OBR.player.getSelection().catch(() => undefined);
+    if (!selecao || selecao.length === 0) {
+      await OBR.player.select([combate.agindoId], true).catch(() => undefined);
+    }
+  }
 }
 
 async function fecharEditor() {
@@ -322,6 +377,22 @@ async function concluirPeloMenu(token: Item, modo: ModoConcluir) {
   }
 }
 
+let ultimaRodada: number | null = null;
+let ultimaRevisaoCombate = -1;
+async function aoMudarCombate(combate: Combate) {
+  if (!revisaoAceita(combate.revisao, ultimaRevisaoCombate)) return;
+  ultimaRevisaoCombate = Math.max(ultimaRevisaoCombate, combate.revisao);
+  await OBR.action.setBadgeText(textoSeloRodada(combate)).catch(() => undefined);
+  if (ultimaRodada !== null && combate.fase === "combate"
+      && combate.rodada > ultimaRodada && combate.detentor) {
+    await OBR.notification.show(
+      `Rodada ${combate.rodada} — iniciativa com ${rotuloGrupo(combate.detentor)}`,
+      "INFO").catch(() => undefined);
+  }
+  ultimaRodada = combate.rodada;
+  reconciliar();
+}
+
 OBR.onReady(async () => {
   // Menu nativo do Owlbear: adicionar seleção à iniciativa (mestre),
   // passar/perder do token selecionado e ☰ opções do plugin.
@@ -389,24 +460,23 @@ OBR.onReady(async () => {
   OBR.player.onChange((jogador) => { aoMudarSelecao(jogador.selection); });
   await reconciliar();
   OBR.scene.items.onChange(() => { reconciliar(); });
-  // Iniciativa mudou: redesenha círculos, mostra a rodada no ícone da
-  // barra superior e avisa curto quando a rodada vira (automático não
-  // pode ser invisível).
-  let ultimaRodada: number | null = null;
-  const aoMudarCombate = async (combate: Combate) => {
-    await OBR.action.setBadgeText(
-      combate.fase === "combate" ? String(combate.rodada) : undefined,
-    ).catch(() => undefined);
-    if (ultimaRodada !== null && combate.fase === "combate"
-        && combate.rodada > ultimaRodada && combate.detentor) {
-      await OBR.notification.show(
-        `Rodada ${combate.rodada} — iniciativa com ${rotuloGrupo(combate.detentor)}`,
-        "INFO").catch(() => undefined);
-    }
-    ultimaRodada = combate.rodada;
-    reconciliar();
-  };
-  OBR.scene.onMetadataChange(() => { lerCombate().then(aoMudarCombate); });
+  // Iniciativa mudou: redesenha as luzes, mostra a rodada no selo do
+  // ícone superior e avisa curto quando a rodada vira. O estado vem do
+  // PAYLOAD do evento de metadados (relê-lo podia pegar cópia velha e
+  // prender o selo na rodada 1 — bug do teste v0.4.0) e revisão velha
+  // nunca regride selo/aviso.
+  OBR.scene.onMetadataChange((metadados) => {
+    aoMudarCombate(normalizarCombate(metadados[CHAVE_INICIATIVA]));
+  });
+  OBR.action.onOpenChange((aberto) => { aoMudarPainel(aberto); });
   lerCombate().then(aoMudarCombate).catch(() => undefined);
-  OBR.scene.onReadyChange((pronta) => { if (pronta) reconciliar(); });
+  OBR.scene.onReadyChange((pronta) => {
+    if (!pronta) return;
+    ultimaRodada = null;
+    ultimaRevisaoCombate = -1;
+    focoLocal = null;
+    focoRecemLimpo = null;
+    lerCombate().then(aoMudarCombate).catch(() => undefined);
+    reconciliar();
+  });
 });

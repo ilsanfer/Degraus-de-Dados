@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMBATE_VAZIO, adicionarParticipantes, circuloVisivel, concluirTurno,
-  contadores, encerrarCombate, estadoParticipante, iniciarCombate,
-  moverParticipante, normalizarCombate, podeComandar, reiniciarCombate,
-  removerParticipantes, selecionarAgindo, serializarCombate, voltarTurno,
+  COMBATE_VAZIO, JANELA_PRESERVAR_FOCO_MS, adicionarParticipantes,
+  concluirTurno, contadores, devePreservarFocoPainel, encerrarCombate,
+  estadoParticipante, focoRecenteValido, geometriaLuzIniciativa,
+  iniciarCombate, luzVisivel, moverParticipante, normalizarCombate,
+  podeComandar, reiniciarCombate, removerParticipantes, revisaoAceita,
+  selecionarAgindo, serializarCombate, textoSeloRodada, voltarTurno,
   type Combate,
 } from "./iniciativa";
 
@@ -48,27 +50,27 @@ describe("entrada e grupos", () => {
   });
 });
 
-describe("círculos e seleção", () => {
-  it("preparar não mostra círculo; iniciar mostra nos elegíveis do detentor", () => {
+describe("luzes e seleção", () => {
+  it("preparar não mostra luz; iniciar mostra nos elegíveis do detentor", () => {
     const prep = preparado();
-    expect(circuloVisivel(prep, "a1")).toBe(false);
+    expect(luzVisivel(prep, "a1")).toBe(false);
     const c = emCombate();
-    expect([circuloVisivel(c, "a1"), circuloVisivel(c, "a2")]).toEqual([true, true]);
-    expect([circuloVisivel(c, "m1"), circuloVisivel(c, "m2")]).toEqual([false, false]);
+    expect([luzVisivel(c, "a1"), luzVisivel(c, "a2")]).toEqual([true, true]);
+    expect([luzVisivel(c, "m1"), luzVisivel(c, "m2")]).toEqual([false, false]);
   });
 
-  it("selecionar um mantém o círculo só nele; desselecionar devolve ao grupo", () => {
+  it("selecionar um mantém a luz só nele; desselecionar devolve ao grupo", () => {
     let c = selecionarAgindo(emCombate(), "a1")!;
-    expect([circuloVisivel(c, "a1"), circuloVisivel(c, "a2")]).toEqual([true, false]);
+    expect([luzVisivel(c, "a1"), luzVisivel(c, "a2")]).toEqual([true, false]);
     expect(estadoParticipante(c, "a1")).toBe("agindo");
     c = selecionarAgindo(c, null)!;
-    expect([circuloVisivel(c, "a1"), circuloVisivel(c, "a2")]).toEqual([true, true]);
+    expect([luzVisivel(c, "a1"), luzVisivel(c, "a2")]).toEqual([true, true]);
     expect(c.participantes.find((p) => p.tokenId === "a1")!.agiu).toBe(false);
   });
 
-  it("quem já agiu fica sem círculo até a próxima rodada", () => {
+  it("quem já agiu fica sem luz até a próxima rodada", () => {
     const c = concluirTurno(emCombate(), "a1", "passar")!;
-    expect(circuloVisivel(c, "a1")).toBe(false);
+    expect(luzVisivel(c, "a1")).toBe(false);
     expect(estadoParticipante(c, "a1")).toBe("ja-agiu");
   });
 });
@@ -77,13 +79,13 @@ describe("passar e perder iniciativa", () => {
   it("passar devolve a escolha aos elegíveis do mesmo grupo", () => {
     const c = concluirTurno(emCombate(), "a1", "passar")!;
     expect(c.detentor).toBe("aliados");
-    expect(circuloVisivel(c, "a2")).toBe(true);
+    expect(luzVisivel(c, "a2")).toBe(true);
   });
 
   it("perder entrega ao outro grupo e marca já agiu", () => {
     const c = concluirTurno(emCombate(), "a1", "perder")!;
     expect(c.detentor).toBe("ameacas");
-    expect(circuloVisivel(c, "m1")).toBe(true);
+    expect(luzVisivel(c, "m1")).toBe(true);
     expect(estadoParticipante(c, "a1")).toBe("ja-agiu");
   });
 
@@ -130,14 +132,14 @@ describe("rodada automática e último token", () => {
     expect(c.rodada).toBe(2);
     expect(c.detentor).toBe("aliados");
     expect(c.participantes.every((p) => !p.agiu)).toBe(true);
-    expect(circuloVisivel(c, "a1")).toBe(true);
+    expect(luzVisivel(c, "a1")).toBe(true);
   });
 
   it("último perde: rodada vira e o outro grupo abre a nova", () => {
     const c = concluirTurno(quaseFim(), "a2", "perder")!;
     expect(c.rodada).toBe(2);
     expect(c.detentor).toBe("ameacas");
-    expect(circuloVisivel(c, "m1")).toBe(true);
+    expect(luzVisivel(c, "m1")).toBe(true);
   });
 
   it("voltar turno desfaz também a virada automática", () => {
@@ -158,7 +160,7 @@ describe("iniciar, reiniciar, encerrar, remover", () => {
     expect(iniciarCombate(COMBATE_VAZIO, "aliados")).toBeNull();
   });
 
-  it("reiniciar mantém grupos e volta à rodada 1; encerrar tira círculos", () => {
+  it("reiniciar mantém grupos e volta à rodada 1; encerrar tira as luzes", () => {
     let c = concluirTurno(emCombate(), "a1", "perder")!;
     const reiniciado = reiniciarCombate(c)!;
     expect(reiniciado.rodada).toBe(1);
@@ -166,7 +168,7 @@ describe("iniciar, reiniciar, encerrar, remover", () => {
     expect(reiniciado.participantes.filter((p) => p.grupo === "aliados")).toHaveLength(2);
     const encerrado = encerrarCombate(c)!;
     expect(encerrado.fase).toBe("encerrado");
-    expect(circuloVisivel(encerrado, "m1")).toBe(false);
+    expect(luzVisivel(encerrado, "m1")).toBe(false);
     expect(encerrado.participantes).toHaveLength(4);
     c = encerrado;
     expect(iniciarCombate(c, "ameacas")!.rodada).toBe(1);
@@ -209,5 +211,55 @@ describe("normalização e permissão", () => {
     expect(podeComandar("jogador1", { id: "jogador1", papel: "PLAYER" })).toBe(true);
     expect(podeComandar("jogador1", { id: "jogador2", papel: "PLAYER" })).toBe(false);
     expect(podeComandar(null, { id: "jogador1", papel: "PLAYER" })).toBe(false);
+  });
+});
+
+describe("correções v0.4.1: painel, selo e luz contida", () => {
+  it("abrir/fechar painel preserva foco; fora da janela, não", () => {
+    const agora = 100_000;
+    expect(devePreservarFocoPainel(true, null, agora)).toBe(true);
+    expect(devePreservarFocoPainel(false, agora - 500, agora)).toBe(true);
+    expect(devePreservarFocoPainel(
+      false, agora - JANELA_PRESERVAR_FOCO_MS - 1, agora)).toBe(false);
+    expect(devePreservarFocoPainel(false, null, agora)).toBe(false);
+  });
+
+  it("foco recém-limpo só restaura dentro da janela do painel", () => {
+    expect(focoRecenteValido(1_000, 1_500)).toBe(true);
+    expect(focoRecenteValido(1_000, 1_000 + JANELA_PRESERVAR_FOCO_MS + 1)).toBe(false);
+    expect(focoRecenteValido(null, 1_500)).toBe(false);
+  });
+
+  it("selo mostra a rodada atual e some fora de combate", () => {
+    const c = emCombate();
+    expect(textoSeloRodada(c)).toBe("1");
+    expect(textoSeloRodada({ ...c, rodada: 2 })).toBe("2");
+    expect(textoSeloRodada(encerrarCombate(c)!)).toBeUndefined();
+    expect(textoSeloRodada(COMBATE_VAZIO)).toBeUndefined();
+  });
+
+  it("revisão velha não regride selo nem aviso de rodada", () => {
+    expect(revisaoAceita(5, 4)).toBe(true);
+    expect(revisaoAceita(5, 5)).toBe(true);
+    expect(revisaoAceita(4, 5)).toBe(false);
+  });
+
+  it("luz fica entre a borda do token e os arcos PV/PM, sem passar", () => {
+    for (const largura of [70, 140, 280]) {
+      for (const agindo of [false, true]) {
+        const g = geometriaLuzIniciativa(largura, agindo);
+        expect(g.raioInterno).toBeGreaterThan(largura / 2);
+        // Arcos representativos: centro a +16, espessura 7 (início +12,5).
+        expect(g.raioExterno).toBeLessThan(largura / 2 + 12.5);
+        expect(g.raioExterno).toBeLessThan(g.raioArcos);
+      }
+    }
+  });
+
+  it("elegível é luz intermitente tracejada; agindo é contínua", () => {
+    expect(geometriaLuzIniciativa(140, false).traco.length).toBeGreaterThan(0);
+    expect(geometriaLuzIniciativa(140, true).traco).toEqual([]);
+    expect(geometriaLuzIniciativa(140, true).opacidadeNucleo)
+      .toBeGreaterThan(geometriaLuzIniciativa(140, false).opacidadeNucleo);
   });
 });

@@ -5,6 +5,9 @@ describe("limpeza de indicadores antigos", () => {
   it("papel antigo da caveira é obsoleto", () => {
     expect(marcaObsoleta({ tokenId: "t1", papel: "morte-caveira", assinatura: "v4" })).toBe(true);
   });
+  it("círculo amarelo grande da v0.4.0 é obsoleto e some na reconciliação", () => {
+    expect(marcaObsoleta({ tokenId: "t1", papel: "iniciativa-circulo", assinatura: "v6" })).toBe(true);
+  });
   it("papel desconhecido é obsoleto", () => {
     expect(marcaObsoleta({ tokenId: "t1", papel: "qualquer-coisa", assinatura: "v1" })).toBe(true);
   });
@@ -15,7 +18,7 @@ describe("limpeza de indicadores antigos", () => {
     expect(marcaObsoleta({ tokenId: "t1" })).toBe(true);
   });
   it("papéis atuais não são obsoletos", () => {
-    for (const papel of ["pv-trilha", "pv-arco", "pm-trilha", "pm-arco", "pv-numero", "pm-numero", "pa-pip", "par-pip", "morte-filtro", "iniciativa-circulo"]) {
+    for (const papel of ["pv-trilha", "pv-arco", "pm-trilha", "pm-arco", "pv-numero", "pm-numero", "pa-pip", "par-pip", "morte-filtro", "iniciativa-luz"]) {
       expect(marcaObsoleta({ tokenId: "t1", papel, assinatura: "v5" })).toBe(false);
     }
   });

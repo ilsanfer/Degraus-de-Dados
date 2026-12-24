@@ -2,7 +2,9 @@
 
 Projeto novo, construído do zero, por etapas aprovadas pelo usuário.
 Etapa 1 (recursos) aprovada na v0.3.5 e limpa na v0.3.6.
-Etapa 2 (iniciativa dinâmica) na v0.4.0, aguardando teste do usuário.
+Etapa 2 (iniciativa dinâmica) na v0.4.1: correções do teste da
+v0.4.0 (painel não desfaz o agindo, selo acompanha a rodada) e luz
+intermitente contida no lugar do círculo amarelo grande.
 
 ## Etapa 2 — Iniciativa dinâmica por grupos
 
@@ -17,9 +19,11 @@ Etapa 2 (iniciativa dinâmica) na v0.4.0, aguardando teste do usuário.
   **iniciar** (com escolha do grupo que abre), **reiniciar**,
   **encerrar**, **passar turno** e **voltar turno** (desfaz inclusive
   a virada automática de rodada).
-- **Círculo dourado** ao redor dos elegíveis do grupo com a
-  iniciativa; selecionar um mantém o círculo só nele (anel branco
-  extra); quem já agiu fica sem círculo até a próxima rodada.
+- **Luz intermitente** (tracejada) entre a borda do token e os
+  arcos PV/PM dos elegíveis do grupo com a iniciativa — contida, sem
+  passar dos arcos nem afetar vizinhos; selecionar um mantém a luz
+  só nele, contínua e mais forte; quem já agiu fica sem luz até a
+  próxima rodada. Abrir/fechar o painel não desfaz o agindo.
 - **Passar iniciativa**: o mesmo grupo continua escolhendo.
   **Perder iniciativa**: o outro grupo escolhe. Também pelo menu
   nativo do token. Rodada vira sozinha quando todos agiram; quem abre
@@ -59,7 +63,7 @@ quase simultâneas não se sobrescreverem com valor velho.
 
 - `src/recursos.ts` — lógica pura (cálculo, pips, permissão, layout).
 - `src/editor.ts` — três barrinhas (`?parte=pv|pm|acoes`) + ☰.
-- `src/fundo.ts` — seleção abre barrinhas e foca o círculo; menu
+- `src/fundo.ts` — seleção abre barrinhas e foca a luz; menu
   nativo (adicionar/passar/perder/☰ opções); só o cliente do mestre
   desenha indicadores (sem mestre na sala, indicadores não redesenham).
 - `src/reconciliacao.ts` — papéis válidos; item antigo/malformado é

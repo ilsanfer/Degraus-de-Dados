@@ -8,7 +8,7 @@ export const PAPEIS_INDICADOR = new Set([
   "pa-pip",
   "par-pip",
   "morte-filtro",
-  "iniciativa-circulo",
+  "iniciativa-luz",
 ]);
 
 export interface MarcaIndicador {

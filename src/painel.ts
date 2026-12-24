@@ -6,7 +6,7 @@ import {
   ROTULO_ESTADO, concluirTurno, contadores, encerrarCombate,
   estadoParticipante, iniciarCombate, moverParticipante, outroGrupo,
   participanteDe, podeComandar, reiniciarCombate, removerParticipantes,
-  rotuloGrupo, selecionarAgindo, voltarTurno,
+  revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada, voltarTurno,
   type Combate, type Grupo, type ModoConcluir,
 } from "./iniciativa";
 import { atualizarCombate, donoIdDoToken, lerCombate, quemAtual, tokensDaCena } from "./combate";
@@ -26,6 +26,18 @@ let detentorInicial: Grupo = "aliados";
 let mensagem = "";
 let geracaoDesenho = 0;
 let opcoesAbertas = false;
+// Selo de rodada também sincronizado pelo painel (quem conclui o turno
+// aqui atualiza o ícone na hora; revisão velha nunca regride o selo).
+let ultimaRevisaoSelo = -1;
+let ultimoSelo: string | undefined | null = null;
+async function sincronizarSelo(combate: Combate) {
+  if (!revisaoAceita(combate.revisao, ultimaRevisaoSelo)) return;
+  ultimaRevisaoSelo = Math.max(ultimaRevisaoSelo, combate.revisao);
+  const selo = textoSeloRodada(combate);
+  if (selo === ultimoSelo) return;
+  ultimoSelo = selo;
+  await OBR.action.setBadgeText(selo).catch(() => { ultimoSelo = null; });
+}
 
 function escapar(texto: string) {
   return texto.replace(/[&<>\"']/g, (c) => ({
@@ -48,6 +60,7 @@ async function desenhar() {
     lerCombate(), tokensDaCena(), quemAtual(), OBR.player.getSelection(),
   ]);
   if (minhaGeracao !== geracaoDesenho) return;
+  sincronizarSelo(combate);
   const ehMestre = quem.papel === "GM";
   const selecionados = new Set(selecao ?? []);
   const agindo = combate.agindoId ? tokens.get(combate.agindoId) : undefined;
@@ -79,11 +92,11 @@ async function desenhar() {
       ${botao("reiniciar", "↺ Reiniciar", ehMestre && combate.participantes.length > 0,
         "Voltar à rodada 1 mantendo participantes e grupos")}
       ${botao("encerrar", "■ Encerrar", ehMestre && combate.fase !== "encerrado",
-        "Sair de combate e remover os círculos, sem apagar recursos")}
+        "Sair de combate e remover as luzes, sem apagar recursos")}
       ${botao("passar-turno", "Passar turno", podeConcluirAgindo,
         combate.agindoId
           ? "Encerra o turno; o grupo continua escolhendo"
-          : "Selecione um token com círculo para ele agir")}
+          : "Selecione um token com luz para ele agir")}
       ${botao("voltar-turno", "↩ Voltar turno", ehMestre && combate.pilha.length > 0,
         "Desfaz a última transição, inclusive a virada de rodada")}
     </div>
@@ -96,7 +109,7 @@ async function desenhar() {
     </div>
     <p class="dica-turno">${combate.agindoId
       ? `Agindo: <strong>${escapar(agindo?.name || "Token")}</strong>`
-      : `Grupo com a iniciativa escolhe quem age — selecione um token com círculo.`}</p>` : ""}`;
+      : `Grupo com a iniciativa escolhe quem age — selecione um token com luz.`}</p>` : ""}`;
 
   const grupoHtml = (grupo: Grupo) => {
     const { podemAgir, total } = contadores(combate, grupo);
@@ -166,6 +179,7 @@ async function desenhar() {
 
   const agir = async (mutacao: (atual: Combate) => Combate | null, falha: string) => {
     const novo = await atualizarCombate(mutacao);
+    if (novo) await sincronizarSelo(novo);
     mensagem = novo ? "" : falha;
     desenhar();
   };
@@ -187,7 +201,7 @@ async function desenhar() {
 
   const concluir = (modo: ModoConcluir) => async () => {
     const atual = await lerCombate();
-    if (!atual.agindoId) { mensagem = "Selecione um token com círculo primeiro."; desenhar(); return; }
+    if (!atual.agindoId) { mensagem = "Selecione um token com luz primeiro."; desenhar(); return; }
     const token = (await tokensDaCena()).get(atual.agindoId);
     if (!podeComandar(donoIdDoToken(token), await quemAtual())) {
       mensagem = "Só o dono do token ou o mestre conclui este turno.";
