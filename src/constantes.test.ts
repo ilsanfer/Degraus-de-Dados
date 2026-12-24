@@ -10,7 +10,7 @@ import {
 
 describe("tamanho aprovado das barras", () => {
   it("barras um pouco maiores que a v0.3.4 (76×14), sem voltar ao cartão", () => {
-    expect(VERSAO).toBe("0.10.2");
+    expect(VERSAO).toBe("0.11.0");
     expect(LARGURA_BARRA_RECURSO).toBeGreaterThan(76);
     expect(LARGURA_BARRA_RECURSO).toBeLessThanOrEqual(92);
     expect(ALTURA_BARRA_RECURSO).toBeGreaterThan(14);

@@ -1,4 +1,4 @@
-import OBR, { buildCurve, buildLabel, buildShape, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildCurve, buildLabel, buildShape, type BoundingBox, type Item } from "@owlbear-rodeo/sdk";
 import {
   ALTURA_BARRA_ACOES, ALTURA_BARRA_RECURSO,
   ALTURA_PAINEL_INICIAL,
@@ -11,7 +11,8 @@ import {
 } from "./constantes";
 import {
   ESTILO_ARCO_RECURSO, SETOR_ARCO_PAR, SETOR_ARCO_PM, SETOR_ARCO_PV,
-  editorPrecisaReposicionar, espessuraArcoRecurso, layoutEditorTela,
+  assinaturaIndicador, editorPrecisaReposicionar, espessuraArcoRecurso,
+  layoutEditorTela,
   fracao, normalizar, raioRodaIndicativa, type PosicaoEditorToken,
   FRACAO_DIAMETRO_VISIVEL_TOKEN,
   segmentosArcosAcoes, type Recursos,
@@ -50,12 +51,12 @@ const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: n
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Construtor = any;
 
-async function indicadoresDoToken(
+function indicadoresDoToken(
   token: Item,
   r: Recursos | null,
   luz: { grupo: Grupo; agindo: boolean } | null,
-): Promise<Item[]> {
-  const limites = await OBR.scene.items.getItemBounds([token.id]);
+  limites: BoundingBox,
+): Item[] {
   const cx = (limites.min.x + limites.max.x) / 2;
   const cy = (limites.min.y + limites.max.y) / 2;
   const largura = limites.max.x - limites.min.x;
@@ -65,9 +66,13 @@ async function indicadoresDoToken(
   const raio = raioRodaIndicativa(largura);
   const espessura = espessuraArcoRecurso(largura);
   const visivel = token.visible;
-  // v13: força redesenho — arcos encostando na borda visível (99%),
-  // corte visível entre os PA e luz mais presente.
-  const sig = (extra: string) => ["v13", token.id, Math.round(cx), Math.round(cy), Math.round(largura), visivel, extra].join("|");
+  // v14 (leveza): assinatura SEM cx,cy — mover/arrastar o token não
+  // reescreve os indicadores (o anexo POSITION acompanha). Só
+  // largura/escala, rotação, visibilidade e recurso recalculam.
+  // Indicador v13 em cena difere na assinatura e é atualizado no
+  // lugar na primeira reconciliação (mesmo id, sem duplicar).
+  const sig = (extra: string) =>
+    assinaturaIndicador(token.id, largura, token.rotation, visivel, extra);
   const itens: Item[] = [];
   const camadaBase = Date.now();
   const marcar = (construtor: Construtor, papel: string, assinatura: string, camada = 20): Item =>
@@ -371,6 +376,13 @@ async function reconciliarUmaVez() {
   const tokens = [...personagens.values()].filter((i) =>
     i.metadata[CHAVE_RECURSOS] || participanteDe(combate, i.id));
   const existentes = todos.filter((i) => i.metadata[CHAVE_INDICADOR]);
+  // Limites de todos os tokens em paralelo (leveza v0.11.0): a API
+  // getItemBounds(ids) devolve UMA caixa combinada de todos os ids,
+  // não uma por token — lote de verdade não existe; o ganho seguro
+  // é não esperar token a token em sequência.
+  const limitesPorToken = new Map(await Promise.all(tokens.map(
+    async (token) => [token.id,
+      await OBR.scene.items.getItemBounds([token.id])] as const)));
   const desejados: Item[] = [];
   for (const token of tokens) {
     const recursos = token.metadata[CHAVE_RECURSOS]
@@ -380,7 +392,8 @@ async function reconciliarUmaVez() {
     const luz = participante && luzVisivel(combate, token.id)
       ? { grupo: participante.grupo, agindo: combate.agindoId === token.id }
       : null;
-    desejados.push(...await indicadoresDoToken(token, recursos, luz));
+    desejados.push(...indicadoresDoToken(
+      token, recursos, luz, limitesPorToken.get(token.id)!));
   }
   const chave = (i: Item) => {
     const m = i.metadata[CHAVE_INDICADOR] as Marca;
@@ -873,14 +886,10 @@ OBR.onReady(async () => {
   await reconciliar();
   let ultimaImpressaoItens = "";
   OBR.scene.items.onChange((itens) => {
-    // Escrita do pulso do anel não é mudança de verdade: sem esta
-    // guarda, cada fase reconciliaria a cena inteira em loop.
-    const impressao = impressaoItensSemPulso(
-      itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
-    if (impressao === ultimaImpressaoItens) return;
-    ultimaImpressaoItens = impressao;
     // Token do editor moveu/escalou: reancora as pílulas nele
-    // (v0.10.1 — antes ficavam flutuando na posição antiga).
+    // (v0.10.1). ANTES da guarda de impressão: posição não entra
+    // mais na impressão (leveza v0.11.0 — arrastar não reconcilia),
+    // mas as pílulas continuam acompanhando o token.
     if (tokenEditorAtual) {
       const movido = itens.find((i) => i.id === tokenEditorAtual!.id);
       if (movido && editorPrecisaReposicionar(
@@ -888,6 +897,13 @@ OBR.onReady(async () => {
         agendarReposicionarEditor(movido as Item);
       }
     }
+    // Escrita do pulso do anel e item irrelevante (prop do mapa)
+    // não são mudança de verdade: sem esta guarda, cada fase do
+    // pulso e cada prop movido reconciliaria a cena inteira.
+    const impressao = impressaoItensSemPulso(
+      itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
+    if (impressao === ultimaImpressaoItens) return;
+    ultimaImpressaoItens = impressao;
     reconciliar();
   });
   // Iniciativa mudou: redesenha as luzes, mostra a rodada no selo do

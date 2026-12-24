@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { impressaoItensSemPulso, marcaObsoleta } from "./reconciliacao";
+import { describe, expect, it, vi } from "vitest";
+import {
+  criarDesenhoCoalescido, impressaoGrupo, impressaoItensSemPulso,
+  impressaoJogador, impressaoMetadadosCena, marcaObsoleta,
+} from "./reconciliacao";
 
 describe("limpeza de indicadores antigos", () => {
   it("papel antigo da caveira é obsoleto", () => {
@@ -64,12 +67,175 @@ describe("pulso do anel não dispara redesenho em loop", () => {
     expect(fraca).toBe(forte);
   });
 
-  it("mudança de verdade muda a impressão; indicador é consequência", () => {
+  it("mover o token não muda a impressão (arrasto não reconcilia)", () => {
     const antes = impressaoItensSemPulso([token(0), anel(0.85, "a")], CHAVE);
-    expect(impressaoItensSemPulso([token(10), anel(0.34, "b")], CHAVE)).not.toBe(antes);
-    // v0.10.0 (leveza): indicador/balão fora da impressão — são
-    // consequência do estado, incluí-los disparava loop a cada
-    // alternância da luz e a cada arrasto do token.
-    expect(impressaoItensSemPulso([token(0)], CHAVE)).toBe(antes);
+    // v0.11.0: posição fora — anexo acompanha os arcos e as pílulas
+    // são reancoradas por checagem própria no fundo.
+    expect(impressaoItensSemPulso([token(10), anel(0.34, "b")], CHAVE)).toBe(antes);
+  });
+
+  it("apagar um indicador muda a impressão (reconciliação recria)", () => {
+    const antes = impressaoItensSemPulso([token(0), anel(0.85, "a")], CHAVE);
+    expect(impressaoItensSemPulso([token(0)], CHAVE)).not.toBe(antes);
+  });
+});
+
+describe("v0.11.0: impressão barata e relevância de evento", () => {
+  const CHAVE = "com.degraus-de-dados.recursos/indicador";
+  const ficha = (texto: string) => ({
+    id: "f1", tokenId: "t1", tipo: "jogador", categoria: null,
+    nivel: 2, xp: 3, ancestralidade: "Elfo", origem: "Costeiro",
+    profissao: "Caçador", atributos: { FOR: 1, DES: 2, INT: 0, VON: 0 },
+    exaustao: 0,
+    talentos: [{ id: "tal1", nome: "Tiro", texto }],
+    equipamentos: [], riquezas: {}, notas: [{ id: "n1", titulo: "", texto }],
+    rp: { ancestralidade: texto, origem: "", profissao: "" },
+  });
+  const token = (extra: Record<string, unknown> = {}) => ({
+    id: "t1", layer: "CHARACTER", name: "Lobo", visible: true,
+    position: { x: 0, y: 0 }, scale: { x: 1, y: 1 }, rotation: 0,
+    createdUserId: "gm", image: { url: "lobo.png" },
+    metadata: {
+      "com.degraus-de-dados.recursos/recursos": {
+        pv: 10, pvMax: 16, pm: 8, pmMax: 8, pa: 2, paMax: 2,
+        par: 1, parMax: 1, donoId: null,
+      },
+      "com.degraus-de-dados.recursos/ficha": ficha("texto um"),
+    },
+    ...extra,
+  });
+  const prop = (x: number, nome = "Mesa") => ({
+    id: "p1", layer: "PROP", name: nome, visible: true,
+    position: { x, y: 0 }, scale: { x: 1, y: 1 }, metadata: {},
+  });
+
+  it("prop movido/renomeado não muda a impressão; apagar ou trocar camada muda", () => {
+    const antes = impressaoItensSemPulso([token(), prop(0)], CHAVE);
+    expect(impressaoItensSemPulso([token(), prop(500, "Cadeira")], CHAVE))
+      .toBe(antes);
+    expect(impressaoItensSemPulso([token()], CHAVE)).not.toBe(antes);
+    expect(impressaoItensSemPulso(
+      [token(), { ...prop(0), layer: "CHARACTER" }], CHAVE)).not.toBe(antes);
+  });
+
+  it("texto de talento/nota/RP não muda; recurso, atributo e dono mudam", () => {
+    const antes = impressaoItensSemPulso([token()], CHAVE);
+    const soTexto = token();
+    (soTexto.metadata as Record<string, unknown>)[
+      "com.degraus-de-dados.recursos/ficha"] = ficha("texto editado");
+    expect(impressaoItensSemPulso([soTexto], CHAVE)).toBe(antes);
+
+    const pvMudou = token();
+    ((pvMudou.metadata as Record<string, { pv: number }>)[
+      "com.degraus-de-dados.recursos/recursos"]).pv = 9;
+    expect(impressaoItensSemPulso([pvMudou], CHAVE)).not.toBe(antes);
+
+    const atributoMudou = token();
+    const f = ficha("texto um");
+    f.atributos.FOR = 2;
+    (atributoMudou.metadata as Record<string, unknown>)[
+      "com.degraus-de-dados.recursos/ficha"] = f;
+    expect(impressaoItensSemPulso([atributoMudou], CHAVE)).not.toBe(antes);
+  });
+
+  it("ficha aberta entra inteira: texto editado aparece para o painel", () => {
+    const opcoes = { tokenFichaId: "t1" };
+    const antes = impressaoItensSemPulso([token()], CHAVE, opcoes);
+    const editado = token();
+    (editado.metadata as Record<string, unknown>)[
+      "com.degraus-de-dados.recursos/ficha"] = ficha("texto editado");
+    expect(impressaoItensSemPulso([editado], CHAVE, opcoes)).not.toBe(antes);
+    // Outra ficha (não aberta) continua barata.
+    expect(impressaoItensSemPulso([editado], CHAVE,
+      { tokenFichaId: "outro" })).toBe(
+      impressaoItensSemPulso([token()], CHAVE, { tokenFichaId: "outro" }));
+  });
+
+  it("escala, rotação, visibilidade e nome mudam a impressão", () => {
+    const antes = impressaoItensSemPulso([token()], CHAVE);
+    expect(impressaoItensSemPulso(
+      [token({ scale: { x: 2, y: 2 } })], CHAVE)).not.toBe(antes);
+    expect(impressaoItensSemPulso(
+      [token({ rotation: 90 })], CHAVE)).not.toBe(antes);
+    expect(impressaoItensSemPulso(
+      [token({ visible: false })], CHAVE)).not.toBe(antes);
+    expect(impressaoItensSemPulso(
+      [token({ name: "Lobo 2" })], CHAVE)).not.toBe(antes);
+  });
+});
+
+describe("v0.11.0: guardas de player/party/metadados", () => {
+  it("jogador: só id/papel/seleção importam", () => {
+    const a = impressaoJogador({ id: "j1", role: "GM", selection: ["t1"] });
+    expect(impressaoJogador({ id: "j1", role: "GM", selection: ["t1"] }))
+      .toBe(a);
+    expect(impressaoJogador({ id: "j1", role: "GM", selection: ["t2"] }))
+      .not.toBe(a);
+    expect(impressaoJogador({ id: "j1", role: "PLAYER", selection: ["t1"] }))
+      .not.toBe(a);
+  });
+
+  it("grupo: ordem não importa, nome/papel importam", () => {
+    const a = impressaoGrupo([
+      { id: "j1", name: "Ana", role: "GM" },
+      { id: "j2", name: "Beto", role: "PLAYER" },
+    ]);
+    expect(impressaoGrupo([
+      { id: "j2", name: "Beto", role: "PLAYER" },
+      { id: "j1", name: "Ana", role: "GM" },
+    ])).toBe(a);
+    expect(impressaoGrupo([
+      { id: "j1", name: "Ana", role: "GM" },
+      { id: "j2", name: "Beto Silva", role: "PLAYER" },
+    ])).not.toBe(a);
+  });
+
+  it("metadados: só a iniciativa importa", () => {
+    const chave = "com.degraus-de-dados.recursos/iniciativa";
+    const a = impressaoMetadadosCena(
+      { [chave]: "{\"rodada\":1}", "outro/plugin": "x" }, chave);
+    expect(impressaoMetadadosCena(
+      { [chave]: "{\"rodada\":1}", "outro/plugin": "y" }, chave)).toBe(a);
+    expect(impressaoMetadadosCena(
+      { [chave]: "{\"rodada\":2}" }, chave)).not.toBe(a);
+    expect(impressaoMetadadosCena({}, chave)).toBe("");
+  });
+});
+
+describe("v0.11.0: coalescência de redesenho", () => {
+  it("rajada de eventos vira um desenho só", async () => {
+    vi.useFakeTimers();
+    try {
+      const executar = vi.fn(async () => undefined);
+      const pedir = criarDesenhoCoalescido(executar, 50);
+      pedir(); pedir(); pedir();
+      expect(executar).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(executar).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("imediato não espera a janela; evento durante redesenha ao terminar", async () => {
+    vi.useFakeTimers();
+    try {
+      let liberar: () => void = () => undefined;
+      const executar = vi.fn(() =>
+        new Promise<void>((resolve) => { liberar = resolve; }));
+      const pedir = criarDesenhoCoalescido(executar, 50);
+      pedir(true);
+      expect(executar).toHaveBeenCalledTimes(1);
+      pedir(); pedir(); // durante: coalesce num pendente só
+      liberar();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(executar).toHaveBeenCalledTimes(2);
+      liberar();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(executar).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

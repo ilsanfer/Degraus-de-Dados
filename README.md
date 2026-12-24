@@ -9,8 +9,9 @@ correção da roda/luz na v0.8.1, a primeira versão da Etapa 3
 (ficha) na v0.9.0, correções do reteste na v0.9.1 (campo de
 nome personalizado na criação), ajustes do Mestre na v0.10.0
 (arcos 35/35/20/10 na borda, luz leve, cópia de token, balão de
-talento, RP/descrição/notas e suporte Dice+) e correções do
-teste visual na v0.10.1 e rolagem até o log na v0.10.2: guias Ficha | Iniciativa |
+talento, RP/descrição/notas e suporte Dice+), correções do
+teste visual na v0.10.1, rolagem até o log na v0.10.2 e os
+ganhos seguros de leveza da pesquisa na v0.11.0: guias Ficha | Iniciativa |
 Bastidores no mesmo plugin, criação guiada, talentos simples,
 itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, recursos
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
@@ -145,6 +146,47 @@ antigos nunca são apagados nos pushes):
   registra no log; cancelar volta sem rolar. Ameaça/oculto rola
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
+
+## v0.11.0 — leveza: ganhos seguros da pesquisa
+
+Pesquisa aprovada pelo Mestre; só os ganhos seguros, sem mudar
+desenho nem comportamento visível. Itens locais (`OBR.scene.local`),
+code splitting, editor em 1 popover e mudança de luz/trilhas ficam
+para depois, com protótipo/medição.
+
+- **Mover token não reescreve os arcos:** a assinatura dos
+  indicadores perdeu o centro (cx,cy) — o anexo com POSITION livre
+  já acompanha o token. Geometria só recalcula com largura/escala,
+  rotação, visibilidade ou recurso. Indicador antigo (v13) é
+  atualizado no lugar na primeira reconciliação (mesmo id, sem
+  duplicar nem sumir).
+- **Limites em paralelo:** `getItemBounds(ids)` devolve uma caixa
+  combinada de todos os ids, não uma por token — lote de verdade
+  não existe na API. O ganho seguro aplicado é buscar os limites
+  de todos os tokens em paralelo, sem esperar um a um.
+- **Redesenho do painel coalescido:** rajada de eventos vira um
+  desenho (janela de 50 ms); clique/ação desenha imediato; evento
+  durante um desenho redesenha ao terminar, sem perder
+  atualização. Player/party/metadados da cena ganharam guarda de
+  impressão digital (só seleção/papel, nome/papel e o estado da
+  iniciativa redesenham).
+- **Altura só quando muda:** medir o conteúdo (força layout) só
+  acontece quando o HTML da guia mudou ou a guia trocou — sem
+  reintroduzir o bug de rolagem da v0.10.2 (min-height:0, folga
+  no fim e posição de rolagem guardada/restaurada continuam).
+- **Impressão digital barata:** só campos que mudam desenho
+  (camada, nome, visível, escala, rotação, retrato, recursos,
+  identidade/tipo/N/atributos da ficha), sem serializar a ficha
+  inteira com textos a cada evento. Posição fora: arrastar token
+  não reconcilia nem redesenha (pílulas reancoram por checagem
+  própria). Texto de talento/nota/RP editado não dispara
+  reconciliação; a ficha **aberta** no painel entra inteira na
+  impressão, então edição de outro cliente aparece nela.
+- **Item irrelevante não reconcilia:** prop do mapa movido/
+  renomeado não muda a impressão e a passagem inteira é pulada;
+  apagar ou mudar de camada continua detectado (participante
+  sumido, token que virou prop). Apagar um indicador na mão
+  também é detectado e ele é recriado.
 
 ## v0.10.2 — rolagem da iniciativa chega ao log
 

@@ -21,40 +21,6 @@ export interface MarcaIndicador {
  * é lixo de versão anterior e deve ser apagado na reconciliação, nunca
  * entrar no mapa de existentes (onde poderia escapar da limpeza).
  */
-/**
- * Impressão digital leve dos itens (v0.10.0): só o que pode mudar
- * desenho/decisão — id, camada, nome, visibilidade, posição,
- * escala e metadados. Indicadores nossos (arcos/luz) e o balão de
- * talento ficam FORA: eles são consequência do estado, não causa;
- * incluí-los fazia cada alternância da luz e cada arrasto (anexo
- * acompanhando o token) disparar reconciliação/redesenho em loop,
- * com JSON.stringify da cena inteira a cada evento.
- */
-export function impressaoItensSemPulso(
-  itens: readonly Record<string, unknown>[],
-  chaveIndicador: string,
-): string {
-  const partes: string[] = [];
-  for (const item of itens) {
-    const metadados = item.metadata as Record<string, unknown> | undefined;
-    if (metadados?.[chaveIndicador]) continue;
-    // Balão de talento também é consequência, não causa de redesenho.
-    if (metadados && Object.keys(metadados)
-      .some((k) => k.endsWith("/balao-talento"))) continue;
-    const pos = item.position as { x?: number; y?: number } | undefined;
-    const escala = item.scale as { x?: number; y?: number } | undefined;
-    partes.push([
-      String(item.id), String(item.layer), String(item.name ?? ""),
-      item.visible ? "1" : "0",
-      pos ? `${Math.round(pos.x ?? 0)},${Math.round(pos.y ?? 0)}` : "",
-      escala ? `${escala.x},${escala.y}` : "",
-      JSON.stringify(metadados ?? {}),
-    ].join("|"));
-  }
-  partes.sort();
-  return partes.join("\n");
-}
-
 export function marcaObsoleta(marca: unknown): boolean {
   if (!marca || typeof marca !== "object") return true;
   const m = marca as Partial<MarcaIndicador>;
@@ -62,4 +28,178 @@ export function marcaObsoleta(marca: unknown): boolean {
   if (typeof m.papel !== "string" || !PAPEIS_INDICADOR.has(m.papel)) return true;
   if (typeof m.assinatura !== "string" || !m.assinatura) return true;
   return false;
+}
+
+/**
+ * Impressão digital barata dos itens (leveza v0.11.0): só os campos
+ * que mudam desenho/decisão, sem JSON.stringify dos metadados
+ * inteiros (a ficha com textos de talentos/notas/RP era serializada
+ * a cada evento, em cada contexto aberto).
+ *
+ * - Indicador nosso: id + token/papel/assinatura. A alternância da
+ *   luz só muda opacidade (fora da impressão) e o anexo acompanha o
+ *   token ao mover (posição fora) — nenhum dos dois dispara loop.
+ *   Apagar um indicador na mão muda a impressão e a reconciliação
+ *   o recria.
+ * - Balão de talento: fora (consequência; órfão é limpo na próxima
+ *   passagem relevante, ex.: apagar o token).
+ * - Token Character (ou com recursos/ficha em qualquer camada):
+ *   id, camada, nome, visível, escala, rotação, retrato, recursos
+ *   (números + dono) e os campos pequenos da ficha que aparecem
+ *   fora dela (identidade, tipo/categoria, N/XP, identidade
+ *   ancestralidade/origem/profissão, atributos, exaustão).
+ *   POSIÇÃO fica fora de propósito: mover/arrastar token não muda
+ *   desenho nenhum (anexo acompanha; pílulas do editor são
+ *   reancoradas por checagem própria no fundo) e era o que fazia
+ *   cada quadro do arrasto reconciliar/redesenhar tudo.
+ * - Textos da ficha (talentos, equipamentos, notas, RP, riquezas)
+ *   ficam fora: editar texto não reconcilia indicadores nem
+ *   redesenha iniciativa/editor. Quem precisa ver edição de outro
+ *   cliente é a ficha ABERTA — o painel passa `tokenFichaId` e só
+ *   a ficha desse token entra inteira na impressão.
+ * - Item irrelevante (prop do mapa, desenho, luz do Owlbear...):
+ *   só id+camada. Mover/renomear/estilizar prop não muda a
+ *   impressão e a passagem inteira é pulada; apagar ou mudar de
+ *   camada muda (participante sumido/camada continuam detectados).
+ */
+export function impressaoItensSemPulso(
+  itens: readonly Record<string, unknown>[],
+  chaveIndicador: string,
+  opcoes: { tokenFichaId?: string | null } = {},
+): string {
+  const base = chaveIndicador.replace(/\/indicador$/, "");
+  const chaveRecursos = `${base}/recursos`;
+  const chaveFicha = `${base}/ficha`;
+  const partes: string[] = [];
+  for (const item of itens) {
+    const metadados = (item.metadata ?? {}) as Record<string, unknown>;
+    const marca = metadados[chaveIndicador] as
+      Partial<MarcaIndicador> | undefined;
+    if (marca) {
+      partes.push(["i", String(item.id), String(marca.tokenId ?? ""),
+        String(marca.papel ?? ""), String(marca.assinatura ?? "")].join("|"));
+      continue;
+    }
+    if (Object.keys(metadados).some((k) => k.endsWith("/balao-talento"))) {
+      continue;
+    }
+    const recursos = metadados[chaveRecursos] as
+      Record<string, unknown> | undefined;
+    const ficha = metadados[chaveFicha] as
+      Record<string, unknown> | undefined;
+    if (item.layer !== "CHARACTER" && !recursos && !ficha) {
+      partes.push(["x", String(item.id), String(item.layer)].join("|"));
+      continue;
+    }
+    const escala = item.scale as { x?: number; y?: number } | undefined;
+    const imagem = item.image as { url?: string } | undefined;
+    const atributos = (ficha?.atributos ?? {}) as Record<string, unknown>;
+    partes.push([
+      "t", String(item.id), String(item.layer), String(item.name ?? ""),
+      item.visible ? "1" : "0",
+      escala ? `${escala.x},${escala.y}` : "",
+      String(item.rotation ?? 0),
+      String(item.createdUserId ?? ""),
+      imagem?.url ?? "",
+      recursos
+        ? [recursos.pv, recursos.pvMax, recursos.pm, recursos.pmMax,
+           recursos.pa, recursos.paMax, recursos.par, recursos.parMax,
+           recursos.donoId ?? ""].join(",")
+        : "",
+      ficha
+        ? [ficha.id ?? "", ficha.tokenId ?? "", ficha.tipo ?? "",
+           ficha.categoria ?? "", ficha.nivel ?? "", ficha.xp ?? "",
+           ficha.ancestralidade ?? "", ficha.origem ?? "",
+           ficha.profissao ?? "", atributos.FOR ?? "", atributos.DES ?? "",
+           atributos.INT ?? "", atributos.VON ?? "",
+           ficha.exaustao ?? ""].join(",")
+        : "",
+      // Ficha aberta no painel: só ela entra inteira, para edição
+      // de texto de outro cliente aparecer sem serializar todas.
+      opcoes.tokenFichaId && item.id === opcoes.tokenFichaId && ficha
+        ? JSON.stringify(ficha) : "",
+    ].join("|"));
+  }
+  partes.sort();
+  return partes.join("\n");
+}
+
+/** Guarda do player.onChange: só seleção/papel/id redesenham. */
+export function impressaoJogador(jogador: {
+  id?: string; role?: string; selection?: string[];
+} | null | undefined): string {
+  if (!jogador) return "";
+  return [jogador.id ?? "", jogador.role ?? "",
+    (jogador.selection ?? []).join(",")].join("|");
+}
+
+/** Guarda do party.onChange: id/nome/papel de cada jogador. */
+export function impressaoGrupo(jogadores: readonly {
+  id?: string; name?: string; role?: string;
+}[] | null | undefined): string {
+  return (jogadores ?? [])
+    .map((j) => [j.id ?? "", j.name ?? "", j.role ?? ""].join("|"))
+    .sort().join("\n");
+}
+
+/**
+ * Guarda do scene.onMetadataChange: só o estado da iniciativa
+ * interessa ao painel; metadado de outro plugin na cena não
+ * redesenha nada.
+ */
+export function impressaoMetadadosCena(
+  metadados: Record<string, unknown> | null | undefined,
+  chaveIniciativa: string,
+): string {
+  const valor = metadados?.[chaveIniciativa];
+  if (valor === undefined) return "";
+  return typeof valor === "string" ? valor : JSON.stringify(valor);
+}
+
+/**
+ * Coalescência de redesenho (leveza v0.11.0): eventos em rajada
+ * (itens/player/party/metadados chegando juntos) viram UM desenho,
+ * após uma janela curta; evento que chega DURANTE um desenho marca
+ * pendente e redesenha ao terminar — nenhuma atualização se perde.
+ * Pedido imediato (clique/ação do usuário) não espera a janela,
+ * mas também coalesce se já houver desenho em andamento.
+ */
+export function criarDesenhoCoalescido(
+  executar: () => Promise<void>,
+  atrasoMs = 50,
+): (imediato?: boolean) => void {
+  let temporizador: ReturnType<typeof setTimeout> | null = null;
+  let executando = false;
+  let pendente = false;
+  let pendenteImediato = false;
+
+  const disparar = () => {
+    if (temporizador !== null) {
+      clearTimeout(temporizador);
+      temporizador = null;
+    }
+    executando = true;
+    executar()
+      .catch(() => undefined)
+      .finally(() => {
+        executando = false;
+        if (pendente) {
+          const imediato = pendenteImediato;
+          pendente = false;
+          pendenteImediato = false;
+          pedir(imediato);
+        }
+      });
+  };
+  const pedir = (imediato = false) => {
+    if (executando) {
+      pendente = true;
+      pendenteImediato = pendenteImediato || imediato;
+      return;
+    }
+    if (imediato) { disparar(); return; }
+    if (temporizador !== null) return; // já há desenho agendado
+    temporizador = setTimeout(disparar, atrasoMs);
+  };
+  return pedir;
 }

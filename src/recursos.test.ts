@@ -192,3 +192,24 @@ describe("v0.10.1: pílulas acompanham o token movido", () => {
     expect(editorPrecisaReposicionar(base, null)).toBe(false);
   });
 });
+
+import { assinaturaIndicador } from "./recursos";
+describe("v0.11.0: assinatura do indicador sem posição", () => {
+  it("não carrega centro: mover o token mantém a mesma assinatura", () => {
+    const sig = assinaturaIndicador("t1", 140, 0, true, "pv10/16");
+    // A função nem recebe cx,cy — posição nova não entra na conta.
+    expect(sig).toBe(assinaturaIndicador("t1", 140, 0, true, "pv10/16"));
+    expect(sig).not.toContain("100");
+  });
+  it("largura/escala, rotação, visibilidade e recurso recalculam", () => {
+    const sig = assinaturaIndicador("t1", 140, 0, true, "pv10/16");
+    expect(assinaturaIndicador("t1", 280, 0, true, "pv10/16")).not.toBe(sig);
+    expect(assinaturaIndicador("t1", 140, 90, true, "pv10/16")).not.toBe(sig);
+    expect(assinaturaIndicador("t1", 140, 0, false, "pv10/16")).not.toBe(sig);
+    expect(assinaturaIndicador("t1", 140, 0, true, "pv9/16")).not.toBe(sig);
+  });
+  it("migração: assinatura v13 (com centro) difere e atualiza no lugar", () => {
+    const antiga = ["v13", "t1", 100, 200, 140, true, "pv10/16"].join("|");
+    expect(assinaturaIndicador("t1", 140, 0, true, "pv10/16")).not.toBe(antiga);
+  });
+});

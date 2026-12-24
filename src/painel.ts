@@ -1,7 +1,12 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import "./estilo.css";
-import { CANAL_UI, CHAVE_INDICADOR, CHAVE_RECURSOS } from "./constantes";
-import { impressaoItensSemPulso } from "./reconciliacao";
+import {
+  CANAL_UI, CHAVE_INDICADOR, CHAVE_INICIATIVA, CHAVE_RECURSOS,
+} from "./constantes";
+import {
+  criarDesenhoCoalescido, impressaoGrupo, impressaoItensSemPulso,
+  impressaoJogador, impressaoMetadadosCena,
+} from "./reconciliacao";
 import {
   PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
   podeEditar, type Recursos, type Recurso,
@@ -102,6 +107,8 @@ mostrarGuia();
 
 let detentorInicial: Grupo = "aliados";
 let ultimaAlturaPedida = 0;
+/** Guia da última medição de altura (leveza v0.11.0). */
+let ultimaGuiaMedida: Guia | null = null;
 /**
  * Altura exata do conteúdo (sem espaço vazio) e largura da guia:
  * iniciativa 213 px (consolidada), ficha/bastidores expandem.
@@ -1268,6 +1275,7 @@ function ligarBastidores(secao: HTMLElement) {
 
 async function desenharUmaVez() {
   const minhaGeracao = ++geracaoDesenho;
+  const htmlAntes = [ultimoHtmlPainel, ultimoHtmlFicha, ultimoHtmlBastidores];
   const rolagemAnterior = document.querySelector(".lista-combate")?.scrollTop ?? 0;
   const [combate, tokens, quem, selecao, jogadores] = await Promise.all([
     lerCombate(), tokensDaCena(), quemAtual(), OBR.player.getSelection(),
@@ -1444,7 +1452,6 @@ async function desenharUmaVez() {
 
   const lista = document.querySelector(".lista-combate");
   if (lista) lista.scrollTop = rolagemAnterior;
-  pedirAlturaDoConteudo();
 
   const agir = async (novo: Combate | null, falha: string) => {
     if (novo) await sincronizarSelo(novo);
@@ -1666,7 +1673,17 @@ async function desenharUmaVez() {
   }
   if (guiaAtual === "ficha") desenharFicha(tokens, quem, selecao, jogadores);
   if (guiaAtual === "bastidores") desenharBastidores(tokens, quem, combate, jogadores);
-  pedirAlturaDoConteudo();
+  // Medir altura força layout (desliga overflow, mede, restaura —
+  // com a rolagem guardada, v0.10.2): só quando o HTML da guia
+  // mudou ou a guia trocou (leveza v0.11.0). Colapsar a lista e
+  // trocar de guia pedem a medição direto, fora daqui.
+  const htmlMudou = htmlAntes[0] !== ultimoHtmlPainel
+    || htmlAntes[1] !== ultimoHtmlFicha
+    || htmlAntes[2] !== ultimoHtmlBastidores;
+  if (htmlMudou || guiaAtual !== ultimaGuiaMedida) {
+    ultimaGuiaMedida = guiaAtual;
+    pedirAlturaDoConteudo();
+  }
 }
 
 /**
@@ -1678,7 +1695,9 @@ async function desenharUmaVez() {
  */
 let tentativasDesenho = 0;
 let redesenhoAgendado: ReturnType<typeof setTimeout> | null = null;
-async function desenhar() {
+async function desenharComRetentativa() {
+  // Guarda também na execução: evento coalescido pode disparar
+  // depois que o usuário começou a editar um número na linha.
   if (deveIgnorarRedesenho(editandoRecurso, document.activeElement?.tagName)
       && document.activeElement?.classList.contains("mini-valor")) return;
   try {
@@ -1700,20 +1719,59 @@ async function desenhar() {
   }
 }
 
+/**
+ * Coalescência (leveza v0.11.0): clique/ação pede imediato (sem
+ * atraso de resposta); evento do Owlbear pede com janela de 50 ms
+ * para rajadas (itens+player+party+metadados juntos) virarem um
+ * desenho só. Evento durante um desenho redesenha ao terminar —
+ * nenhuma atualização se perde.
+ */
+const pedirDesenhoCoalescido = criarDesenhoCoalescido(
+  desenharComRetentativa, 50);
+function desenhar(imediato = true) {
+  if (deveIgnorarRedesenho(editandoRecurso, document.activeElement?.tagName)
+      && document.activeElement?.classList.contains("mini-valor")) return;
+  pedirDesenhoCoalescido(imediato);
+}
+
 OBR.onReady(() => {
-  OBR.scene.onMetadataChange(() => { desenhar(); });
+  // Guardas de impressão digital em todos os ouvintes (leveza
+  // v0.11.0): antes player/party/metadados redesenhavam direto,
+  // mesmo sem nada relevante ter mudado.
+  let ultimaImpressaoMetadados = "";
+  OBR.scene.onMetadataChange((metadados) => {
+    const impressao = impressaoMetadadosCena(
+      metadados as Record<string, unknown>, CHAVE_INICIATIVA);
+    if (impressao === ultimaImpressaoMetadados) return;
+    ultimaImpressaoMetadados = impressao;
+    desenhar(false);
+  });
   let ultimaImpressaoItens = "";
   OBR.scene.items.onChange((itens) => {
-    // Pulso do anel de iniciativa escreve na cena a cada fase:
-    // redesenhar o painel nisso roubaria foco/rolagem em loop.
+    // Pulso do anel, prop movido e texto de ficha editado não
+    // redesenham o painel; a ficha ABERTA entra inteira na
+    // impressão para edição de outro cliente aparecer nela.
     const impressao = impressaoItensSemPulso(
-      itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
+      itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR,
+      { tokenFichaId: guiaAtual === "ficha" ? tokenFichaId : null });
     if (impressao === ultimaImpressaoItens) return;
     ultimaImpressaoItens = impressao;
-    desenhar();
+    desenhar(false);
   });
-  OBR.player.onChange(() => { desenhar(); });
-  OBR.party.onChange(() => { desenhar(); });
+  let ultimaImpressaoJogador = "";
+  OBR.player.onChange((jogador) => {
+    const impressao = impressaoJogador(jogador);
+    if (impressao === ultimaImpressaoJogador) return;
+    ultimaImpressaoJogador = impressao;
+    desenhar(false);
+  });
+  let ultimaImpressaoGrupo = "";
+  OBR.party.onChange((jogadores) => {
+    const impressao = impressaoGrupo(jogadores);
+    if (impressao === ultimaImpressaoGrupo) return;
+    ultimaImpressaoGrupo = impressao;
+    desenhar(false);
+  });
   OBR.scene.onReadyChange((pronta) => { if (pronta) desenhar(); });
   desenhar();
 });

@@ -142,6 +142,27 @@ export function espessuraArcoRecurso(larguraToken: number): number {
   return ESPESSURA_ARCO_RECURSO * escala;
 }
 
+/**
+ * Assinatura de um indicador (leveza v0.11.0): SEM posição (cx,cy).
+ * O anexo com POSITION livre já acompanha o token ao mover/arrastar;
+ * incluir o centro fazia cada posição nova reescrever os ~10 itens
+ * de indicadores na cena. A geometria só é recalculada quando
+ * largura (escala), rotação, visibilidade ou o recurso (`extra`)
+ * mudam. Indicador antigo (v13, com centro) tem assinatura
+ * diferente: a primeira reconciliação o atualiza no lugar (mesmo
+ * id, sem duplicar nem sumir) e daí em diante mover não reescreve.
+ */
+export function assinaturaIndicador(
+  tokenId: string,
+  largura: number,
+  rotacao: number,
+  visivel: boolean,
+  extra: string,
+): string {
+  return ["v14", tokenId, Math.round(largura),
+    Math.round(rotacao), visivel, extra].join("|");
+}
+
 export function raioRodaIndicativa(larguraToken: number): number {
   const espessura = espessuraArcoRecurso(larguraToken);
   return Math.max(
