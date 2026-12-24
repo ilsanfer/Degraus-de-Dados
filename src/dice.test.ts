@@ -213,3 +213,113 @@ describe("Dice+ v0.10.1: timeout do teste visual corrigido", () => {
     expect(interpretarResultado({ rollId: "r5", result: {} })).toBeNull();
   });
 });
+
+describe("Dice+ v0.11.2: pronto pré-aquecido e cacheado", () => {
+  const prontos = (envios: { canal: string }[]) =>
+    envios.filter((e) => e.canal === CANAL_DICE_PRONTO).length;
+  const rolagens = (envios: { canal: string; dados: unknown }[]) =>
+    envios.filter((e) => e.canal === CANAL_DICE_ROLAR);
+
+  it("pré-aquecer + confirmar compartilham uma checagem; sucesso fica cacheado", async () => {
+    const { transporte, envios, responder } = transporteFalso();
+    const cliente = new ClienteDicePlus(transporte,
+      { timeoutProntoMs: 50, timeoutRolagemMs: 200 });
+    cliente.preAquecer();
+    cliente.preAquecer();
+    const primeira = cliente.rolar({
+      playerId: "p1", playerName: "Ana", diceNotation: "2d8+1",
+    });
+    await tick();
+    // Uma única ida-e-volta de "pronto?" para tudo.
+    expect(prontos(envios)).toBe(1);
+    responder(CANAL_DICE_PRONTO, { ready: true });
+    await tick();
+    const pedido1 = rolagens(envios)[0].dados as { rollId: string };
+    responder(CANAL_DICE_RESULTADO, {
+      rollId: pedido1.rollId, result: { totalValue: 12 },
+    });
+    await expect(primeira).resolves.toMatchObject({ total: 12 });
+
+    // Segunda rolagem: pedido sai direto, sem nova checagem.
+    const segunda = cliente.rolar({
+      playerId: "p1", playerName: "Ana", diceNotation: "2d8",
+    });
+    await tick();
+    expect(prontos(envios)).toBe(1);
+    expect(rolagens(envios)).toHaveLength(2);
+    const pedido2 = rolagens(envios)[1].dados as { rollId: string };
+    responder(CANAL_DICE_RESULTADO, {
+      rollId: pedido2.rollId, result: { totalValue: 7 },
+    });
+    await expect(segunda).resolves.toMatchObject({ total: 7 });
+    await expect(cliente.pronto()).resolves.toBe(true);
+    expect(prontos(envios)).toBe(1);
+  });
+
+  it("erro de rolagem invalida o cache; próxima checa de novo", async () => {
+    const { transporte, envios, responder } = transporteFalso();
+    const cliente = new ClienteDicePlus(transporte,
+      { timeoutProntoMs: 50, timeoutRolagemMs: 200 });
+    const ok = cliente.rolar({
+      playerId: "p1", playerName: "Ana", diceNotation: "1d6",
+    });
+    await tick();
+    responder(CANAL_DICE_PRONTO, { ready: true });
+    await tick();
+    responder(CANAL_DICE_RESULTADO, {
+      rollId: (rolagens(envios)[0].dados as { rollId: string }).rollId,
+      result: { totalValue: 3 },
+    });
+    await expect(ok).resolves.toMatchObject({ total: 3 });
+
+    const comErro = cliente.rolar({
+      playerId: "p1", playerName: "Ana", diceNotation: "1d6",
+    });
+    await tick();
+    expect(prontos(envios)).toBe(1); // cache ainda valia
+    responder(CANAL_DICE_ERRO, {
+      rollId: (rolagens(envios)[1].dados as { rollId: string }).rollId,
+      message: "saiu da sala",
+    });
+    await expect(comErro).rejects.toMatchObject({ codigo: "erro" });
+
+    // Cache invalidado: a próxima rolagem pergunta "pronto?" de novo
+    // (e sem resposta, a mensagem de ausente continua clara).
+    const depois = cliente.rolar({
+      playerId: "p1", playerName: "Ana", diceNotation: "1d6",
+    });
+    await tick();
+    expect(prontos(envios)).toBe(2);
+    await expect(depois).rejects.toMatchObject({ codigo: "ausente" });
+  });
+
+  it("timeout de resultado também invalida; negativo nunca é cacheado", async () => {
+    const { transporte, envios, responder } = transporteFalso();
+    const cliente = new ClienteDicePlus(transporte,
+      { timeoutProntoMs: 20, timeoutRolagemMs: 30 });
+    // Negativo não cacheia: cada pronto() tenta de novo.
+    await expect(cliente.pronto()).resolves.toBe(false);
+    await expect(cliente.pronto()).resolves.toBe(false);
+    expect(prontos(envios)).toBe(2);
+
+    const semResultado = cliente.rolar({
+      playerId: "p1", playerName: "Ana", diceNotation: "1d6",
+    });
+    await tick();
+    responder(CANAL_DICE_PRONTO, { ready: true });
+    await expect(semResultado).rejects.toMatchObject({ codigo: "timeout" });
+
+    const depois = cliente.rolar({
+      playerId: "p1", playerName: "Ana", diceNotation: "1d6",
+    });
+    await tick();
+    expect(prontos(envios)).toBe(4); // checou de novo após o timeout
+    responder(CANAL_DICE_PRONTO, { ready: true });
+    await tick();
+    responder(CANAL_DICE_RESULTADO, {
+      rollId: (rolagens(envios).at(-1)!.dados as { rollId: string }).rollId,
+      result: { totalValue: 5 },
+    });
+    await expect(depois).resolves.toMatchObject({ total: 5 });
+  });
+});

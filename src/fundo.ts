@@ -30,7 +30,8 @@ import {
   atualizarCombate, concluirComFolego, donoIdDoToken, lerCombate, quemAtual,
 } from "./combate";
 import {
-  impressaoItensSemPulso, marcaObsoleta, type MarcaIndicador as Marca,
+  impressaoItensSemPulso, impressaoLuzCombate, marcaObsoleta,
+  type MarcaIndicador as Marca,
 } from "./reconciliacao";
 import {
   detectarCopiasFicha, normalizarFicha, novoId,
@@ -788,10 +789,20 @@ async function concluirPeloMenu(token: Item, modo: ModoConcluir) {
 
 let ultimaRodada: number | null = null;
 let ultimaRevisaoCombate = -1;
+/** Último texto de selo aplicado (v0.11.2): setBadgeText só
+ *  quando o texto muda — escrita só-de-log não chama o SDK. */
+let ultimoSeloFundo: string | undefined | null = null;
+/** Última impressão de luz/participantes (v0.11.2). */
+let ultimaImpressaoLuz: string | null = null;
 async function aoMudarCombate(combate: Combate) {
   if (!revisaoAceita(combate.revisao, ultimaRevisaoCombate)) return;
   ultimaRevisaoCombate = Math.max(ultimaRevisaoCombate, combate.revisao);
-  await OBR.action.setBadgeText(textoSeloRodada(combate)).catch(() => undefined);
+  const selo = textoSeloRodada(combate);
+  if (selo !== ultimoSeloFundo) {
+    ultimoSeloFundo = selo;
+    await OBR.action.setBadgeText(selo)
+      .catch(() => { ultimoSeloFundo = null; });
+  }
   if (ultimaRodada !== null && combate.fase === "combate"
       && combate.rodada > ultimaRodada && combate.detentor) {
     await OBR.notification.show(
@@ -799,6 +810,13 @@ async function aoMudarCombate(combate: Combate) {
       "INFO").catch(() => undefined);
   }
   ultimaRodada = combate.rodada;
+  // Escrita só-de-log (rolagem, talento) não reconcilia a cena
+  // inteira nem sincroniza foco (v0.11.2): só fase/detentor/
+  // agindo/participantes mudam luz e indicadores.
+  const impressaoLuz = impressaoLuzCombate(combate);
+  const luzMudou = impressaoLuz !== ultimaImpressaoLuz;
+  ultimaImpressaoLuz = impressaoLuz;
+  if (!luzMudou) return;
   reconciliar();
   // Iniciar (ou virar detentor) com token já selecionado no canvas:
   // sincroniza o foco sem esperar um clique novo de seleção.
@@ -1011,6 +1029,8 @@ OBR.onReady(async () => {
     if (!pronta) return;
     ultimaRodada = null;
     ultimaRevisaoCombate = -1;
+    ultimoSeloFundo = null;
+    ultimaImpressaoLuz = null;
     focoLocal = null;
     focoRecemLimpo = null;
     lerCombate().then(aoMudarCombate).catch(() => undefined);

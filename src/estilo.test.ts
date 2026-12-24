@@ -308,3 +308,47 @@ describe("v0.11.1: abrir opções/log não pisca retrato nem trava rolagem", () 
       "await OBR.popover.setWidth(idPainelAtual, larguraDesejada)");
   });
 });
+
+describe("v0.11.2: rolagem sem esperas em fila", () => {
+  it("confirmar não relê tokens nem nome; pré-aquece no clique", () => {
+    // As três esperas sequenciais da auditoria saíram do caminho.
+    expect(painel).toContain("clienteDice.preAquecer();");
+    expect(painel).toContain("const clienteDice = new ClienteDicePlus({");
+    expect(painel).toContain("playerName: nomeJogadorAtual(),");
+    expect(painel).not.toContain("await OBR.player.getName()");
+    const rolar = painel.slice(
+      painel.indexOf("const rolarAtributo"),
+      painel.indexOf("/* Subida de N"));
+    expect(rolar).not.toContain("tokensDaCena");
+    expect(rolar).not.toContain("getName");
+    expect(rolar).toContain("const fichaAgora = fichaDoToken(tokenDesenhado);");
+    expect(rolar).toContain("await clienteDice.rolar({");
+  });
+
+  it("Rolando… só no botão; resultado antes de gravar o log", () => {
+    expect(painel).toContain('botaoConfirmar.textContent = "Rolando…";');
+    expect(painel).toContain(
+      "void atualizarCombate((c) => registrarLog(c, entrada, soMestre))");
+    expect(painel).not.toContain(
+      "await atualizarCombate((c) => registrarLog");
+    // Abrir/fechar a pergunta mexe só no nó, sem redesenho forçado.
+    expect(painel).toContain("aplicarPerguntaRolagemNoDom();");
+    expect(painel).toContain("sincronizarPerguntaRolagem(");
+    expect(painel).toContain(
+      'atributosEl.insertAdjacentHTML("beforeend", segmento)');
+  });
+
+  it("log fora do gatilho: painel e fundo", () => {
+    expect(painel).toContain(
+      'const logVisivel = guiaAtual === "iniciativa" && logAberto;');
+    expect(painel).toContain("{ incluirHistorico: false }");
+    expect(fundo).toContain("impressaoLuzCombate(combate)");
+    expect(fundo).toContain("if (!luzMudou) return;");
+    expect(fundo).toContain("selo !== ultimoSeloFundo");
+  });
+
+  it("retratos com decoding async (nada de sync na thread)", () => {
+    expect(painel).toContain('decoding="async"');
+    expect(painel).not.toContain('decoding="sync"');
+  });
+});

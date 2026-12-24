@@ -7,7 +7,7 @@ import {
   criarDesenhoCoalescido, impressaoGrupo, impressaoItensSemPulso,
   impressaoJogador, impressaoMetadadosCena, segmentoEntradasLog,
   sincronizarColapsoLista, sincronizarEntradasLog,
-  sincronizarOpenDetalhes,
+  sincronizarOpenDetalhes, sincronizarPerguntaRolagem,
 } from "./reconciliacao";
 import {
   PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
@@ -203,7 +203,9 @@ function retrato(token: Item | undefined, nome: string) {
   const url = token && token.type === "IMAGE"
     ? (token as Item & { image?: { url?: string } }).image?.url
     : undefined;
-  if (url) return `<img class="retrato" src="${escapar(url)}" alt="" loading="eager" decoding="sync" />`;
+  // decoding async (v0.11.2): decodificar retrato na thread
+  // principal disputava com a rolagem/animação do Dice+.
+  if (url) return `<img class="retrato" src="${escapar(url)}" alt="" loading="eager" decoding="async" />`;
   return `<span class="retrato retrato-letra">${escapar((nome || "?").slice(0, 1).toUpperCase())}</span>`;
 }
 
@@ -262,6 +264,30 @@ interface RolagemAtributo {
 let rolagemAtributo: RolagemAtributo | null = null;
 /** Campo do conjunto recém-aberto que deve receber foco. */
 let focarConjuntoPendente = false;
+/**
+ * Cliente Dice+ único do painel (v0.11.2): antes um cliente novo
+ * por rolagem repetia a checagem "pronto?" (ida-e-volta com teto
+ * de 1,5 s) entre confirmar e o dado aparecer. Único, o sucesso
+ * fica cacheado na sessão e o clique no atributo pré-aquece.
+ */
+const clienteDice = new ClienteDicePlus({
+  enviar: (canal, dados, destino) =>
+    OBR.broadcast.sendMessage(canal, dados, { destination: destino }),
+  ouvir: (canal, cb) => OBR.broadcast.onMessage(canal,
+    (evento) => cb(evento.data)),
+});
+/** Nome do jogador cacheado: não muda na sessão e a lista de
+ *  jogadores já é lida a cada desenho — getName() aguardado saiu
+ *  do caminho da rolagem (v0.11.2). Sem cache ainda, dispara a
+ *  leitura sem esperar e usa "Jogador" nesta rolagem. */
+let nomeJogadorCache: string | null = null;
+function nomeJogadorAtual(): string {
+  if (nomeJogadorCache) return nomeJogadorCache;
+  OBR.player.getName()
+    .then((nome) => { if (nome) nomeJogadorCache = nome; })
+    .catch(() => undefined);
+  return "Jogador";
+}
 let identidadeEditando: string | null = null;
 let ultimoHtmlFicha = "";
 let ultimoHtmlBastidores = "";
@@ -319,7 +345,7 @@ function retratoGrande(token: Item, nome: string) {
   const url = token.type === "IMAGE"
     ? (token as Item & { image?: { url?: string } }).image?.url : undefined;
   // Só a imagem do token, sem arcos/barras circulares (decisão do Mestre).
-  if (url) return `<img class="ficha-token" src="${escapar(url)}" alt="" />`;
+  if (url) return `<img class="ficha-token" src="${escapar(url)}" alt="" decoding="async" />`;
   return `<span class="ficha-token ficha-token-letra">${escapar((nome || "?").slice(0, 1).toUpperCase())}</span>`;
 }
 
@@ -591,6 +617,33 @@ function subidaHtml(token: Item, ficha: Ficha) {
   </div>`;
 }
 
+/**
+ * HTML da pergunta do conjunto, no formato exato que entra na
+ * ficha (começa com quebra+indentação): o mesmo segmento serve
+ * ao desenho e à abertura sem redesenhar (v0.11.2), e é ele que
+ * sincronizarPerguntaRolagem insere/remove do HTML guardado.
+ */
+function perguntaRolagemHtml(ficha: Ficha, rolagem: RolagemAtributo): string {
+  const valor = ficha.atributos[rolagem.atributo];
+  return `
+        <div class="rolagem-atributo">
+          <span class="rolagem-rotulo">${rolagem.atributo}
+            ${valor > 0 ? "+" : ""}${valor} · conjunto</span>
+          <input class="ficha-campo" id="conjunto-atributo"
+            value="${escapar(rolagem.conjunto)}"
+            placeholder="${CONJUNTO_PADRAO}" autocomplete="off" spellcheck="false"
+            ${rolagem.rolando ? "disabled" : ""}
+            aria-label="Conjunto de dados para rolar ${rolagem.atributo}, padrão ${CONJUNTO_PADRAO}" />
+          <button class="controle principal" data-atributo-confirmar
+            ${rolagem.rolando ? "disabled" : ""}>${rolagem.rolando ? "Rolando…" : "🎲 Rolar"}</button>
+          <button class="iconbtn" data-atributo-cancelar
+            ${rolagem.rolando ? "disabled" : ""}
+            aria-label="Cancelar rolagem">×</button>
+          ${rolagem.resultado
+            ? `<p class="rolagem-resultado">${escapar(rolagem.resultado)}</p>` : ""}
+        </div>`;
+}
+
 function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] | undefined, jogadores: { id: string; name: string; role: string }[] = []) {
   const secao = containerGuia("ficha");
   // Campo em edição não pode ser destruído por redesenho de evento.
@@ -683,23 +736,8 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
         <span>${a} 🎲</span>
         <b>${ficha.atributos[a] > 0 ? "+" : ""}${ficha.atributos[a]}</b>
         <small>CD ${cdAtributo(ficha.atributos[a])}</small></button>`).join("")}
-        ${rolagemAtributo?.tokenId === token.id ? `
-        <div class="rolagem-atributo">
-          <span class="rolagem-rotulo">${rolagemAtributo.atributo}
-            ${ficha.atributos[rolagemAtributo.atributo] > 0 ? "+" : ""}${ficha.atributos[rolagemAtributo.atributo]} · conjunto</span>
-          <input class="ficha-campo" id="conjunto-atributo"
-            value="${escapar(rolagemAtributo.conjunto)}"
-            placeholder="${CONJUNTO_PADRAO}" autocomplete="off" spellcheck="false"
-            ${rolagemAtributo.rolando ? "disabled" : ""}
-            aria-label="Conjunto de dados para rolar ${rolagemAtributo.atributo}, padrão ${CONJUNTO_PADRAO}" />
-          <button class="controle principal" data-atributo-confirmar
-            ${rolagemAtributo.rolando ? "disabled" : ""}>${rolagemAtributo.rolando ? "Rolando…" : "🎲 Rolar"}</button>
-          <button class="iconbtn" data-atributo-cancelar
-            ${rolagemAtributo.rolando ? "disabled" : ""}
-            aria-label="Cancelar rolagem">×</button>
-          ${rolagemAtributo.resultado
-            ? `<p class="rolagem-resultado">${escapar(rolagemAtributo.resultado)}</p>` : ""}
-        </div>` : ""}
+        ${rolagemAtributo?.tokenId === token.id
+          ? perguntaRolagemHtml(ficha, rolagemAtributo) : ""}
       </div>
       <div class="exaustao-linha">
         <span><strong>Exaustão</strong> <small>${ficha.exaustao > 0
@@ -751,6 +789,9 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     });
   if (!token) return;
   const tokenId = token.id;
+  // Token já desenhado, com tipo estreitado para as closures da
+  // rolagem (v0.11.2: confirmar não relê a cena).
+  const tokenDesenhado: Item = token;
 
   const salvarFicha = async (
     mutacao: (f: Ficha, r: Recursos) =>
@@ -1099,6 +1140,11 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
   on("[data-atributo-rolar]", (el) => {
     const atributo = el.dataset.atributoRolar as Atributo;
     if (rolagemAtributo?.rolando) return;
+    // Pré-aquecer já no clique (v0.11.2): a checagem "pronto?" do
+    // Dice+ e o nome do jogador resolvem enquanto o usuário lê/
+    // edita o conjunto — confirmar não espera nenhuma das duas.
+    clienteDice.preAquecer();
+    nomeJogadorAtual();
     if (rolagemAtributo?.tokenId === tokenId
         && rolagemAtributo.atributo === atributo) {
       rolagemAtributo = null; // clicar de novo fecha a pergunta
@@ -1107,89 +1153,141 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
         conjunto: CONJUNTO_PADRAO, resultado: "", rolando: false };
       focarConjuntoPendente = true;
     }
-    redesenharFichaForcado(true);
+    aplicarPerguntaRolagemNoDom();
   });
-  on("[data-atributo-cancelar]", () => {
-    if (rolagemAtributo?.rolando) return;
-    rolagemAtributo = null;
-    redesenharFichaForcado(true);
-  });
-  const campoConjunto = secao.querySelector<HTMLInputElement>(
-    "#conjunto-atributo");
-  if (campoConjunto && focarConjuntoPendente) {
-    focarConjuntoPendente = false;
-    campoConjunto.focus();
-    campoConjunto.select();
-  }
-  campoConjunto?.addEventListener("input", () => {
-    if (rolagemAtributo) rolagemAtributo.conjunto = campoConjunto.value;
-  });
-  const rolarAtributo = async () => {
-    const atual = rolagemAtributo;
-    if (!atual || atual.tokenId !== tokenId || atual.rolando) return;
-    atual.conjunto = campoConjunto?.value ?? atual.conjunto;
-    if (!montarNotacaoAtributo(atual.conjunto, 0)) {
-      atual.resultado = `Escreva o conjunto, ex.: ${CONJUNTO_PADRAO}.`;
+
+  /**
+   * Abrir/fechar/trocar a pergunta mexendo só nesse nó (v0.11.2):
+   * redesenhar a ficha inteira (5 leituras do SDK + innerHTML +
+   * religar tudo) para mostrar um campinho disputava a thread com
+   * o clique. O HTML guardado é sincronizado na string, então o
+   * próximo desenho idêntico continua ignorado e foco/estado da
+   * ficha não são tocados. Sem o nó esperado, volta ao redesenho.
+   */
+  function aplicarPerguntaRolagemNoDom() {
+    const atributosEl = secao.querySelector(".ficha-atributos");
+    const fichaAtual = fichaDoToken(tokenDesenhado);
+    if (!atributosEl || !fichaAtual) {
       redesenharFichaForcado(true);
       return;
     }
-    atual.rolando = true;
-    atual.resultado = "";
-    redesenharFichaForcado(true);
-    try {
-      const tokensAgora = await tokensDaCena();
-      const tokenAgora = tokensAgora.get(tokenId);
-      const fichaAgora = fichaDoToken(tokenAgora);
-      if (!tokenAgora || !fichaAgora) {
-        throw new Error("ficha sumiu");
-      }
-      if (!podeAcessarFicha(tokenAgora, donoIdDoToken(tokenAgora), quem)) {
-        atual.resultado = "Você não acessa esta ficha.";
+    atributosEl.querySelector(".rolagem-atributo")?.remove();
+    secao.querySelectorAll<HTMLElement>("[data-atributo-rolar]")
+      .forEach((b) => b.classList.toggle("sel",
+        rolagemAtributo?.atributo === b.dataset.atributoRolar));
+    const segmento = rolagemAtributo
+      ? perguntaRolagemHtml(fichaAtual, rolagemAtributo) : "";
+    if (segmento) atributosEl.insertAdjacentHTML("beforeend", segmento);
+    ultimoHtmlFicha = sincronizarPerguntaRolagem(
+      ultimoHtmlFicha, rolagemAtributo?.atributo ?? null, segmento);
+    if (segmento) ligarPerguntaRolagem();
+    pedirAlturaDoConteudo();
+  }
+
+  /** Ouvintes da pergunta (confirmar/cancelar/campo). Ligados uma
+   *  vez por nó criado — pelo desenho ou pela abertura no DOM. */
+  function ligarPerguntaRolagem() {
+    const campoConjunto = secao.querySelector<HTMLInputElement>(
+      "#conjunto-atributo");
+    if (campoConjunto && focarConjuntoPendente) {
+      focarConjuntoPendente = false;
+      campoConjunto.focus();
+      campoConjunto.select();
+    }
+    campoConjunto?.addEventListener("input", () => {
+      if (rolagemAtributo) rolagemAtributo.conjunto = campoConjunto.value;
+    });
+    secao.querySelector("[data-atributo-cancelar]")
+      ?.addEventListener("click", () => {
+        if (rolagemAtributo?.rolando) return;
+        rolagemAtributo = null;
+        aplicarPerguntaRolagemNoDom();
+      });
+    const rolarAtributo = async () => {
+      const atual = rolagemAtributo;
+      if (!atual || atual.tokenId !== tokenId || atual.rolando) return;
+      atual.conjunto = campoConjunto?.value ?? atual.conjunto;
+      if (!montarNotacaoAtributo(atual.conjunto, 0)) {
+        atual.resultado = `Escreva o conjunto, ex.: ${CONJUNTO_PADRAO}.`;
+        redesenharFichaForcado(true);
         return;
       }
-      // Valor lido agora, não o da abertura da pergunta.
-      const valor = fichaAgora.atributos[atual.atributo];
-      const notacao = montarNotacaoAtributo(atual.conjunto, valor)!;
-      const soMestre = !tokenAgora.visible || fichaAgora.tipo === "ameaca";
-      const cliente = new ClienteDicePlus({
-        enviar: (canal, dados, destino) =>
-          OBR.broadcast.sendMessage(canal, dados, { destination: destino }),
-        ouvir: (canal, cb) => OBR.broadcast.onMessage(canal,
-          (evento) => cb(evento.data)),
-      });
-      const resultado = await cliente.rolar({
-        playerId: quem.id,
-        playerName: await OBR.player.getName().catch(() => "Jogador"),
-        diceNotation: notacao,
-        rollTarget: soMestre ? "gm_only" : "everyone",
-      });
-      atual.resultado = `🎲 ${atual.atributo} ${notacao} = ${resultado.total}`
-        + (resultado.resumo ? ` (${resultado.resumo})` : "");
-      const entrada = `${tokenAgora.name || "Token"} rolou ${atual.atributo}: `
-        + `${notacao} = ${resultado.total}`
-        + (resultado.resumo ? ` (${resultado.resumo})` : "");
-      await atualizarCombate((c) => registrarLog(c, entrada, soMestre))
-        .catch(() => null);
-    } catch (erro) {
-      atual.resultado = erro instanceof ErroDicePlus
-        ? erro.message
-        : "Não deu para rolar pelo Dice+ agora.";
-    } finally {
-      atual.rolando = false;
-      if (rolagemAtributo === atual) redesenharFichaForcado(true);
-    }
-  };
-  on("[data-atributo-confirmar]", () => { void rolarAtributo(); });
-  campoConjunto?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); void rolarAtributo(); }
-    if (e.key === "Escape") {
-      e.preventDefault();
-      if (!rolagemAtributo?.rolando) {
-        rolagemAtributo = null;
-        redesenharFichaForcado(true);
+      atual.rolando = true;
+      atual.resultado = "";
+      // "Rolando…" só no botão existente (v0.11.2): nenhum
+      // redesenho completo disputando a thread antes do pedido.
+      const botaoConfirmar = secao.querySelector<HTMLButtonElement>(
+        "[data-atributo-confirmar]");
+      if (botaoConfirmar) {
+        botaoConfirmar.disabled = true;
+        botaoConfirmar.textContent = "Rolando…";
       }
-    }
-  });
+      if (campoConjunto) campoConjunto.disabled = true;
+      const botaoCancelar = secao.querySelector<HTMLButtonElement>(
+        "[data-atributo-cancelar]");
+      if (botaoCancelar) botaoCancelar.disabled = true;
+      let mostrouResultado = false;
+      try {
+        // Token/ficha já desenhados (v0.11.2): reler todos os
+        // tokens da cena e o nome do jogador eram duas esperas em
+        // fila antes do pedido. O valor rolado é o que a ficha
+        // mostra; edição de outro cliente redesenha a ficha aberta
+        // (impressão digital) e troca esta closure.
+        const fichaAgora = fichaDoToken(tokenDesenhado);
+        if (!fichaAgora) {
+          throw new Error("ficha sumiu");
+        }
+        if (!podeAcessarFicha(tokenDesenhado, donoIdDoToken(tokenDesenhado), quem)) {
+          atual.resultado = "Você não acessa esta ficha.";
+          return;
+        }
+        const valor = fichaAgora.atributos[atual.atributo];
+        const notacao = montarNotacaoAtributo(atual.conjunto, valor)!;
+        const soMestre = !tokenDesenhado.visible || fichaAgora.tipo === "ameaca";
+        const resultado = await clienteDice.rolar({
+          playerId: quem.id,
+          playerName: nomeJogadorAtual(),
+          diceNotation: notacao,
+          rollTarget: soMestre ? "gm_only" : "everyone",
+        });
+        atual.resultado = `🎲 ${atual.atributo} ${notacao} = ${resultado.total}`
+          + (resultado.resumo ? ` (${resultado.resumo})` : "");
+        const entrada = `${tokenDesenhado.name || "Token"} rolou ${atual.atributo}: `
+          + `${notacao} = ${resultado.total}`
+          + (resultado.resumo ? ` (${resultado.resumo})` : "");
+        // Resultado antes do log (v0.11.2): a escrita é disparada
+        // já, mas a exibição não espera ela — uma entrada só,
+        // gravada uma vez pela fila de escrita do combate.
+        void atualizarCombate((c) => registrarLog(c, entrada, soMestre))
+          .catch(() => null);
+        atual.rolando = false;
+        mostrouResultado = true;
+        if (rolagemAtributo === atual) redesenharFichaForcado(true);
+      } catch (erro) {
+        atual.resultado = erro instanceof ErroDicePlus
+          ? erro.message
+          : "Não deu para rolar pelo Dice+ agora.";
+      } finally {
+        atual.rolando = false;
+        if (!mostrouResultado && rolagemAtributo === atual) {
+          redesenharFichaForcado(true);
+        }
+      }
+    };
+    secao.querySelector("[data-atributo-confirmar]")
+      ?.addEventListener("click", () => { void rolarAtributo(); });
+    campoConjunto?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); void rolarAtributo(); }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (!rolagemAtributo?.rolando) {
+          rolagemAtributo = null;
+          aplicarPerguntaRolagemNoDom();
+        }
+      }
+    });
+  }
+  ligarPerguntaRolagem();
 
   /* Subida de N (só com 10 XP) */
   on("[data-subida-pv]", () => { if (subida) subida.pontosPv += 1; redesenharFichaForcado(); });
@@ -1308,6 +1406,10 @@ async function desenharUmaVez() {
     OBR.party.getPlayers().catch(() => []),
   ]);
   if (minhaGeracao !== geracaoDesenho) return;
+  // Nome próprio da lista de jogadores já lida: alimenta o cache
+  // da rolagem sem getName() no caminho crítico (v0.11.2).
+  const eu = jogadores.find((j) => j.id === quem.id);
+  if (eu?.name) nomeJogadorCache = eu.name;
   sincronizarSelo(combate);
   // Leveza (v0.10.0): só a guia visível é montada. Antes o HTML da
   // iniciativa era construído a cada redesenho mesmo com a ficha
@@ -1803,13 +1905,22 @@ OBR.onReady(() => {
   // Guardas de impressão digital em todos os ouvintes (leveza
   // v0.11.0): antes player/party/metadados redesenhavam direto,
   // mesmo sem nada relevante ter mudado.
-  let ultimaImpressaoMetadados = "";
+  // Duas impressões guardadas (v0.11.2): com histórico só importa
+  // com o log visível (guia Iniciativa + log aberto); fora disso,
+  // escrita só-de-log não redesenha ficha/bastidores. Guardar as
+  // duas evita redesenho espúrio ao trocar de guia/abrir o log.
+  let ultimaImpressaoMetadados = { comHistorico: "", semHistorico: "" };
   OBR.scene.onMetadataChange((metadados) => {
-    const impressao = impressaoMetadadosCena(
-      metadados as Record<string, unknown>, CHAVE_INICIATIVA);
-    if (impressao === ultimaImpressaoMetadados) return;
-    ultimaImpressaoMetadados = impressao;
-    desenhar(false);
+    const m = metadados as Record<string, unknown>;
+    const comHistorico = impressaoMetadadosCena(m, CHAVE_INICIATIVA);
+    const semHistorico = impressaoMetadadosCena(
+      m, CHAVE_INICIATIVA, { incluirHistorico: false });
+    const logVisivel = guiaAtual === "iniciativa" && logAberto;
+    const mudou = logVisivel
+      ? comHistorico !== ultimaImpressaoMetadados.comHistorico
+      : semHistorico !== ultimaImpressaoMetadados.semHistorico;
+    ultimaImpressaoMetadados = { comHistorico, semHistorico };
+    if (mudou) desenhar(false);
   });
   let ultimaImpressaoItens = "";
   OBR.scene.items.onChange((itens) => {

@@ -146,14 +146,56 @@ export function impressaoGrupo(jogadores: readonly {
  * Guarda do scene.onMetadataChange: só o estado da iniciativa
  * interessa ao painel; metadado de outro plugin na cena não
  * redesenha nada.
+ *
+ * Velocidade (v0.11.2): com `incluirHistorico: false` (guia fora
+ * da Iniciativa, ou log fechado), `historico` e `revisao` ficam
+ * fora da impressão — gravar uma entrada de log (rolagem de
+ * atributo, talento) não redesenha a ficha/bastidores inteiros
+ * em cada cliente. Com o log visível, o histórico entra e a
+ * entrada nova aparece. A revisão sai junto porque ela muda em
+ * TODA escrita, inclusive só-de-log; os campos que desenham
+ * (fase, rodada, detentor, agindo, participantes, pilha, sessão
+ * do log) continuam todos na impressão.
  */
 export function impressaoMetadadosCena(
   metadados: Record<string, unknown> | null | undefined,
   chaveIniciativa: string,
+  opcoes: { incluirHistorico?: boolean } = {},
 ): string {
   const valor = metadados?.[chaveIniciativa];
   if (valor === undefined) return "";
-  return typeof valor === "string" ? valor : JSON.stringify(valor);
+  if (opcoes.incluirHistorico !== false) {
+    return typeof valor === "string" ? valor : JSON.stringify(valor);
+  }
+  let estado: unknown = valor;
+  if (typeof valor === "string") {
+    try { estado = JSON.parse(valor); } catch { return valor; }
+  }
+  if (!estado || typeof estado !== "object") return JSON.stringify(estado);
+  const { historico: _historico, revisao: _revisao, ...resto } =
+    estado as Record<string, unknown>;
+  return JSON.stringify(resto);
+}
+
+/**
+ * Impressão só do que acende luz/define participantes (v0.11.2):
+ * o fundo reconcilia indicadores quando ISTO muda — escrita
+ * só-de-log (historico/revisao) não reconcilia a cena inteira
+ * nem sincroniza foco à toa. Rodada sozinha também não muda luz
+ * (quem muda é o "agiu" dos participantes, que está aqui).
+ */
+export function impressaoLuzCombate(combate: {
+  fase?: string;
+  detentor?: string | null;
+  agindoId?: string | null;
+  participantes?: readonly { tokenId: string; grupo: string; agiu: boolean }[];
+} | null | undefined): string {
+  if (!combate) return "";
+  return [
+    combate.fase ?? "", combate.detentor ?? "", combate.agindoId ?? "",
+    ...(combate.participantes ?? [])
+      .map((p) => `${p.tokenId}:${p.grupo}:${p.agiu ? 1 : 0}`),
+  ].join("|");
 }
 
 /**
@@ -262,4 +304,34 @@ export function sincronizarColapsoLista(html: string, colapsada: boolean): strin
       `<span class="divisor-seta">${colapsada ? "▸" : "▾"}</span>`)
     .replace(/<main class="lista-combate"(?: hidden)? >|<main class="lista-combate" hidden>/,
       `<main class="lista-combate"${colapsada ? " hidden" : " "}>`);
+}
+
+/**
+ * Pergunta do conjunto da rolagem de atributo (v0.11.2): clicar no
+ * atributo abre/fecha a pergunta mexendo só nesse nó no DOM, sem
+ * redesenhar a ficha inteira (5 leituras do SDK + innerHTML) para
+ * mostrar um campinho. O HTML guardado da ficha é sincronizado na
+ * string, no formato EXATO do template (inclusive espaços), para
+ * o próximo desenho idêntico continuar ignorado — mesmo padrão
+ * da v0.11.1. `segmento` é o HTML da pergunta gerado pelo mesmo
+ * template do desenho; atributo null = pergunta fechada.
+ * Função pura: abrir e fechar volta à string original.
+ */
+export function sincronizarPerguntaRolagem(
+  html: string, atributo: string | null, segmento = "",
+): string {
+  // Primeiro fecha qualquer pergunta/sel existente na string.
+  let saida = html
+    .replace(/(\n        )\n        <div class="rolagem-atributo">[\s\S]*?\n        <\/div>/,
+      "$1")
+    .replace(/class="ficha-atributo sel"(\s+data-atributo-rolar=")/,
+      'class="ficha-atributo "$1');
+  if (!atributo || !segmento) return saida;
+  saida = saida.replace(
+    new RegExp(`class="ficha-atributo "(\\s+data-atributo-rolar="${atributo}")`),
+    'class="ficha-atributo sel"$1');
+  saida = saida.replace(
+    "\n        \n      </div>\n      <div class=\"exaustao-linha\">",
+    `\n        ${segmento}\n      </div>\n      <div class="exaustao-linha">`);
+  return saida;
 }

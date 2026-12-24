@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   criarDesenhoCoalescido, impressaoGrupo, impressaoItensSemPulso,
-  impressaoJogador, impressaoMetadadosCena, marcaObsoleta,
-  segmentoEntradasLog, sincronizarColapsoLista,
+  impressaoJogador, impressaoLuzCombate, impressaoMetadadosCena,
+  marcaObsoleta, segmentoEntradasLog, sincronizarColapsoLista,
   sincronizarEntradasLog, sincronizarOpenDetalhes,
+  sincronizarPerguntaRolagem,
 } from "./reconciliacao";
 
 describe("limpeza de indicadores antigos", () => {
@@ -289,5 +290,97 @@ describe("v0.11.1: sincronizar HTML guardado sem redesenhar", () => {
     expect(colapsado).toContain(`<main class="lista-combate" hidden>`);
     expect(sincronizarColapsoLista(colapsado, true)).toBe(colapsado);
     expect(sincronizarColapsoLista(colapsado, false)).toBe(expandido);
+  });
+});
+
+describe("v0.11.2: log fora do gatilho pesado", () => {
+  const chave = "com.degraus-de-dados.recursos/iniciativa";
+  const estado = (extra: Record<string, unknown>) => ({
+    [chave]: JSON.stringify({
+      versao: 1, fase: "combate", rodada: 1, detentor: "aliados",
+      agindoId: null,
+      participantes: [{ tokenId: "t1", grupo: "aliados", agiu: false }],
+      pilha: [], logMesaId: "m1", logSessaoId: "s1",
+      revisao: 3, historico: ["m1|s1|R1 · início"], ...extra,
+    }),
+  });
+
+  it("sem histórico: escrita só-de-log não muda a impressão", () => {
+    const a = impressaoMetadadosCena(estado({}), chave,
+      { incluirHistorico: false });
+    // Entrada nova + revisão nova (o que registrarLog grava).
+    expect(impressaoMetadadosCena(estado({
+      revisao: 4,
+      historico: ["m1|s1|R1 · início", "m1|s1|R1 · Lobo rolou FOR: 2d8+1 = 12"],
+    }), chave, { incluirHistorico: false })).toBe(a);
+    // Com histórico (log visível), a mesma escrita muda.
+    expect(impressaoMetadadosCena(estado({ revisao: 4 }), chave))
+      .not.toBe(impressaoMetadadosCena(estado({}), chave));
+  });
+
+  it("sem histórico: mudança de verdade continua mudando", () => {
+    const a = impressaoMetadadosCena(estado({}), chave,
+      { incluirHistorico: false });
+    for (const extra of [
+      { rodada: 2 }, { detentor: "ameacas" }, { agindoId: "t1" },
+      { fase: "encerrado" },
+      { participantes: [{ tokenId: "t1", grupo: "aliados", agiu: true }] },
+      { logSessaoId: "s2" },
+    ]) {
+      expect(impressaoMetadadosCena(estado(extra), chave,
+        { incluirHistorico: false })).not.toBe(a);
+    }
+    expect(impressaoMetadadosCena({}, chave,
+      { incluirHistorico: false })).toBe("");
+  });
+
+  it("impressão de luz: só fase/detentor/agindo/participantes", () => {
+    const base = {
+      fase: "combate", detentor: "aliados", agindoId: null,
+      participantes: [{ tokenId: "t1", grupo: "aliados", agiu: false }],
+    };
+    const a = impressaoLuzCombate(base);
+    // Log/revisão/rodada não entram (campos extras são ignorados).
+    expect(impressaoLuzCombate({
+      ...base, rodada: 2, revisao: 9, historico: ["x"],
+    } as typeof base)).toBe(a);
+    expect(impressaoLuzCombate({ ...base, agindoId: "t1" })).not.toBe(a);
+    expect(impressaoLuzCombate({ ...base, detentor: "ameacas" })).not.toBe(a);
+    expect(impressaoLuzCombate({ ...base, fase: "encerrado" })).not.toBe(a);
+    expect(impressaoLuzCombate({
+      ...base,
+      participantes: [{ tokenId: "t1", grupo: "ameacas", agiu: false }],
+    })).not.toBe(a);
+    expect(impressaoLuzCombate({
+      ...base,
+      participantes: [{ tokenId: "t1", grupo: "aliados", agiu: true }],
+    })).not.toBe(a);
+    expect(impressaoLuzCombate(null)).toBe("");
+  });
+
+  it("pergunta do conjunto sincroniza e volta ao original", () => {
+    // Fragmento no formato EXATO do template da ficha.
+    const fechado = `<div class="ficha-atributos">`
+      + `<button class="ficha-atributo "\n          data-atributo-rolar="FOR"></button>`
+      + `<button class="ficha-atributo "\n          data-atributo-rolar="DES"></button>`
+      + `\n        \n      </div>\n      <div class="exaustao-linha">`;
+    const segmento = `\n        <div class="rolagem-atributo">`
+      + `\n          <span>FOR</span>\n        </div>`;
+    const aberto = sincronizarPerguntaRolagem(fechado, "FOR", segmento);
+    expect(aberto).toContain(
+      `class="ficha-atributo sel"\n          data-atributo-rolar="FOR"`);
+    expect(aberto).toContain(segmento);
+    // Idempotente e fechar volta byte a byte ao original.
+    expect(sincronizarPerguntaRolagem(aberto, "FOR", segmento)).toBe(aberto);
+    expect(sincronizarPerguntaRolagem(aberto, null)).toBe(fechado);
+    expect(sincronizarPerguntaRolagem(fechado, null)).toBe(fechado);
+    // Trocar de atributo move o sel e mantém um segmento só.
+    const trocado = sincronizarPerguntaRolagem(aberto, "DES", segmento);
+    expect(trocado).toContain(
+      `class="ficha-atributo sel"\n          data-atributo-rolar="DES"`);
+    expect(trocado).not.toContain(
+      `class="ficha-atributo sel"\n          data-atributo-rolar="FOR"`);
+    expect(trocado.match(/rolagem-atributo/g)).toHaveLength(1);
+    expect(sincronizarPerguntaRolagem(trocado, null)).toBe(fechado);
   });
 });

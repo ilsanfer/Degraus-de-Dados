@@ -11,8 +11,9 @@ nome personalizado na criação), ajustes do Mestre na v0.10.0
 (arcos 35/35/20/10 na borda, luz leve, cópia de token, balão de
 talento, RP/descrição/notas e suporte Dice+), correções do
 teste visual na v0.10.1, rolagem até o log na v0.10.2 e os
-ganhos seguros de leveza da pesquisa na v0.11.0 e a correção da
-piscada de retratos/rolagem pesquisada na v0.11.1: guias Ficha | Iniciativa |
+ganhos seguros de leveza da pesquisa na v0.11.0, a correção da
+piscada de retratos/rolagem pesquisada na v0.11.1 e os ganhos de
+velocidade da rolagem auditados na v0.11.2: guias Ficha | Iniciativa |
 Bastidores no mesmo plugin, criação guiada, talentos simples,
 itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, recursos
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
@@ -147,6 +148,49 @@ antigos nunca são apagados nos pushes):
   registra no log; cancelar volta sem rolar. Ameaça/oculto rola
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
+
+## v0.11.2 — rolagem sem esperas em fila
+
+Auditoria do caminho confirmar → dado aparecer: três esperas
+sequenciais nossas antes do pedido ao Dice+ (`tokensDaCena()`,
+`getName()` e a checagem "pronto?" com teto de 1,5 s, repetida a
+cada rolagem porque o cliente era novo), mais redesenho completo
+da ficha disputando a thread. O tempo da bandeja 3D do Dice+ é
+dele; o nosso saiu do caminho. Sem mudar desenho (exceto o texto
+"Rolando…" no botão existente); blur e pulso da luz não foram
+mexidos nesta versão.
+
+- **"Pronto?" pré-aquecido e cacheado:** cliente Dice+ único no
+  painel; clicar no atributo dispara a checagem, confirmar
+  reutiliza a mesma espera e o sucesso fica cacheado na sessão.
+  Erro/timeout de rolagem invalida o cache (Dice+ que sai da sala
+  volta a gerar a mensagem clara de ausente); resposta negativa
+  nunca é cacheada.
+- **Sem leituras no caminho:** confirmar usa token/ficha já
+  desenhados (o valor rolado é o que a ficha mostra; edição de
+  outro cliente redesenha a ficha aberta e troca a closure) e o
+  nome do jogador cacheado da lista de jogadores.
+- **"Rolando…" só no botão:** nenhum redesenho completo antes do
+  pedido; abrir/fechar/trocar a pergunta do conjunto mexe só
+  nesse nó no DOM, com o HTML guardado sincronizado na string
+  (mesmo padrão da v0.11.1) e foco direto no campo.
+- **Resultado antes do log:** a escrita da entrada é disparada
+  já, mas a exibição não espera ela — uma entrada só, gravada
+  uma vez pela fila de escrita. Ressalva: fechar o painel no
+  instante do resultado pode perder a entrada ainda em voo.
+- **Log fora do gatilho pesado:** fora da guia Iniciativa (ou com
+  o log fechado), `historico`/`revisao` ficam fora da impressão
+  de metadados do painel — gravar log não redesenha
+  ficha/bastidores em cada cliente; com o log visível, a entrada
+  nova continua aparecendo. No fundo, reconciliação e sincronia
+  de foco só quando fase/detentor/agindo/participantes mudam, e
+  `setBadgeText` só quando o texto do selo muda.
+- **Retratos `decoding="async"`** (iniciativa decodificava na
+  thread principal, disputando com a animação do Dice+).
+- Testes novos travam: pré-aquecimento/cache/invalidação do
+  "pronto?", caminho de rolagem sem `tokensDaCena`/`getName`,
+  impressão sem histórico fora da iniciativa, fundo sem
+  reconciliar só-log e sincronização da pergunta.
 
 ## v0.11.1 — retratos sem piscar e rolagem até o log
 

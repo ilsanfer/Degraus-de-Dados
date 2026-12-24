@@ -172,10 +172,24 @@ export interface OpcoesClienteDice {
  * Cliente reutilizável do Dice+: pronto?/validar/rolar com timeout
  * e erro claro se o Dice+ estiver ausente. Ouvintes só existem
  * durante o pedido — nada fica rodando em segundo plano.
+ *
+ * Velocidade (v0.11.2): a checagem "pronto?" era a espera mais
+ * cara entre confirmar e o dado aparecer (ida-e-volta completa
+ * pelo host, teto de 1,5 s, a cada rolagem). Agora ela é
+ * pré-aquecida ao abrir a pergunta do conjunto e o sucesso fica
+ * cacheado na sessão do cliente: confirmar não espera de novo.
+ * Erro/timeout de rolagem invalida o cache, então Dice+ que sai
+ * da sala volta a gerar a mensagem clara de ausente na próxima
+ * tentativa. Resposta negativa nunca é cacheada.
  */
 export class ClienteDicePlus {
   private timeoutProntoMs: number;
   private timeoutRolagemMs: number;
+  /** Sucesso do "pronto?" já confirmado nesta sessão. */
+  private prontoConfirmado = false;
+  /** Checagem em andamento, compartilhada (pré-aquecimento e
+   *  confirmação esperam a MESMA ida-e-volta, nunca duas). */
+  private prontoPendente: Promise<boolean> | null = null;
 
   constructor(private transporte: TransporteDice, opcoes: OpcoesClienteDice = {}) {
     this.timeoutProntoMs = opcoes.timeoutProntoMs ?? 1500;
@@ -185,8 +199,37 @@ export class ClienteDicePlus {
     this.timeoutRolagemMs = opcoes.timeoutRolagemMs ?? 60000;
   }
 
-  /** O Dice+ está instalado/ativo nesta sala? */
-  async pronto(): Promise<boolean> {
+  /** Dispara a checagem "pronto?" sem esperar (ao abrir a pergunta
+   *  do conjunto): quando o usuário confirma, ela já resolveu. */
+  preAquecer(): void {
+    void this.pronto().catch(() => undefined);
+  }
+
+  /** Erro/timeout: o Dice+ pode ter saído da sala — a próxima
+   *  rolagem checa de novo em vez de confiar no cache. */
+  private esquecerPronto(): void {
+    this.prontoConfirmado = false;
+    this.prontoPendente = null;
+  }
+
+  /** O Dice+ está instalado/ativo nesta sala? Cacheado após o
+   *  primeiro sucesso; checagens simultâneas compartilham a espera. */
+  pronto(): Promise<boolean> {
+    if (this.prontoConfirmado) return Promise.resolve(true);
+    if (this.prontoPendente) return this.prontoPendente;
+    const checagem = this.checarPronto().then((ok) => {
+      if (ok) this.prontoConfirmado = true;
+      if (this.prontoPendente === checagem) this.prontoPendente = null;
+      return ok;
+    }, () => {
+      if (this.prontoPendente === checagem) this.prontoPendente = null;
+      return false;
+    });
+    this.prontoPendente = checagem;
+    return checagem;
+  }
+
+  private async checarPronto(): Promise<boolean> {
     const pedido = montarPedidoPronto();
     return new Promise<boolean>((resolver) => {
       let encerrado = false;
@@ -279,9 +322,16 @@ export class ClienteDicePlus {
         for (const cancelar of cancelamentos) cancelar();
         fn();
       };
-      const temporizador = setTimeout(() => terminar(() => rejeitar(
+      // Erro/timeout invalida o cache do "pronto?" (v0.11.2): se o
+      // Dice+ saiu da sala, a próxima rolagem checa de novo e a
+      // mensagem de ausente continua clara, sem confiar no cache.
+      const terminarComErro = (erro: ErroDicePlus) => {
+        this.esquecerPronto();
+        terminar(() => rejeitar(erro));
+      };
+      const temporizador = setTimeout(() => terminarComErro(
         new ErroDicePlus("timeout",
-          "O Dice+ não devolveu o resultado a tempo. Tente de novo."))),
+          "O Dice+ não devolveu o resultado a tempo. Tente de novo.")),
         this.timeoutRolagemMs);
       // Ouvintes registrados ANTES de qualquer envio (pronto e
       // pedido): resultado rápido nunca cai em janela sem ouvinte.
@@ -306,8 +356,8 @@ export class ClienteDicePlus {
             && typeof (d.error as { message?: unknown }).message === "string"
             ? (d.error as { message: string }).message
             : "erro desconhecido";
-        terminar(() => rejeitar(new ErroDicePlus("erro",
-          `Dice+ recusou a rolagem: ${detalhe}`)));
+        terminarComErro(new ErroDicePlus("erro",
+          `Dice+ recusou a rolagem: ${detalhe}`));
       };
       cancelamentos.push(
         this.transporte.ouvir(CANAL_DICE_RESULTADO, aoResultado),
@@ -317,14 +367,13 @@ export class ClienteDicePlus {
       );
       void (async () => {
         if (!(await this.pronto())) {
-          terminar(() => rejeitar(
-            new ErroDicePlus("ausente", MENSAGEM_AUSENTE)));
+          terminarComErro(new ErroDicePlus("ausente", MENSAGEM_AUSENTE));
           return;
         }
         if (encerrado) return;
         await this.transporte.enviar(CANAL_DICE_ROLAR, pedido, "ALL")
-          .catch(() => terminar(() => rejeitar(
-            new ErroDicePlus("ausente", MENSAGEM_AUSENTE))));
+          .catch(() => terminarComErro(
+            new ErroDicePlus("ausente", MENSAGEM_AUSENTE)));
       })();
     });
   }
