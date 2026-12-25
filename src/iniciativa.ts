@@ -4,9 +4,11 @@
  * A posse da iniciativa é do GRUPO, não uma ordem numérica: várias
  * chevrons vazados = grupo escolhendo quem age; um cheio = agindo;
  * nenhuma = já agiu, grupo sem iniciativa ou fora de combate.
- * Passar iniciativa mantém a escolha no mesmo grupo; perder entrega ao
- * outro. Quem detém a nova rodada é decidido pelo último token da
- * rodada anterior: passar mantém o grupo dele, perder entrega ao outro.
+ * Os testes do turno decidem o destino (PDF Beta v1.9 §1.5):
+ * todos bem-sucedidos (ou nenhum teste) mantém a iniciativa no
+ * grupo; pelo menos uma falha entrega ao outro. Botão único
+ * "Passar" encerra o turno quando ainda há PA/PAr; PA e PAr
+ * esgotados passam automaticamente (fundo.ts).
  */
 
 import { FRACAO_DIAMETRO_VISIVEL_TOKEN } from "./recursos";
@@ -24,6 +26,10 @@ export interface Participante {
 /** PA/PAr de antes do fôlego, para o voltar turno desfazer a recuperação. */
 export interface FolegoAntes { tokenId: string; pa: number; par: number; }
 
+/** Testes já rolados no turno atual (0.0.8): é o que decide para
+ *  qual grupo a iniciativa vai ao passar — sem botão analógico. */
+export interface TestesTurno { tokenId: string; testes: number; falhas: number; }
+
 /** Foto do núcleo do estado, para o voltar turno desfazer a transição. */
 export interface FotoCombate {
   fase: FaseCombate;
@@ -32,6 +38,7 @@ export interface FotoCombate {
   agindoId: string | null;
   participantes: Participante[];
   folegoAntes?: FolegoAntes | null;
+  testesTurno?: TestesTurno | null;
   /** Mesa (room) à qual o log pertence; estado copiado de outra mesa
    *  não mostra entradas da mesa anterior. */
   logMesaId: string;
@@ -131,8 +138,15 @@ function normalizarFoto(bruto: unknown): FotoCombate | null {
     ? (["aliados", "ameacas"] as Grupo[])
       .find((g) => participantes.some((p) => p.grupo === g && !p.agiu)) ?? null
     : detentor;
+  const t = b.testesTurno;
+  const testesTurno = t && typeof t.tokenId === "string" && t.tokenId
+    && participantes.some((p) => p.tokenId === t.tokenId)
+    ? { tokenId: t.tokenId,
+        testes: Math.min(999, Math.max(0, Math.round(Number(t.testes)) || 0)),
+        falhas: Math.min(999, Math.max(0, Math.round(Number(t.falhas)) || 0)) }
+    : null;
   return { fase, rodada, detentor: fase === "combate" ? detentorRecuperado : null,
-    agindoId, participantes, folegoAntes,
+    agindoId, participantes, folegoAntes, testesTurno,
     logMesaId: idLogValido(b.logMesaId), logSessaoId: idLogValido(b.logSessaoId) };
 }
 
@@ -173,6 +187,7 @@ const fotoDe = (c: FotoCombate): FotoCombate => ({
   agindoId: c.agindoId,
   participantes: c.participantes.map((p) => ({ ...p })),
   folegoAntes: c.folegoAntes ? { ...c.folegoAntes } : null,
+  testesTurno: c.testesTurno ? { ...c.testesTurno } : null,
   logMesaId: c.logMesaId ?? "",
   logSessaoId: c.logSessaoId ?? "",
 });
@@ -195,6 +210,39 @@ export function historicoRodadaAtual(c: Combate, mesaAtualId = c.logMesaId): str
   // Entrada idêntica repetida em seguida é eco de escrita/evento, não
   // dois fatos: o log mostra uma vez (limpa também histórico já gravado).
   return entradas.filter((h, i) => h !== entradas[i - 1]);
+}
+
+/**
+ * Log da sessão/combate inteiro (todas as rodadas), para o log
+ * colapsável flutuante: barra de rolagem alcança as mensagens
+ * mais antigas, mostrando no mínimo as últimas 3 ações. Cada
+ * entrada mantém o selo da rodada ("R2 · ..."). Ao encerrar o
+ * combate o conteúdo é excluído (encerrarCombate), para não
+ * encher o cache.
+ */
+export function historicoSessao(c: Combate, mesaAtualId = c.logMesaId): string[] {
+  if (!c.logSessaoId) return [];
+  if (c.logMesaId && mesaAtualId !== c.logMesaId) return [];
+  const prefixo = `${c.logMesaId}|${c.logSessaoId}|`;
+  const entradas = c.historico.filter((h) => h.startsWith(prefixo))
+    .map((h) => h.slice(prefixo.length));
+  return entradas.filter((h, i) => h !== entradas[i - 1]);
+}
+
+/**
+ * Ícone do tipo da entrada do log (notificação só de texto):
+ * 🎲 rolagem, 💬 talento, ⚔ combate/iniciativa, • demais.
+ * A entrada pode vir com selo de rodada ("R2 · ...").
+ */
+export function iconeLog(entrada: string): string {
+  const texto = entrada.replace(/^R\d+ · /, "");
+  if (/ rolou dano/i.test(texto)) return "💥";
+  if (/ rolou riqueza/i.test(texto)) return "🪙";
+  if (/ rolou (FOR|DES|INT|VON)\b/.test(texto)) return "🎯";
+  if (/ rolou[ :]|^.* rolou$/.test(texto) || texto.includes(" rolou ")) return "🎲";
+  if (texto.includes("mostrou o talento")) return "💬";
+  if (/combate|iniciativa|rodada|agiu|turno|Ameaças|Aliados/i.test(texto)) return "⚔";
+  return "•";
 }
 
 /** Prefixo de entrada só do mestre (talento de Ameaça/oculto): o
@@ -269,6 +317,92 @@ export function contadores(c: Combate, grupo: Grupo) {
   return { podemAgir: doGrupo.filter((p) => !p.agiu).length, total: doGrupo.length };
 }
 
+/**
+ * Roda de bandeiras (0.0.20): iniciativa desconectada do menu, no
+ * centro superior. Em combate só aparece o grupo detentor — quem
+ * pode agir em força cheia, agindo descido com faixa dourada e
+ * quem já agiu semitransparente; ao virar a iniciativa, a roda
+ * troca para o outro grupo. Fora de combate aparece o grupo
+ * escolhido para abrir, para Preparar/Iniciar terem contexto.
+ */
+export function grupoBandeiras(c: Combate, escolhido: Grupo): Grupo {
+  return c.fase === "combate" && c.detentor ? c.detentor : escolhido;
+}
+
+export function participantesBandeiras(
+  c: Combate, escolhido: Grupo,
+  visivelParaMim: (tokenId: string) => boolean,
+): Participante[] {
+  const grupo = grupoBandeiras(c, escolhido);
+  return c.participantes.filter(
+    (p) => p.grupo === grupo && visivelParaMim(p.tokenId));
+}
+
+/** Bandeira menor do desenho aprovado: ~54×92 px. */
+export const LARGURA_BANDEIRA = 54;
+export const ALTURA_BANDEIRA = 92;
+export const ESPACO_BANDEIRAS = 10;
+/** Margens laterais seguras: largura contida longe do menu de
+ *  ferramentas nativo. No topo (0.0.22, pedido do Mestre) as
+ *  bandeiras exploram o limite superior: penduradas encostando
+ *  no topo da tela, sem corte. */
+export const TOPO_BANDEIRAS = 0;
+export const MARGEM_LATERAL_BANDEIRAS = 120;
+/** Largura mínima do conteúdo: título e controles em ícones
+ *  (Passar/Iniciar com texto) cabem sem corte nem rolagem. */
+export const LARGURA_MINIMA_CONTEUDO_BANDEIRAS = 190;
+export const LARGURA_MINIMA_PREPARO_BANDEIRAS = 230;
+
+export interface TamanhoBarraBandeiras {
+  largura: number;
+  altura: number;
+  larguraBandeira: number;
+  alturaBandeira: number;
+  espaco: number;
+}
+
+/**
+ * Tamanho exato do popover da roda (0.0.21): título + bandeiras
+ * + controles + mensagem (+ opções abertas), somando as
+ * alturas reais do CSS — sem barra de rolagem nenhuma, nem
+ * vertical nem horizontal. Com 1 token a barra encolhe para
+ * ele; com muitos, as bandeiras encolhem proporcionalmente
+ * para a fileira caber na largura segura da tela, em vez de
+ * rolar. Sem timer nem animação: o tamanho só muda quando a
+ * quantidade/opções/largura da tela mudam.
+ */
+export function tamanhoBarraBandeiras(
+  quantidade: number, opcoesAbertas: boolean, larguraTela: number,
+  larguraMinimaConteudo = LARGURA_MINIMA_CONTEUDO_BANDEIRAS,
+  preparo = false,
+): TamanhoBarraBandeiras {
+  const segura = Math.max(larguraMinimaConteudo + 20,
+    larguraTela - 2 * MARGEM_LATERAL_BANDEIRAS);
+  const conteudoSeguro = segura - 20;
+  const fileiraNatural = quantidade > 0
+    ? quantidade * LARGURA_BANDEIRA
+      + (quantidade - 1) * ESPACO_BANDEIRAS
+    : 220;
+  const escala = quantidade > 0
+    ? Math.min(1, conteudoSeguro / fileiraNatural) : 1;
+  const larguraBandeira = Math.floor(LARGURA_BANDEIRA * escala);
+  const alturaBandeira = Math.floor(ALTURA_BANDEIRA * escala);
+  const espaco = Math.floor(ESPACO_BANDEIRAS * escala);
+  const fileira = quantidade > 0
+    ? quantidade * larguraBandeira + (quantidade - 1) * espaco
+    : 220;
+  const largura = Math.max(larguraMinimaConteudo, fileira) + 20;
+  // Bandeiras penduradas do topo (padding superior 0): fileira
+  // +6 da descida do agindo, controles à metade 3+16 numa
+  // fileira só (0.0.25), frase das rodadas abaixo dos botões
+  // 2+20, mensagem 2+14, padding inferior 8; opções 6+196.
+  void preparo;
+  const altura = alturaBandeira + 6 + 3 + 16 + 2 + 20
+    + 2 + 14 + 8
+    + (opcoesAbertas ? 6 + 196 : 0);
+  return { largura, altura, larguraBandeira, alturaBandeira, espaco };
+}
+
 /** Indicação visível: elegível do grupo detentor; com agindo, só ele. */
 export function indicacaoVisivel(c: Combate, tokenId: string): boolean {
   if (c.fase !== "combate" || !c.detentor) return false;
@@ -295,6 +429,11 @@ export const ESTILO_CHEVRON_INICIATIVA = {
   cor: "#ffd95e",
   preenchimentoElegivel: "#232733",
   opacidadePreenchimentoElegivel: 0.55,
+  // Halo escuro atrás do chevron (0.0.16): mesmo princípio do
+  // contraste do log/notificação — contorno, sem sombra projetada
+  // e sem fundo — para ler sobre mapa claro e à distância.
+  halo: "#14161c",
+  opacidadeHalo: 0.92,
 } as const;
 
 export interface GeometriaChevronIniciativa {
@@ -314,6 +453,12 @@ export interface GeometriaChevronIniciativa {
   /** Um polígono em pontos relativos à ponta do chevron:
    *  x centrado no token, y para cima negativo. */
   poligonos: { x: number; y: number }[][];
+  /** Polígono do halo: mesmo chevron expandido pela margem,
+   *  desenhado atrás (item local próprio, camada abaixo). */
+  poligonoHalo: { x: number; y: number }[];
+  margemHalo: number;
+  corHalo: string;
+  opacidadeHalo: number;
 }
 
 export function geometriaChevronIniciativa(
@@ -325,17 +470,21 @@ export function geometriaChevronIniciativa(
   const folga = 6 * escala;
   // Mesmo tamanho nos dois estados (v0.12.5), menor que o da
   // v0.12.3 (0,34–0,44 da largura): só o preenchimento muda.
-  const larguraChevron = largura * 0.27;
-  const altura = largura * 0.16;
-  const espessura = largura * 0.075;
+  // 0.0.16: um pouco maior que o 0,27 da v0.12.5 — na captura de
+  // combate à distância o chevron sumia; continua UM só, mesmo
+  // tamanho nos dois estados, sem voltar ao exagero da v0.12.3.
+  const larguraChevron = Math.max(largura * 0.32, 22 * escala);
+  const altura = Math.max(largura * 0.19, 13 * escala);
+  const espessura = Math.max(largura * 0.09, 6 * escala);
+  const margemHalo = Math.max(3 * escala, largura * 0.028);
   const quantidade = 1;
-  const poligono = (baseY: number) => [
-    { x: -larguraChevron / 2, y: baseY - altura },
-    { x: 0, y: baseY },
-    { x: larguraChevron / 2, y: baseY - altura },
-    { x: larguraChevron / 2, y: baseY - altura + espessura },
-    { x: 0, y: baseY - espessura },
-    { x: -larguraChevron / 2, y: baseY - altura + espessura },
+  const poligono = (baseY: number, margem = 0) => [
+    { x: -(larguraChevron / 2 + margem), y: baseY - altura - margem },
+    { x: 0, y: baseY + margem },
+    { x: larguraChevron / 2 + margem, y: baseY - altura - margem },
+    { x: larguraChevron / 2 + margem, y: baseY - altura + espessura + margem },
+    { x: 0, y: baseY - espessura + margem },
+    { x: -(larguraChevron / 2 + margem), y: baseY - altura + espessura + margem },
   ];
   return {
     quantidade,
@@ -352,6 +501,10 @@ export function geometriaChevronIniciativa(
     contorno: ESTILO_CHEVRON_INICIATIVA.cor,
     larguraContorno: Math.max(2, 3 * escala),
     poligonos: [poligono(0)],
+    poligonoHalo: poligono(0, margemHalo),
+    margemHalo,
+    corHalo: ESTILO_CHEVRON_INICIATIVA.halo,
+    opacidadeHalo: ESTILO_CHEVRON_INICIATIVA.opacidadeHalo,
   };
 }
 
@@ -509,7 +662,7 @@ export function iniciarCombate(c: Combate, detentor: Grupo): Combate | null {
     fase: "combate",
     rodada: 1,
     detentor,
-    agindoId: null,
+    agindoId: null, testesTurno: null,
     participantes: c.participantes.map((p) => ({ ...p, agiu: false })),
     logMesaId: c.logMesaId, logSessaoId: c.logSessaoId,
   };
@@ -528,25 +681,27 @@ export function reiniciarCombate(c: Combate): Combate | null {
     fase: emCombate ? "combate" : "preparando",
     rodada: 1,
     detentor,
-    agindoId: null,
+    agindoId: null, testesTurno: null,
     participantes: c.participantes.map((p) => ({ ...p, agiu: false })),
     logMesaId: c.logMesaId, logSessaoId: c.logSessaoId,
   };
   return transitar(c, foto, "Combate reiniciado na rodada 1", undefined, true);
 }
 
-/** Encerrar remove as luzes e sai de combate, sem apagar participantes. */
+/** Encerrar sai de combate sem apagar participantes e EXCLUI o
+ *  conteúdo do log (pedido do Mestre: não encher o cache). */
 export function encerrarCombate(c: Combate): Combate | null {
   if (c.fase === "encerrado") return null;
   const foto: FotoCombate = {
     fase: "encerrado",
     rodada: c.rodada,
     detentor: null,
-    agindoId: null,
+    agindoId: null, testesTurno: null,
     participantes: c.participantes.map((p) => ({ ...p, agiu: false })),
     logMesaId: c.logMesaId, logSessaoId: c.logSessaoId,
   };
-  return transitar(c, foto, "Combate encerrado");
+  const encerrado = transitar(c, foto, "Combate encerrado");
+  return { ...encerrado, historico: [], logSessaoId: "" };
 }
 
 /**
@@ -600,17 +755,77 @@ export function participantesSumidos(
 }
 
 /**
- * Passar: termina o turno e o mesmo grupo continua escolhendo.
- * Perder: termina o turno e o outro grupo escolhe.
- * Se era o último da rodada, a rodada vira sozinha e o detentor da
- * nova rodada segue a resposta dele (passar = grupo dele continua;
- * perder = outro grupo abre). Grupo desejado sem elegível não cria
- * beco: quem ainda pode agir fica com a iniciativa.
+ * Destino automático da iniciativa ao concluir (PDF §1.5): sem
+ * testes ou só sucessos mantém o grupo; qualquer falha entrega
+ * ao outro. `modo` explícito só para compatibilidade/testes.
+ */
+export function modoConcluirAutomatico(c: Combate, tokenId: string): ModoConcluir {
+  const t = c.testesTurno;
+  return t && t.tokenId === tokenId && t.falhas > 0 ? "perder" : "passar";
+}
+
+/**
+ * Registra o resultado de um teste do turno atual. Só conta para
+ * quem está agindo (ou elegível do grupo detentor ainda sem foco,
+ * que passa a ser o agindo); teste de reação fora do turno e de
+ * quem não detém a iniciativa não altera nada (PDF §1.5).
+ */
+export function registrarTesteTurno(
+  c: Combate, tokenId: string, sucesso: boolean,
+): Combate | null {
+  if (c.fase !== "combate" || !c.detentor) return null;
+  const p = participanteDe(c, tokenId);
+  if (!p || p.grupo !== c.detentor || p.agiu) return null;
+  if (c.agindoId !== null && c.agindoId !== tokenId) return null;
+  const anterior = c.testesTurno?.tokenId === tokenId
+    ? c.testesTurno : { tokenId, testes: 0, falhas: 0 };
+  return { ...c, agindoId: tokenId, testesTurno: {
+    tokenId, testes: anterior.testes + 1,
+    falhas: anterior.falhas + (sucesso ? 0 : 1) } };
+}
+
+/** No próprio turno/iniciativa (0.0.11): agindo, ou elegível do
+ *  grupo detentor ainda sem foco (o teste o torna agindo, como em
+ *  registrarTesteTurno). Fora disso é reação/fora do turno. */
+export function noProprioTurno(c: Combate, tokenId: string): boolean {
+  if (c.fase !== "combate" || !c.detentor) return false;
+  const p = participanteDe(c, tokenId);
+  if (!p || p.grupo !== c.detentor || p.agiu) return false;
+  return c.agindoId === null || c.agindoId === tokenId;
+}
+
+/** Custo do Teste de Dificuldade (0.0.12): no próprio turno
+ *  consome 1 PA; fora dele consome primeiro 1 PAr e, sem PAr,
+ *  1 PA (resolve o Chefe, sem PAr próprio). Sem nenhum dos
+ *  dois fora do turno — ou sem PA no turno — retorna null:
+ *  o popup avisa e não rola. */
+export function recursoCustoTeste(
+  c: Combate, tokenId: string, saldos: { pa: number; par: number },
+): "pa" | "par" | null {
+  if (noProprioTurno(c, tokenId)) return saldos.pa > 0 ? "pa" : null;
+  if (saldos.par > 0) return "par";
+  return saldos.pa > 0 ? "pa" : null;
+}
+
+/** PA e PAr esgotados agora (transição, não estado herdado):
+ *  é o gatilho da passagem automática do turno. */
+export function esgotouPaPar(
+  antes: { pa: number; par: number }, depois: { pa: number; par: number },
+): boolean {
+  return (antes.pa > 0 || antes.par > 0) && depois.pa <= 0 && depois.par <= 0;
+}
+
+/**
+ * Concluir o turno (botão Passar ou esgotamento de PA/PAr): o
+ * destino vem dos testes do turno; sem testes, mesmo grupo.
+ * Se era o último da rodada, a rodada vira sozinha e o detentor
+ * da nova rodada segue o mesmo destino. Grupo desejado sem
+ * elegível não cria beco: quem ainda pode agir fica com ela.
  */
 export function concluirTurno(
   c: Combate,
   tokenId: string,
-  modo: ModoConcluir,
+  modo?: ModoConcluir,
   nome = "Token",
   folegoAntes?: FolegoAntes | null,
 ): Combate | null {
@@ -623,8 +838,10 @@ export function concluirTurno(
   foto.participantes = foto.participantes.map((p) =>
     p.tokenId === tokenId ? { ...p, agiu: true } : p);
   foto.agindoId = null;
-  const desejado = modo === "passar" ? atual.grupo : outroGrupo(atual.grupo);
-  const verbo = modo === "passar" ? "passou a iniciativa" : "perdeu a iniciativa";
+  const destino = modo ?? modoConcluirAutomatico(c, tokenId);
+  foto.testesTurno = null;
+  const desejado = destino === "passar" ? atual.grupo : outroGrupo(atual.grupo);
+  const verbo = destino === "passar" ? "passou a iniciativa" : "perdeu a iniciativa";
 
   if (foto.participantes.every((p) => p.agiu)) {
     foto.rodada = Math.min(999, foto.rodada + 1);
@@ -717,7 +934,7 @@ export function prepararParticipantes(
   }
   const aliados = participantes.filter((p) => p.grupo === "aliados").length;
   const foto: FotoCombate = {
-    fase: "preparando", rodada: 1, detentor: null, agindoId: null, participantes,
+    fase: "preparando", rodada: 1, detentor: null, agindoId: null, testesTurno: null, participantes,
     logMesaId: c.logMesaId, logSessaoId: c.logSessaoId,
   };
   return transitar(c, foto,

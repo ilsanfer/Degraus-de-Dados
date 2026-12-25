@@ -1,114 +1,26 @@
 @import "./estilo-editor.css";
 
-/* Painel de iniciativa: v0.7.1 um terço mais estreito (213 px),
-   lista colapsável pela linha divisória, recursos editáveis na linha
-   e log dentro das opções. Vidro escuro translúcido sobre fundo
-   transparente. Blur leve (opção B escolhida pelo Mestre na
-   v0.11.4): fundo .68 + blur(4px) — mantém o ar de vidro sem
-   pagar o reborrar da área inteira a cada quadro (antes .42 +
-   blur(10px), caro durante a animação do Dice+). */
-html, body.painel-iniciativa, body.painel-iniciativa #app { background: transparent !important; }
-body.painel-iniciativa { overflow: hidden; }
-.painel { display:flex; flex-direction:column; height:100vh; box-sizing:border-box;
-  background:rgba(18,18,24,.68); border:1px solid rgba(255,255,255,.18);
-  border-radius:12px; box-shadow:0 4px 18px rgba(0,0,0,.30); overflow:hidden;
-  backdrop-filter:blur(4px) saturate(1.1); -webkit-backdrop-filter:blur(4px) saturate(1.1);
-  text-shadow:0 1px 3px rgba(0,0,0,.6); }
-/* Colapsado: só o topo, sem área vazia enquanto o popover encolhe. */
-.painel.lista-colapsada { height:auto; }
-.topo { flex:0 0 auto; padding:6px 6px 5px; background:rgba(255,255,255,.04); }
-/* Grade proporcional aos 213 px: nenhuma largura herdada dos 320 px.
-   Interno útil = 201 px; toda linha fecha a grade, sem espaço morto. */
-.titulo { display:grid; grid-template-columns:minmax(0,1fr) 26px; align-items:start; gap:4px; }
-.titulo-textos { display:flex; flex-direction:column; gap:0; min-width:0;
-  font-size:12px; font-weight:800; line-height:1.25; }
-.nome-plugin { min-width:0; overflow-wrap:anywhere; }
-.estado-combate { min-width:0; font-size:11px; font-weight:600;
-  color:#e2d9ff; overflow-wrap:anywhere; }
-button.controle.fechar { width:26px; min-height:26px; padding:0; }
-/* 6 colunas iguais: preparando = segmentado(4)+Iniciar(2) /
-   Preparar(3)+3 ícones; combate = Preparar(3)+3 ícones. */
-.controles { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; margin-top:6px; }
-.acoes-turno { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px; margin-top:4px; }
+/* Painel das guias Ficha | Bastidores | Dados. A iniciativa
+   saiu do menu em 0.0.20 (roda de bandeiras no centro
+   superior, CSS próprio). Vidro escuro translúcido, blur leve
+   (opção B do Mestre, v0.11.4): fundo .68 + blur(4px). */
+html, body.painel-plugin, body.painel-plugin #app { background: transparent !important; }
+body.painel-plugin { overflow: hidden; }
 button.controle { min-width:0; min-height:26px; padding:2px 3px; font-size:11px; font-weight:700;
   line-height:1.15; cursor:pointer; color:#fff; background:rgba(255,255,255,.08);
   border:1px solid rgba(255,255,255,.22); border-radius:8px; }
 button.controle:hover:not(:disabled) { background:rgba(255,255,255,.18); }
 button.controle:disabled { opacity:.38; cursor:default; }
 button.controle.principal { background:rgba(91,62,168,.65); border-color:rgba(160,130,240,.7); }
-button.controle.iniciar { grid-column:span 2; white-space:nowrap; }
-button.controle.preparar { grid-column:span 3; white-space:nowrap; }
-button.controle.passar { background:rgba(46,160,90,.45); border-color:rgba(120,255,180,.5);
-  font-size:10.5px; white-space:nowrap; }
-button.controle.perder { background:rgba(180,50,60,.45); border-color:rgba(255,150,150,.5);
-  font-size:10.5px; white-space:nowrap; }
-button.controle.icone { padding:2px 0; font-size:13px; }
-.segmentado { grid-column:span 4; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-  border:1px solid rgba(255,255,255,.22); border-radius:8px; overflow:hidden; }
-button.segmento { min-width:0; min-height:26px; padding:2px 0; font-size:11px; font-weight:700;
-  cursor:pointer; color:#e2d9ff; background:transparent; border:0; white-space:nowrap; }
-button.segmento.ativo { background:rgba(255,209,102,.9); color:#241640; }
-button.segmento:disabled { opacity:.38; cursor:default; }
-.dica-turno { margin-top:5px; padding-bottom:2px; font-size:11px; line-height:1.35; color:#e2d9ff; overflow-wrap:anywhere; }
 .mensagem { margin-top:5px; font-size:11px; line-height:1.3; color:#ffd166; overflow-wrap:anywhere; }
-/* Linha divisória colapsável entre o topo (agindo) e a lista. */
-button.divisor-lista { flex:0 0 auto; display:flex; align-items:center; gap:6px;
-  width:100%; padding:3px 6px; cursor:pointer; background:transparent; border:0; }
-.divisor-linha { flex:1; height:1px; background:rgba(255,255,255,.28); }
-.divisor-seta { font-size:11px; font-weight:800; color:#e2d9ff; line-height:1; }
-button.divisor-lista:hover .divisor-linha { background:rgba(255,209,102,.7); }
-/* min-height:0 é ESSENCIAL (v0.10.2): sem ele, item flex não encolhe
-   abaixo do conteúdo — a lista crescia até a altura total, estourava
-   o painel (overflow:hidden cortava) e a rolagem parava antes do
-   log no fim do menu. Folga embaixo para a última entrada respirar. */
-.lista-combate { flex:1; min-height:0; overflow-y:auto; padding:0 6px 14px; scrollbar-width:thin; scroll-padding-top:28px; scroll-padding-bottom:14px; }
-.lista-combate[hidden] { display:none; }
-.grupo { margin-top:6px; }
-.grupo h2 { position:sticky; top:0; z-index:3; display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px;
-  margin:0; padding:4px 2px; font-size:11.5px; text-transform:uppercase; letter-spacing:.05em;
-  background:rgba(18,18,24,.92); color:#f0eaff; box-shadow:0 3px 6px rgba(0,0,0,.35); }
-.grupo.detem h2 { color:#ffd166; }
-.contador { font-size:10.5px; font-weight:600; text-transform:none; letter-spacing:0; color:#cfc3ee; }
-.selo { font-size:9.5px; font-weight:800; text-transform:none; letter-spacing:0;
-  padding:1px 5px; border-radius:7px; background:rgba(255,209,102,.9); color:#241640; }
-/* Retrato | nome+estado (tudo que sobra) | mover | remover. */
-.linha-participante { display:grid; grid-template-columns:20px minmax(0,1fr) 20px 20px;
-  align-items:center; gap:3px 4px; padding:4px;
-  border-radius:8px; cursor:pointer; border:1px solid transparent; }
-.linha-participante.sem-acoes { grid-template-columns:20px minmax(0,1fr); }
-.linha-participante:hover { background:rgba(255,255,255,.06); }
-.linha-participante.selecionado { border-color:rgba(255,209,102,.65); background:rgba(255,209,102,.08); }
-.linha-participante.estado-ja-agiu { opacity:.5; }
-.linha-participante.estado-agindo { background:rgba(255,209,102,.13); }
 .retrato { width:20px; height:20px; border-radius:50%; object-fit:cover;
   background:rgba(42,26,74,.6); border:1px solid rgba(255,255,255,.25); }
 .retrato-letra { display:flex; align-items:center; justify-content:center;
   font-size:11px; font-weight:800; color:#ffd166; }
-/* Nome e estado na mesma linha fluida: nome inteiro, sem reticências,
-   quebrando só quando o nome realmente não cabe. */
-.nome-bloco { min-width:0; display:flex; flex-wrap:wrap; align-items:baseline; gap:0 5px; }
-.nome-bloco .nome { font-size:11.5px; font-weight:600; line-height:1.25;
-  overflow-wrap:anywhere; }
-.linha-participante .estado { font-size:10px; color:#e2d9ff; line-height:1.25; white-space:nowrap; }
-.estado-pode-agir .estado, .estado-agindo .estado { color:#ffd166; font-weight:800; }
-button.mini { width:20px; height:20px; padding:0; font-size:12px; font-weight:800;
-  cursor:pointer; color:#fff; background:rgba(255,255,255,.08);
-  border:1px solid rgba(255,255,255,.20); border-radius:7px; }
-button.mini:hover { background:rgba(255,255,255,.20); }
 .vazio { font-size:11.5px; color:#cfc3ee; padding:2px 4px; }
 .vazio.grande { font-size:11.5px; line-height:1.45; padding:6px 4px; }
-.opcoes { margin-top:8px; border-top:1px solid rgba(255,255,255,.14); padding-top:6px; }
-.opcoes summary { font-size:11.5px; font-weight:800; cursor:pointer; color:#e2d9ff; }
-.opcoes p { margin-top:5px; font-size:11px; line-height:1.4; }
-.opcoes-botoes { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px; margin-top:6px; }
-.opcoes-botoes button.controle { font-size:10.5px; padding:4px 3px; }
-.oculto { font-size:10px; opacity:.85; }
-
-/* Recursos editáveis na linha: PV e PM em linhas próprias de largura
-   total (rótulo, −, trilha larga com o número, +) e PA/PAr lado a
-   lado embaixo — legível em 213 px, sem caixa apertada. */
-.recursos-linha { grid-column:1 / -1; display:grid; grid-template-columns:minmax(0,1fr);
-  gap:3px; }
+/* Recursos editáveis na ficha: PV/PM com trilha e número,
+   PA/PAr como pips. */
 .mini-recurso { display:grid; grid-template-columns:20px 16px minmax(0,1fr) 16px;
   align-items:center; gap:3px; min-width:0; }
 button.mini-passo { width:16px; height:16px; padding:0; cursor:pointer;
@@ -122,14 +34,13 @@ button.mini-passo:disabled { opacity:.35; cursor:default; }
 .mini-preenchimento.pv { background:#e5484d; }
 .mini-preenchimento.pm { background:#3e8bff; }
 input.mini-valor { position:relative; z-index:1; width:100%; min-width:0; height:16px; padding:0 2px;
-  font-size:10.5px; font-weight:800; text-align:center; color:#fff;
+  box-sizing:border-box; line-height:16px; vertical-align:middle;
+  font-size:9.5px; font-weight:800; text-align:center; color:#fff;
   background:transparent; border:0; text-shadow:0 1px 3px rgba(0,0,0,.9);
   cursor:text; -webkit-user-select:text; user-select:text; }
 input.mini-valor:focus { outline:2px solid rgba(255,255,255,.85); outline-offset:-2px;
   background:rgba(0,0,0,.45); }
 input.mini-valor:disabled { cursor:default; }
-.linha-pips { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-  align-items:center; gap:6px; }
 .mini-pips { display:flex; align-items:center; gap:3px; min-width:0; }
 .mini-rotulo { flex:0 0 auto; font-size:10px; font-weight:800; color:#e2d9ff; }
 button.mini-pip { flex:0 0 auto; width:11px; height:11px; padding:0; cursor:pointer; border-radius:50%;
@@ -138,37 +49,29 @@ button.mini-pip:disabled { cursor:default; opacity:.7; }
 button.mini-pip.aceso.pa { background:#f59e0b; border-color:#f59e0b; }
 button.mini-pip.aceso.par { background:#22c55e; border-color:#22c55e; }
 
-/* Log dentro do menu, colapsado nas opções do plugin. */
-.log-interno { margin-top:6px; }
-.log-interno summary { font-size:11.5px; font-weight:800; cursor:pointer; color:#e2d9ff; }
-.log-lista { max-height:120px; overflow-y:auto; margin:4px 0 0; padding:0 0 4px 15px;
-  font-size:11px; line-height:1.5; color:#e8e2ff; scrollbar-width:thin; }
-.log-vazio { color:#cfc3ee; list-style:none; margin-left:-15px; }
-
-/* Etapa 3: guias Ficha | Iniciativa | Bastidores. A iniciativa mantém
-   213 px e o layout consolidado; ficha/bastidores expandem o painel. */
+/* Guias Ficha | Bastidores | Dados. A iniciativa saiu do menu
+   em 0.0.20 (roda de bandeiras no centro superior); Dados tem
+   260 px, ficha/bastidores expandem o painel. */
 .painel-shell { display:flex; flex-direction:column; height:100vh; box-sizing:border-box;
   background:rgba(18,18,24,.68); border:1px solid rgba(255,255,255,.18);
   border-radius:12px; box-shadow:0 4px 18px rgba(0,0,0,.30); overflow:hidden;
   backdrop-filter:blur(4px) saturate(1.1); -webkit-backdrop-filter:blur(4px) saturate(1.1);
   text-shadow:0 1px 3px rgba(0,0,0,.6); }
-.guias { flex:0 0 auto; display:grid; grid-template-columns:1fr 1fr 1.15fr; gap:3px;
-  padding:4px; background:rgba(255,255,255,.05); }
-.guias button { min-height:26px; padding:2px 3px; font-size:11.5px; font-weight:700;
+/* Solução A do Mestre (0.0.17): ele recusou ícones e
+   reticências — painel estreito mais largo (260 px) e nomes
+   inteiros em todos os painéis, sem ícones de guia. Colunas
+   proporcionais ao nome: Ficha/Dados estreitas, Bastidores
+   larga, fonte legível sem corte. */
+.guias { flex:0 0 auto; display:grid;
+  grid-template-columns:.72fr 1.28fr .72fr; gap:2px;
+  padding:4px 3px; background:rgba(255,255,255,.05); }
+.guias button { min-height:26px; min-width:0; padding:2px 1px; font-size:12px; font-weight:700;
+  white-space:nowrap;
   cursor:pointer; color:#e2d9ff; background:transparent;
   border:1px solid transparent; border-radius:8px; }
 .guias button.ativa { background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.25); color:#fff; }
 .guia-conteudo { flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; }
-/* Um rolador só na iniciativa (v0.11.1): guia E lista rolando
-   brigavam — qualquer arredondamento fazia a guia capturar a roda
-   e a lista parecer travada antes do log no fim. Quem rola é a
-   .lista-combate (flex:1; min-height:0); a cadeia shell 100vh >
-   guia flex:1/min-height:0 > painel height:100%/min-height:0 >
-   lista está completa. Ficha/Bastidores mantêm a rolagem da guia. */
-#guia-iniciativa { overflow:hidden; }
 .guia-conteudo[hidden] { display:none; }
-.guia-conteudo .painel { height:100%; min-height:0; background:transparent; border:0;
-  border-radius:0; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; }
 .ficha, .bastidores { padding:9px 9px 16px; } /* folga no fim da rolagem (v0.10.2) */
 .ficha-campo { width:100%; box-sizing:border-box; margin-top:4px; padding:6px 7px;
   font:inherit; font-size:12px; color:#fff; background:rgba(20,16,36,.55);
@@ -191,18 +94,16 @@ textarea.ficha-campo.notas { min-height:90px; }
 .escolha-2 button:disabled, .escolha-4 button:disabled { opacity:.38; cursor:default; }
 .ficha-acoes { display:flex; justify-content:space-between; gap:8px; margin-top:10px; }
 .ficha-acoes .controle { padding:6px 14px; }
-.ficha-cabecalho { display:flex; gap:10px; align-items:center; }
+.ficha-cabecalho { display:flex; gap:8px; align-items:center; }
 .ficha-token { width:44px; height:44px; flex:none; border-radius:50%; object-fit:cover;
   background:rgba(42,26,74,.6); }
 .ficha-token-letra { display:flex; align-items:center; justify-content:center;
   font-size:16px; font-weight:800; color:#ffd166; }
-.ficha-identidade { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.ficha-identidade { flex:1; min-width:0; display:flex; flex-direction:column; }
 .ficha-nome { width:100%; padding:1px 2px; font:inherit; font-size:16px; font-weight:800;
-  color:#fff; background:transparent; border:0; border-bottom:1px solid transparent;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  color:#fff; background:transparent; border:0; border-bottom:1px solid transparent; }
 .ficha-nome:focus { outline:none; border-bottom-color:rgba(255,209,102,.7); }
-.ficha-identidade .sub { font-size:11.5px; color:#cfc3ee; line-height:1.35;
-  overflow-wrap:normal; word-break:normal; hyphens:none; }
+.ficha-identidade .sub { font-size:11px; color:#cfc3ee; overflow-wrap:anywhere; }
 .ficha-nivel { flex:none; text-align:center; border:1px solid rgba(255,255,255,.22);
   border-radius:9px; padding:3px 7px; }
 .ficha-nivel b { font-size:15px; }
@@ -211,6 +112,9 @@ textarea.ficha-campo.notas { min-height:90px; }
   background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:6px; }
 .ficha-recursos { display:grid; gap:4px; margin-top:8px; }
 .ficha-recursos .mini-recurso { grid-template-columns:24px 18px minmax(0,1fr) 18px; }
+/* PA e PAr em linha, lado a lado (0.0.25): sem isto os
+   .mini-pips (flex) empilhavam um embaixo do outro. */
+.linha-pips { display:flex; align-items:center; gap:14px; }
 .ficha-atributos { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-top:8px; }
 .ficha-atributo { border:1px solid rgba(255,255,255,.20); border-radius:9px;
   text-align:center; padding:4px 2px; }
@@ -250,7 +154,7 @@ button.iconbtn:disabled { opacity:.35; cursor:default; }
 .resumo-calc div { border:1px solid rgba(255,255,255,.20); border-radius:9px;
   text-align:center; padding:5px 1px; font-size:10px; color:#cfc3ee; }
 .resumo-calc b { display:block; font-size:14px; color:#fff; }
-.riqueza-linha { display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center;
+.riqueza-linha { display:grid; grid-template-columns:1fr auto auto; gap:8px; align-items:center;
   border:1px solid rgba(255,255,255,.18); border-radius:9px; padding:5px 8px;
   margin-top:4px; font-size:12px; }
 .riqueza-linha small { display:block; font-size:10px; color:#cfc3ee; }
@@ -269,13 +173,75 @@ button.iconbtn:disabled { opacity:.35; cursor:default; }
 /* v0.10.0: RP, descrição e notas em lista */
 textarea.ficha-campo.rp { min-height:30px; margin-bottom:6px; }
 textarea.ficha-campo.notas { min-height:56px; }
-/* Rolagem de atributo: pergunta do conjunto colada à linha de
-   atributos (ocupa a largura toda, logo abaixo dos 4), sem barra
-   Dice+ própria na ficha. */
+/* Menu de rolagem: os dados do seletor só aparecem ao clicar
+   para rolar (atributo hoje, macros amanhã), colado à linha de
+   atributos; fechar/cancelar/rolar some com o menu. Botões por
+   degrau nas cores do degradê, número preto, selo de quantidade
+   e botãozinho − para tirar no toque. Sem sombra. */
 .rolagem-atributo { grid-column:1 / -1; display:flex; flex-wrap:wrap;
   gap:6px; align-items:center; border:1px solid rgba(255,209,102,.45);
-  border-radius:9px; padding:5px 7px; background:rgba(255,209,102,.06); }
-.rolagem-rotulo { font-size:11.5px; font-weight:700; color:#ffe9a8; }
-.rolagem-atributo .ficha-campo { flex:1; min-width:70px; margin-top:0; }
+  border-radius:9px; padding:7px 8px; background:rgba(255,209,102,.06); }
+.rolagem-rotulo { flex-basis:100%; font-size:11.5px; font-weight:700;
+  color:#ffe9a8; }
+.seletor-dados { flex-basis:100%; display:flex; gap:8px;
+  justify-content:space-between; padding:6px 2px 2px; }
+.seletor-dado { position:relative; }
+.seletor-forma { width:52px; height:52px; border:none; cursor:pointer;
+  color:#000; font-weight:900; font-size:17px; display:flex;
+  align-items:center; justify-content:center; padding:0; }
+.seletor-forma:disabled { opacity:.55; cursor:default; }
+.forma-d4 { clip-path:polygon(50% 0,100% 100%,0 100%); padding-top:17px; }
+.forma-d6 { border-radius:10px; }
+.forma-d8 { clip-path:polygon(50% 0,100% 38%,82% 100%,18% 100%,0 38%); }
+.forma-d10 { clip-path:polygon(50% 0,95% 30%,80% 90%,50% 100%,20% 90%,5% 30%); }
+.forma-d12 { clip-path:polygon(50% 0,93% 25%,100% 65%,75% 100%,25% 100%,0 65%,7% 25%); }
+.seletor-selo { position:absolute; top:-7px; right:-3px; min-width:20px;
+  height:20px; border-radius:999px; background:#ffd95e; color:#241a00;
+  font-weight:800; font-size:12px; display:flex; align-items:center;
+  justify-content:center; border:2px solid #181820; pointer-events:none; }
+.seletor-tirar { position:absolute; bottom:-7px; right:-3px; width:20px;
+  height:20px; border-radius:999px; border:2px solid #181820;
+  background:#2a2e38; color:#eee; font-size:13px; line-height:1;
+  cursor:pointer; padding:0; }
+.seletor-dica { flex-basis:100%; font-size:11px; color:#cfd3dc;
+  text-align:center; }
+.seletor-previa { flex:1; font-size:13px; }
 .rolagem-resultado { flex-basis:100%; margin:0; font-size:12.5px;
   color:#ffe9a8; overflow-wrap:anywhere; }
+
+
+/* Guia Dados: rolagem avulsa, seletor aparente, estreita como a
+   Iniciativa — dados menores para os cinco caberem em 260 px. */
+.guia-dados { display:flex; flex-wrap:wrap; gap:7px; align-items:center;
+  padding:9px; }
+.guia-dados .seletor-dados { gap:5px; padding:6px 0 2px; }
+.guia-dados .seletor-forma { width:34px; height:34px; font-size:13px; }
+.guia-dados .forma-d4 { padding-top:11px; }
+.dados-modificador { flex-basis:100%; display:flex; gap:8px;
+  align-items:center; justify-content:center; font-size:12.5px; }
+.guia-dados .controle.principal { flex:1; }
+
+/* Macros no talento (0.0.18): chips no corpo do texto e menu
+   + Macro intuitivo, sem fórmula. */
+.talento-texto-macros { font-size: 13px; line-height: 1.9; margin-top: 6px; }
+.macro-chip { display: inline-block; padding: 2px 10px; border-radius: 999px;
+  border: 0; font-size: 12px; font-weight: 800; color: #fff; cursor: pointer;
+  vertical-align: middle; }
+.macro-pm { background: #274b8f; }
+.macro-teste { background: #7a4b12; }
+.macro-dano { background: #8f2727; }
+.macro-comum { background: #3a3f4d; }
+.macro-menu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;
+  align-items: center; }
+.macro-mais { background: #ffd95e; color: #222; border: 0; border-radius: 9px;
+  padding: 6px 10px; font-weight: 800; cursor: pointer; }
+.macro-opcoes { display: inline-flex; flex-wrap: wrap; gap: 6px;
+  align-items: center; }
+.macro-opcoes[hidden] { display: none; }
+.macro-opcoes button, .macro-opcoes select { background: #2c303c; color: #eee;
+  border: 1px solid rgba(255,255,255,.25); border-radius: 9px;
+  padding: 6px 8px; font-size: 12px; font-weight: 700; }
+.chip-vantagem { background: #1d5c38; color: #fff; }
+.chip-desvantagem { background: #6e2434; color: #fff; }
+.chip-vantagem button, .chip-desvantagem button { background: transparent; border: 0; color: #fff;
+  cursor: pointer; font-weight: 800; }

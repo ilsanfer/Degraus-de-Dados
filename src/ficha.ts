@@ -52,6 +52,10 @@ export interface Ficha {
   profissao: string;
   atributos: Atributos;
   exaustao: number;
+  /** ⭐ Vantagem marcada: sucesso crítico do macro (0.0.19). */
+  vantagem: boolean;
+  /** Desvantagem marcada: falha crítica do macro (0.0.19). */
+  desvantagem: boolean;
   talentos: Talento[];
   equipamentos: Equipamento[];
   riquezas: Record<number, DadoRiqueza>;
@@ -159,6 +163,8 @@ export function compactarFicha(f: Ficha): Record<string, unknown> {
   }
   if (Object.keys(atributos).length) saida.atributos = atributos;
   if (f.exaustao) saida.exaustao = f.exaustao;
+  if (f.vantagem) saida.vantagem = true;
+  if (f.desvantagem) saida.desvantagem = true;
   if (f.talentos.length) {
     saida.talentos = f.talentos.map((t) => ({
       id: t.id,
@@ -223,6 +229,8 @@ export function normalizarFicha(bruto: unknown): Ficha | null {
     profissao: texto(f.profissao),
     atributos,
     exaustao: inteiro(f.exaustao, 0, 0, 99),
+    vantagem: f.vantagem === true && f.desvantagem !== true,
+    desvantagem: f.desvantagem === true,
     talentos: Array.isArray(f.talentos) ? f.talentos.slice(0, 60).map((t) => ({
       id: texto(t?.id) || novoId("talento"),
       nome: texto(t?.nome), texto: texto(t?.texto),
@@ -373,6 +381,8 @@ export function fichaDaCriacao(e: EscolhasCriacao): Ficha {
     profissao: e.profissao,
     atributos: { ...e.atributos },
     exaustao: 0,
+    vantagem: false,
+    desvantagem: false,
     talentos: Array.from(
       { length: talentosNoNivel(e.tipo, e.categoria, e.nivel) },
       () => ({ id: novoId("talento"), nome: "", texto: "" })),
@@ -457,6 +467,23 @@ export function podeAcessarFicha(
   if (!token.visible) return false;
   if (donoId !== null) return donoId === quem.id;
   return token.createdUserId === quem.id;
+}
+
+/** Ficha segue a seleção (0.0.11): selecionar UM token acessível
+ *  troca a ficha exibida para a dele (mestre administra vários).
+ *  Seleção em grupo/múltipla ou vazia mantém a última, para evitar
+ *  conflito; se a última sumiu/perdeu acesso, cai para o primeiro
+ *  acessível. `acessiveis` já vem filtrado por podeAcessarFicha:
+ *  selecionar token alheio nunca dá acesso à ficha dele. */
+export function tokenFichaSeguindoSelecao(
+  atual: string | null,
+  selecao: string[] | undefined,
+  acessiveis: string[],
+): string | null {
+  const conjunto = new Set(acessiveis);
+  if (selecao?.length === 1 && conjunto.has(selecao[0])) return selecao[0];
+  if (atual && conjunto.has(atual)) return atual;
+  return acessiveis[0] ?? null;
 }
 
 /* ---- Duplicar token (v0.10.0) ---- */

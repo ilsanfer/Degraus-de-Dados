@@ -12,10 +12,11 @@ describe("versão única em todos os lugares", () => {
     expect(pkg.version).toBe(VERSAO);
     expect(manifest.background_url).toContain(`?v=${VERSAO}`);
     expect(manifest.action.popover).toContain(`?v=${VERSAO}`);
-    // Popover da ação alinhado ao painel customizado: 360×600 no
-    // manifest fazia o menu nascer largo/alto e opaco no reteste.
     expect(manifest.action.width).toBe(LARGURA_PAINEL);
     expect(manifest.action.height).toBeLessThan(600);
+    // Identidade principal: nada de "(proto rolador)" na v0.13.0.
+    expect(manifest.name).toBe("Degraus de Dados");
+    expect(JSON.stringify(manifest)).not.toContain("proto");
   });
 
   it("versão de todo manifest publicado cabe em 16 caracteres", () => {

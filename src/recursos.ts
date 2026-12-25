@@ -68,6 +68,17 @@ export function aplicarEntrada(r: Recursos, recurso: Recurso, entrada: string): 
   return null;
 }
 
+/** Dano aplicado no PV (0.0.19): desconta da fonte única sem
+ *  passar de 0; devolve antes/depois para o log. */
+export function aplicarDanoPv(r: Recursos, dano: number) {
+  const pvAntes = r.pv;
+  const recursos = normalizar({
+    ...r, pv: Math.max(0, r.pv - Math.max(0, Math.round(dano))),
+  });
+  return { recursos, pvAntes, pvDepois: recursos.pv,
+    aplicado: pvAntes - recursos.pv };
+}
+
 export function ajustar(r: Recursos, recurso: Recurso, delta: number): Recursos {
   return normalizar({ ...r, [recurso]: clamp(r[recurso] + delta, r[MAX[recurso]] as number) });
 }
@@ -277,4 +288,14 @@ export function editorPrecisaReposicionar(
     || Math.abs(atual.y - anterior.y) > 0.5
     || Math.abs(atual.escalaX - anterior.escalaX) > 0.001
     || Math.abs(atual.escalaY - anterior.escalaY) > 0.001;
+}
+
+/** Custo do Teste de Dificuldade (0.0.12): desconta da fonte
+ *  única o recurso escolhido (PA no turno; fora dele PAr
+ *  primeiro, depois PA); sem o recurso retorna null. */
+export function consumirCustoTeste(
+  r: Recursos, recurso: "pa" | "par",
+): Recursos | null {
+  if (r[recurso] <= 0) return null;
+  return normalizar({ ...r, [recurso]: r[recurso] - 1 });
 }

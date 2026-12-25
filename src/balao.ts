@@ -1,0 +1,104 @@
+import OBR from "@owlbear-rodeo/sdk";
+import "./estilo-mesa.css";
+import { CANAL_UI } from "./constantes";
+import { macrosDoTexto, rotuloMacro, segmentosTalento } from "./macros";
+
+/**
+ * Balão de talento estilizado (0.0.18): popover HTML ancorado
+ * sobre o token (o fundo calcula a posição de tela), persiste
+ * até fechar no × — não some sozinho. Chips de macro no corpo
+ * do texto são clicáveis aqui e na ficha. O mesmo popover
+ * serve à barra de seleção de alvos do teste e à pergunta do
+ * crítico (vantagem/desvantagem ou maximizar dano), um modo por vez.
+ */
+const parametros = new URLSearchParams(location.search);
+const modo = parametros.get("modo") ?? "balao";
+const tokenId = parametros.get("token") ?? "";
+const titulo = parametros.get("titulo") ?? "Talento";
+const texto = parametros.get("texto") ?? "";
+const app = document.getElementById("app")!;
+
+const escapar = (s: string) => s.replace(/[&<>\"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[c]!));
+
+const enviar = (dados: Record<string, unknown>) =>
+  OBR.broadcast.sendMessage(CANAL_UI, dados, { destination: "LOCAL" })
+    .catch(() => undefined);
+
+function desenharBalao() {
+  const macros = macrosDoTexto(texto);
+  const corpo = segmentosTalento(texto).map((seg) =>
+    seg.tipo === "texto" ? escapar(seg.texto)
+      : `<button class="macro-chip macro-${seg.macro.tipo}"
+          data-macro="${seg.indice}" title="Executar macro">${
+          escapar(rotuloMacro(seg.macro))}</button>`).join("");
+  app.innerHTML = `<div class="balao-talento" role="dialog"
+      aria-label="Talento ${escapar(titulo)}">
+    <div class="balao-nome">${escapar(titulo)}</div>
+    <button class="balao-fechar" data-fechar aria-label="Fechar balão">×</button>
+    <div class="balao-texto">${corpo}</div>
+  </div>`;
+  app.querySelector("[data-fechar]")?.addEventListener("click", () =>
+    void enviar({ tipo: "balao-fechar", tokenId }));
+  app.querySelectorAll<HTMLButtonElement>("[data-macro]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const indice = Number(b.dataset.macro);
+      void enviar({
+        tipo: "macro-executar", tokenId, macro: macros[indice],
+        indice, macros, talentoNome: titulo,
+      });
+    }));
+}
+
+function desenharAlvos() {
+  const quantidade = Number(parametros.get("quantidade")) || 0;
+  const nomes = parametros.get("nomes") ?? "";
+  app.innerHTML = `<div class="balao-talento balao-barra" role="dialog"
+      aria-label="Selecionar alvos do teste">
+    <div class="balao-nome">🎯 Alvos do teste</div>
+    <div class="balao-texto">Clique nos tokens da mesa (Shift para
+      vários). ${quantidade
+        ? `Selecionados: <b>${escapar(nomes)}</b>`
+        : "Nenhum alvo ainda."}</div>
+    <div class="balao-acoes">
+      <button data-cancelar>Cancelar</button>
+      <button class="balao-principal" data-resolver
+        ${quantidade ? "" : "disabled"}>Resolver ${quantidade || ""}</button>
+    </div>
+  </div>`;
+  app.querySelector("[data-cancelar]")?.addEventListener("click", () =>
+    void enviar({ tipo: "macro-alvos-cancelar" }));
+  app.querySelector("[data-resolver]")?.addEventListener("click", () =>
+    void enviar({ tipo: "macro-alvos-resolver" }));
+}
+
+function desenharCritico() {
+  const grau = parametros.get("grau") ?? "";
+  const nome = parametros.get("nome") ?? "Token";
+  const sucesso = grau === "sucesso-critico";
+  app.innerHTML = `<div class="balao-talento balao-barra" role="dialog"
+      aria-label="Escolha do crítico">
+    <div class="balao-nome" style="color:${sucesso ? "#90caf9" : "#ff8a80"}">
+      ${sucesso ? "SUCESSO CRÍTICO" : "FALHA CRÍTICA"} · ${escapar(nome)}</div>
+    <div class="balao-acoes">
+      ${sucesso
+        ? `<button data-escolha="vantagem">⭐ Vantagem</button>`
+        : `<button data-escolha="desvantagem">🔻 Desvantagem</button>`}
+      <button data-escolha="maximizar">💥 Maximizar dano</button>
+    </div>
+  </div>`;
+  app.querySelectorAll<HTMLButtonElement>("[data-escolha]").forEach((b) =>
+    b.addEventListener("click", () =>
+      void enviar({ tipo: "macro-critico-escolha",
+        escolha: b.dataset.escolha })));
+}
+
+function desenhar() {
+  if (modo === "alvos") desenharAlvos();
+  else if (modo === "critico") desenharCritico();
+  else desenharBalao();
+}
+
+OBR.onReady(desenhar);
+desenhar();

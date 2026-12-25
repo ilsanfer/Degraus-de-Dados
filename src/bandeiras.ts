@@ -1,0 +1,319 @@
+import OBR, { type Item } from "@owlbear-rodeo/sdk";
+import "./estilo-bandeiras.css";
+import {
+  CANAL_UI, CHAVE_FICHA, CHAVE_INICIATIVA, CHAVE_RECURSOS,
+} from "./constantes";
+import {
+  ROTULO_ESTADO, agindoEfetivo, contadores, estadoParticipante,
+  grupoBandeiras, normalizarCombate, participantesBandeiras,
+  LARGURA_MINIMA_CONTEUDO_BANDEIRAS,
+  LARGURA_MINIMA_PREPARO_BANDEIRAS, podeComandar,
+  podeVerParticipante, podeVerRecursos, rotuloGrupo,
+  tamanhoBarraBandeiras, type Combate, type Grupo,
+} from "./iniciativa";
+import { fracao, normalizar, type Recursos } from "./recursos";
+import { exporContadoresConsole, textoContadores } from "./contadores";
+
+/**
+ * Roda de bandeiras da iniciativa (0.0.20): popover próprio no
+ * centro superior, desconectado do menu. Só o grupo detentor
+ * aparece — pode agir em força cheia, agindo descido com faixa
+ * dourada, já agiu semitransparente; ao virar a iniciativa a
+ * roda troca de grupo. Todas as informações da antiga guia
+ * Iniciativa vivem aqui (grupo, rodada, contagem, recursos nas
+ * bandeiras e controles abaixo), exceto o cabeçalho das guias,
+ * que ficou no painel. Oculto/ameaça: bandeira só do mestre.
+ *
+ * Leveza: este contexto só desenha e manda intenções ao fundo
+ * (CANAL_UI), que executa revalidando permissão sobre o estado
+ * fresco — sem importar combate/ficha aqui. Sem timer de
+ * animação: redesenha só em evento, com HTML idêntico ignorado
+ * (retratos não piscam) e tamanho avisado só quando muda.
+ */
+const app = document.getElementById("app")!;
+let grupoEscolhido: Grupo = "aliados";
+let opcoesAbertas = false;
+// Fileira de controles recolhível (0.0.24): recolher mantém
+// as bandeiras e lembra o estado na sessão.
+let controlesRecolhidos = (() => {
+  try {
+    return sessionStorage.getItem("degraus-controles-recolhidos") === "1";
+  } catch { return false; }
+})();
+let mensagem = "";
+let ultimoHtml = "";
+let ultimoTamanho = "";
+
+const escapar = (s: string) => s.replace(/[&<>"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[c]!));
+
+function acao(nome: string, extra: Record<string, unknown> = {}) {
+  void OBR.broadcast.sendMessage(CANAL_UI,
+    { tipo: "bandeiras-acao", acao: nome, ...extra },
+    { destination: "LOCAL" }).catch(() => undefined);
+}
+
+const ICONE_OCULTO = `<span class="oculto" role="img" aria-label="Oculto para os jogadores" title="Oculto para os jogadores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.4 10.4 0 0 1 12 5c7 0 10 7 10 7a13.2 13.2 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 7 10 7a9.7 9.7 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg></span>`;
+
+function recursosDoToken(token: Item | undefined): Recursos | null {
+  const bruto = token?.metadata[CHAVE_RECURSOS] as
+    Partial<Recursos> | undefined;
+  return bruto ? normalizar(bruto) : null;
+}
+
+function ehAmeaca(token: Item | undefined): boolean {
+  const ficha = token?.metadata[CHAVE_FICHA] as
+    { tipo?: unknown } | undefined;
+  return ficha?.tipo === "ameaca";
+}
+
+async function desenharUmaVez() {
+  const [metadados, itens, quemId, papel, selecao, larguraTela] =
+    await Promise.all([
+      OBR.scene.getMetadata().catch(() => ({} as Record<string, unknown>)),
+      OBR.scene.items.getItems<Item>(
+        (item) => item.layer === "CHARACTER"
+          || !!item.metadata[CHAVE_RECURSOS]).catch(() => [] as Item[]),
+      OBR.player.getId().catch(() => ""),
+      OBR.player.getRole().catch(() => "PLAYER" as const),
+      OBR.player.getSelection().catch(() => undefined),
+      OBR.viewport.getWidth().catch(() => 1280),
+    ]);
+  const combate: Combate = normalizarCombate(metadados[CHAVE_INICIATIVA]);
+  const tokens = new Map(itens.map((i) => [i.id, i]));
+  const quem = { id: quemId, papel };
+  const ehMestre = papel === "GM";
+  const selecionados = new Set(selecao ?? []);
+  // Oculto/ameaça: bandeira só do mestre — para jogador nem a
+  // bandeira, nem o nome, nem a contagem deles aparecem.
+  const visivelParaMim = (tokenId: string) => {
+    const token = tokens.get(tokenId);
+    if (!podeVerParticipante(token?.visible ?? true, papel)) return false;
+    return ehMestre || !ehAmeaca(token);
+  };
+  const grupo = grupoBandeiras(combate, grupoEscolhido);
+  const participantes = participantesBandeiras(
+    combate, grupoEscolhido, visivelParaMim);
+  const combateVisivel: Combate = {
+    ...combate,
+    participantes: combate.participantes.filter(
+      (p) => visivelParaMim(p.tokenId)),
+  };
+  const { podemAgir, total } = contadores(combateVisivel, grupo);
+  const agindoId = agindoEfetivo(combate, selecao);
+  const agindo = agindoId ? tokens.get(agindoId) : undefined;
+  const donoAgindo = agindo
+    ? recursosDoToken(agindo)?.donoId ?? null : null;
+  const podePassar = combate.fase === "combate" && !!agindoId
+    && podeComandar(donoAgindo, quem);
+
+  const titulo = combate.fase === "combate"
+    ? `⚔ <span class="dourado">${rotuloGrupo(grupo)}</span>`
+      + ` · Rodada ${combate.rodada} · ${podemAgir}/${total}`
+    : combate.fase === "encerrado"
+      ? `Encerrado (rodada ${combate.rodada}) · ${rotuloGrupo(grupo)}`
+      : `Preparando · ${rotuloGrupo(grupo)} · ${total}`;
+
+  const bandeira = (tokenId: string) => {
+    const token = tokens.get(tokenId);
+    const nome = token?.name || "Token removido";
+    const estado = estadoParticipante(combate, tokenId);
+    const recursos = podeVerRecursos(grupo, papel)
+      ? recursosDoToken(token) : null;
+    const url = token && token.type === "IMAGE"
+      ? (token as Item & { image?: { url?: string } }).image?.url
+      : undefined;
+    const pips = (atual: number, max: number) => Array.from(
+      { length: Math.min(max, 6) },
+      (_, i) => `<span class="${i < atual ? "aceso" : "apagado"}">●</span>`,
+    ).join("");
+    const tituloRecursos = recursos
+      ? `PV ${recursos.pv}/${recursos.pvMax} · PM ${recursos.pm}/${recursos.pmMax}`
+        + ` · PA ${recursos.pa}/${recursos.paMax} · PAr ${recursos.par}/${recursos.parMax}`
+      : nome;
+    return `<button class="bandeira ${grupo} estado-${estado}`
+      + `${estado === "agindo" ? " agindo" : ""}`
+      + `${estado === "ja-agiu" ? " ja-agiu" : ""}`
+      + `${selecionados.has(tokenId) ? " selecionada" : ""}"`
+      + ` data-bandeira="${escapar(tokenId)}"`
+      + ` title="${escapar(`${nome} · ${ROTULO_ESTADO[estado]} · ${tituloRecursos}`)}"`
+      + ` aria-label="${escapar(`${nome}, ${ROTULO_ESTADO[estado]}`)}">`
+      + (url
+        ? `<img class="fundo" src="${escapar(url)}" alt="" decoding="async" />`
+        : `<span class="letra">${escapar(nome.slice(0, 1).toUpperCase())}</span>`)
+      + (token && !token.visible ? ICONE_OCULTO : "")
+      + `<span class="nome">${escapar(nome)}</span>`
+      + `<span class="estado">${ROTULO_ESTADO[estado]}</span>`
+      + (recursos
+        ? `<span class="barras">`
+          + `<span class="trilha pv"><i style="width:${Math.round(fracao(recursos.pv, recursos.pvMax) * 100)}%"></i></span>`
+          + `<span class="trilha pm"><i style="width:${Math.round(fracao(recursos.pm, recursos.pmMax) * 100)}%"></i></span>`
+          + `</span><span class="pips">${pips(recursos.pa, recursos.paMax)} ${pips(recursos.par, recursos.parMax)}</span>`
+        : "")
+      + `</button>`;
+  };
+
+  const botao = (nome: string, rotulo: string, habilitado: boolean,
+    tituloBotao: string, classe = "") =>
+    `<button class="${classe}" data-acao="${nome}"`
+    + ` ${habilitado ? "" : "disabled"} title="${escapar(tituloBotao)}"`
+    + ` aria-label="${escapar(tituloBotao)}">${rotulo}</button>`;
+
+  const controles = combate.fase === "combate"
+    ? botao("voltar", "↩", ehMestre && combate.pilha.length > 0,
+        "Voltar turno: desfaz a última transição")
+      + botao("passar", "Passar ▶", podePassar,
+        "Encerra o turno: os testes do turno decidem o grupo e o fôlego recupera PA/PAr",
+        "principal")
+      + botao("reiniciar", "⟳",
+        ehMestre && combate.participantes.length > 0,
+        "Reiniciar: voltar à rodada 1 mantendo participantes e grupos")
+      + botao("encerrar", "⏹", ehMestre,
+        "Encerrar: sair de combate e remover os chevrons")
+    : `<span class="segmentos" role="group" aria-label="Grupo que abre o combate">`
+      + (["aliados", "ameacas"] as Grupo[]).map((g) =>
+        `<button class="segmento ${grupoEscolhido === g ? "ativo" : ""}"`
+        + ` data-grupo="${g}" ${ehMestre ? "" : "disabled"}`
+        + ` title="${rotuloGrupo(g)} abrem com a iniciativa">${rotuloGrupo(g)}</button>`,
+      ).join("") + `</span>`
+      + botao("preparar", "⚙", ehMestre,
+        "Preparar: puxar todos os tokens da cena: mestre → Ameaças, jogadores → Aliados, com recursos")
+      + botao("iniciar", "▶ Iniciar",
+        ehMestre && combate.participantes.length > 0,
+        ehMestre ? "Iniciar combate com o grupo escolhido"
+          : "Só o mestre inicia o combate", "principal");
+
+  const selecionadoId = selecao?.length === 1 ? selecao[0] : agindoId;
+  const participanteSel = selecionadoId
+    ? combate.participantes.find((p) => p.tokenId === selecionadoId)
+    : undefined;
+  const tokenSel = selecionadoId ? tokens.get(selecionadoId) : undefined;
+  const comandaSel = !!participanteSel && podeComandar(
+    recursosDoToken(tokenSel)?.donoId ?? null, quem);
+  const opcoes = opcoesAbertas ? `<div class="bandeiras-opcoes">
+    <p>Contadores (depuração): ${escapar(textoContadores())}</p>
+    <div class="botoes">
+      ${combate.fase === "combate"
+        ? botao("preparar", "⚙ Preparar", ehMestre,
+            "Readicionar tokens Character que ficaram fora")
+        : botao("reiniciar", "⟳ Reiniciar",
+            ehMestre && combate.participantes.length > 0, "Reiniciar")
+          + botao("encerrar", "⏹ Encerrar",
+            ehMestre && combate.fase !== "encerrado", "Encerrar")
+          + botao("voltar", "↩",
+            ehMestre && combate.pilha.length > 0, "Voltar turno")}
+      ${participanteSel ? botao("mover",
+        `⇄ Mover ${tokenSel?.name || "token"}`,
+        comandaSel, "Mover de grupo (mantém o já agiu)")
+        + botao("remover", "× Remover da iniciativa",
+            comandaSel, "Remover da iniciativa (não apaga o token)")
+        : ""}
+      ${ehMestre
+        ? botao("ativar-recursos", "Ativar recursos no selecionado",
+            true, "Ativar recursos no token selecionado")
+          + botao("remover-recursos", "Remover recursos",
+            true, "Remover recursos do token selecionado")
+        : "<p>Você comanda o token do qual é dono; o mestre comanda todos.</p>"}
+    </div>
+  </div>` : "";
+
+  const tamanho = tamanhoBarraBandeiras(
+    participantes.length, opcoesAbertas, larguraTela,
+    combate.fase === "combate"
+      ? LARGURA_MINIMA_CONTEUDO_BANDEIRAS
+      : LARGURA_MINIMA_PREPARO_BANDEIRAS,
+    combate.fase !== "combate");
+  const html = `<div class="bandeiras-barra" style="--bw:${tamanho.larguraBandeira}px;--bh:${tamanho.alturaBandeira}px;--gap:${tamanho.espaco}px">
+    <div class="bandeiras-fileira">${participantes.length
+      ? participantes.map((p) => bandeira(p.tokenId)).join("")
+      : `<div class="bandeiras-vazio">${ehMestre
+          ? "Ninguém aqui ainda — ⚙ Preparar puxa os tokens da cena."
+          : "Nenhum participante visível ainda."}</div>`}</div>
+    <div class="bandeiras-controles${combate.fase === "combate" ? "" : " preparo"}">${controlesRecolhidos
+      ? `<button data-recolher aria-expanded="false"
+          title="Expandir controles" aria-label="Expandir controles">▸</button>`
+      : `${controles}
+      <button data-opcoes aria-expanded="${opcoesAbertas}"
+        title="Opções do plugin" aria-label="Opções do plugin">☰</button>
+      <button data-recolher aria-expanded="true"
+        title="Recolher controles" aria-label="Recolher controles">▾</button>`}
+    </div>
+    <div class="bandeiras-titulo">${titulo}</div>
+    <div class="bandeiras-mensagem">${escapar(mensagem)}</div>
+    ${opcoes}
+  </div>`;
+
+  const chaveTamanho = `${tamanho.largura}x${tamanho.altura}`;
+  if (chaveTamanho !== ultimoTamanho) {
+    ultimoTamanho = chaveTamanho;
+    void OBR.broadcast.sendMessage(CANAL_UI,
+      { tipo: "bandeiras-tamanho", ...tamanho },
+      { destination: "LOCAL" }).catch(() => undefined);
+  }
+  if (html === ultimoHtml) return;
+  ultimoHtml = html;
+  app.innerHTML = html;
+  app.querySelectorAll<HTMLButtonElement>("[data-bandeira]")
+    .forEach((b) => b.addEventListener("click", () =>
+      acao("selecionar", { tokenId: b.dataset.bandeira })));
+  app.querySelectorAll<HTMLButtonElement>("[data-grupo]")
+    .forEach((b) => b.addEventListener("click", () => {
+      grupoEscolhido = b.dataset.grupo as Grupo;
+      desenhar();
+    }));
+  app.querySelectorAll<HTMLButtonElement>("[data-acao]")
+    .forEach((b) => b.addEventListener("click", () =>
+      acao(b.dataset.acao!, {
+        grupo: grupoEscolhido,
+        tokenId: selecionadoId ?? "",
+      })));
+  app.querySelector("[data-recolher]")?.addEventListener("click", () => {
+    controlesRecolhidos = !controlesRecolhidos;
+    if (controlesRecolhidos) opcoesAbertas = false;
+    try {
+      sessionStorage.setItem("degraus-controles-recolhidos",
+        controlesRecolhidos ? "1" : "0");
+    } catch { /* sessão sem armazenamento: vale nesta abertura */ }
+    desenhar();
+  });
+  app.querySelector("[data-opcoes]")?.addEventListener("click", () => {
+    opcoesAbertas = !opcoesAbertas;
+    desenhar();
+  });
+}
+
+// Coalescência simples: rajada de eventos vira um desenho só.
+let temporizador: ReturnType<typeof setTimeout> | null = null;
+let desenhando = false;
+let pendente = false;
+function desenhar() {
+  if (desenhando) { pendente = true; return; }
+  if (temporizador !== null) return;
+  temporizador = setTimeout(() => {
+    temporizador = null;
+    desenhando = true;
+    desenharUmaVez().catch(() => undefined).finally(() => {
+      desenhando = false;
+      if (pendente) { pendente = false; desenhar(); }
+    });
+  }, 50);
+}
+
+OBR.onReady(() => {
+  exporContadoresConsole();
+  desenhar();
+  OBR.scene.onMetadataChange(() => desenhar());
+  OBR.scene.items.onChange(() => desenhar());
+  OBR.player.onChange(() => desenhar());
+  OBR.scene.onReadyChange((pronta) => { if (pronta) desenhar(); });
+  OBR.broadcast.onMessage(CANAL_UI, (evento) => {
+    const dados = evento.data as
+      { tipo?: string; mensagem?: unknown } | null;
+    if (dados?.tipo === "bandeiras-mensagem") {
+      mensagem = typeof dados.mensagem === "string"
+        ? dados.mensagem : "";
+      desenhar();
+    }
+  });
+});

@@ -1,3 +1,11 @@
+/**
+ * Degraus de Dados — versão principal. A v0.13.0 adotou o conteúdo
+ * do protótipo do rolador (0.0.25-proto): rolador 3D nativo no
+ * lugar do Dice+, macros no texto do talento, roda de bandeiras
+ * de iniciativa, log flutuante e popup condensado de rolagem.
+ * Identidade principal única (sem "(proto rolador)"); as chaves
+ * de dados são as mesmas de sempre, então a mesa não perde nada.
+ */
 export const ID = "com.degraus-de-dados.recursos";
 export const CHAVE_RECURSOS = `${ID}/recursos`;
 /** Indicador SINCRONIZADO da era ≤v0.11.4: a v0.12.0 não cria
@@ -10,6 +18,10 @@ export const CHAVE_INDICADOR_LOCAL = `${ID}/indicador-local`;
 /** Marca do protótipo aprovado: item local com ela é apagado e
  *  redesenhado com a marca da v0.12.0, sem arco em dobro. */
 export const CHAVE_INDICADOR_LOCAL_PROTO = `${ID}/indicador-local-proto`;
+/** Marca do protótipo do rolador adotado na v0.13.0: resíduo local
+ *  com ela é apagado e redesenhado com a marca principal. */
+export const CHAVE_INDICADOR_LOCAL_PROTO_ROLADOR =
+  `${ID}/indicador-local-proto-rolador`;
 /** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
 export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
 /** Ficha (Etapa 3) nos metadados do token. PV/PM/PA/PAr NÃO moram
@@ -18,7 +30,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.12.6";
+export const VERSAO = "0.13.0";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
@@ -50,11 +62,52 @@ export const ALTURA_BARRA_ACOES = 52;
  * popup externo poluía a visibilidade.
  */
 export const POPOVER_PAINEL = `${ID}/painel`;
-/** Só para fechar um popup de log aberto por versão anterior. */
-export const POPOVER_LOG = `${ID}/log`;
-/** v0.7.0: um terço mais estreito que os 320 px da v0.6.0.
- *  É a largura da guia Iniciativa — consolidada, não retrabalhar. */
-export const LARGURA_PAINEL = 213;
+/** Log colapsável flutuante (v0.13.0): popover no
+ *  canto inferior direito, acima do zoom nativo. Fechado = pílula. */
+export const POPOVER_LOG = `${ID}/log-flutuante`;
+/** Roda de bandeiras da iniciativa (0.0.20): popover próprio no
+ *  centro superior, desconectado do menu — bandeiras do grupo
+ *  detentor e controles logo abaixo. Tamanho exato do conteúdo
+ *  (tamanhoBarraBandeiras), sem área transparente capturando
+ *  cliques do mapa. */
+export const POPOVER_BANDEIRAS = `${ID}/bandeiras-iniciativa`;
+export const LARGURA_BANDEIRAS_INICIAL = 210;
+export const ALTURA_BANDEIRAS_INICIAL = 163;
+export const LARGURA_LOG = 204;
+export const ALTURA_LOG_FECHADO = 32;
+export const ALTURA_LOG_ABERTO = 112;
+/** Folga superior: o log nunca compete com o menu de cima nem com
+ *  as outras interfaces — o limite dele é antes delas. */
+export const FOLGA_SUPERIOR_LOG = 180;
+/**
+ * Altura do popover do log contida na tela: aberto cresce a partir
+ * da pílula (ancorado embaixo), mas para antes do menu superior e
+ * dos controles nativos; o excedente rola dentro da lista.
+ */
+export function alturaLog(alturaTela: number, aberto: boolean): number {
+  if (!aberto) return ALTURA_LOG_FECHADO;
+  const disponivel = alturaTela - FOLGA_INFERIOR_LOG - FOLGA_SUPERIOR_LOG;
+  return Math.max(96, Math.min(ALTURA_LOG_ABERTO, disponivel));
+}
+/** Folga inferior para não sobrepor os controles nativos de zoom. */
+export const FOLGA_INFERIOR_LOG = 52;
+/** Rolagem visível na mesa: modal tela cheia transparente, sem
+ *  capturar cliques — dados 3D sobre o mapa, sem bandeja. */
+export const MODAL_MESA = `${ID}/mesa-rolagem`;
+/** Popup condensado de rolagem (0.0.8): modal centralizado sobre
+ *  todos os menus; abrir fecha painel e editores de quem rola. */
+export const MODAL_POPUP_ROLAGEM = `${ID}/popup-rolagem`;
+/** Balão de talento HTML (0.0.18): persiste até o ×, chips de
+ *  macro clicáveis; mesmo popover para alvos do teste e para a
+ *  pergunta do crítico. */
+export const POPOVER_BALAO = `${ID}/balao-talento`;
+export const LARGURA_BALAO = 282;
+export const ALTURA_BALAO = 190;
+/** Largura das guias Iniciativa/Dados. Era 213 px (v0.7.0),
+ *  mas com a quarta guia os nomes inteiros não cabiam e o Mestre
+ *  recusou ícones/reticências (0.0.17): 260 px cabem
+ *  Ficha/Iniciativa/Bastidores/Dados com fonte legível. */
+export const LARGURA_PAINEL = 260;
 /** Guias Ficha/Bastidores expandem o painel (desenho v9 aprovado). */
 export const LARGURA_PAINEL_FICHA = 400;
 /** Altura inicial; depois o painel mede o conteúdo e pede o ajuste
@@ -65,3 +118,5 @@ export const ALTURA_PAINEL_MAXIMA = 640;
 export const ALTURA_PAINEL_MINIMA = 160;
 /** Broadcast local (só neste cliente) entre painel/editor e o fundo. */
 export const CANAL_UI = `${ID}/ui`;
+/** Broadcast da rolagem pública para os outros painéis assistirem. */
+export const CANAL_ROLAGEM = `${ID}/rolagem`;

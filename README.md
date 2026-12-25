@@ -796,6 +796,34 @@ Origem · Profissão" e categoria embaixo sem quebrar sílaba — a causa
 era `overflow-wrap:anywhere` na coluna espremida entre retrato e caixa
 N/XP. Retorno preservado em `manifest-0.12.5.json`.
 
+## v0.13.0 — adoção do protótipo do rolador (fim de etapa)
+
+Decisão do Mestre em 2026-12-25: o conteúdo do protótipo do
+rolador (0.0.25-proto) vira a versão principal, com identidade
+única "Degraus de Dados" (sem "(proto rolador)") e o Dice+ fora.
+
+- **Rolador 3D nativo**: malhas poliédricas verdadeiras e física
+  simplificada assentando na face do valor sorteado, cores em
+  degradê do d4 vermelho denso ao d12 azul leve, números pretos,
+  sem sombra, rolagem visível na mesa e dados na camada acima.
+- **Popup condensado de rolagem** com tipos Comum, Teste de
+  Dificuldade, Dano (Alvo/Área) e Riqueza; Teste consome PA no
+  turno e PAr→PA fora dele, destino da iniciativa automático e
+  passagem ao zerar PA+PAr.
+- **Macros no texto do talento** (+ Macro, chips clicáveis, sem
+  fórmula), balão persistente com ×, teste com alvo por clique
+  resolvendo um de cada vez, dano ligado aplicado no PV do alvo,
+  crítico perguntando vantagem/desvantagem ou maximizar.
+- **Roda de bandeiras de iniciativa** desconectada do menu, no
+  centro superior; log flutuante contido aberto como padrão;
+  notificação de grau abaixo dos botões da roda.
+- Auditoria de fim de etapa: `tsc --noUnusedLocals
+  --noUnusedParameters` limpo, 309 testes. Resíduo local do
+  protótipo é apagado e redesenhado com a marca principal.
+- Retorno preservado em `manifest-0.12.6.json` (congelado, com
+  Dice+); o manifest do protótipo continua publicado, mas a
+  versão de jogo é esta.
+
 ## Comandos e instalação
 
 ```bash

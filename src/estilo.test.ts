@@ -8,14 +8,18 @@ const css = cssEditor + cssPainel;
 const painel = readFileSync("src/painel.ts", "utf8");
 const fundo = readFileSync("src/fundo.ts", "utf8");
 const editor = readFileSync("src/editor.ts", "utf8");
+const cssMesa = readFileSync("src/estilo-mesa.css", "utf8");
+const mesa = readFileSync("src/mesa.ts", "utf8");
+const log = readFileSync("src/log.ts", "utf8");
+const popup = readFileSync("src/popup-rolagem.ts", "utf8");
+const bandeiras = readFileSync("src/bandeiras.ts", "utf8");
+const cssBandeiras = readFileSync("src/estilo-bandeiras.css", "utf8");
 
 describe("título do painel estreito", () => {
-  it("título e estado empilhados em 213 px, sem truncar", () => {
-    expect(painel.match(/class="nome-plugin">Degraus de Dados/g)).toHaveLength(1);
-    expect(css).toMatch(/\.titulo \{ display:grid; grid-template-columns:minmax\(0,1fr\) 26px;/);
-    expect(css).toMatch(/\.titulo-textos \{[^}]*flex-direction:column;/);
-    expect(css).not.toContain(".nome-plugin { flex:0 0 auto; white-space:nowrap; }");
-    expect(css).toMatch(/\.estado-combate \{[^}]*min-width:0;[^}]*overflow-wrap:anywhere;/);
+  it("iniciativa saiu do painel: sem título/estado da guia antiga", () => {
+    expect(painel).not.toContain('data-guia="iniciativa"');
+    expect(painel).not.toContain('id="guia-iniciativa"');
+    expect(bandeiras).toContain("bandeiras-titulo");
   });
 
   it("CSS morto de interfaces anteriores não volta", () => {
@@ -27,7 +31,7 @@ describe("título do painel estreito", () => {
 
 describe("v0.7.0: painel resumido, recursos editáveis e log interno", () => {
   it("painel semitransparente de verdade (fundo transparente atrás)", () => {
-    const m = css.match(/\.painel \{[^}]*background:rgba\(18,18,24,([0-9.]+)\)/);
+    const m = css.match(/\.painel-shell \{[^}]*background:rgba\(18,18,24,([0-9.]+)\)/);
     expect(m).not.toBeNull();
     // Alpha .68 = blur leve (opção B, v0.11.4); antes .42.
     expect(Number(m![1])).toBe(0.68);
@@ -35,80 +39,60 @@ describe("v0.7.0: painel resumido, recursos editáveis e log interno", () => {
     expect(css).not.toContain("log-flutuante");
   });
 
-  it("linha divisória colapsa a lista mantendo o topo", () => {
-    expect(painel).toContain('id="alternar-lista"');
-    expect(painel).toContain('listaColapsada ? "hidden" : ""');
-    expect(css).toContain(".lista-combate[hidden] { display:none; }");
+  it("controles da iniciativa moram abaixo das bandeiras", () => {
+    expect(bandeiras).toContain("bandeiras-controles");
+    expect(bandeiras).toContain('botao("passar", "Passar ▶"');
+    expect(painel).not.toContain('id="alternar-lista"');
   });
 
-  it("iniciativa edita PV/PM/PA/PAr respeitando visibilidade e dono", () => {
-    expect(painel).toContain("data-recurso-passo");
-    expect(painel).toContain("data-recurso-valor");
-    expect(painel).toContain("data-recurso-pip");
-    expect(painel).toContain("podeVerRecursos(grupo, quem.papel)");
-    expect(painel).toContain("podeEditar(recursos, quem)");
+  it("bandeiras mostram PV/PM/PA/PAr respeitando visibilidade", () => {
+    expect(bandeiras).toContain("podeVerRecursos(grupo, papel)");
+    expect(bandeiras).toContain("trilha pv");
+    expect(bandeiras).toContain("trilha pm");
+    expect(bandeiras).toContain("pips(recursos.pa, recursos.paMax)");
+    // Edição continua na ficha/token, fonte única.
     expect(painel).toContain("editarRecursosToken");
   });
 
-  it("log dentro das opções, sem popup externo", () => {
-    expect(painel).toContain('class="log-interno"');
-    expect(painel).toContain("historicoRodadaAtual(combate, OBR.room.id)");
-    expect(painel).not.toContain("log-alternar");
-    expect(fundo).not.toContain("abrirLogInterno");
-    expect(fundo).not.toContain("log.html");
+  it("log flutuante colapsável no canto inferior direito (rodada 2)", () => {
+    // Saiu das opções do painel: popover próprio acima do zoom.
+    expect(painel).not.toContain('class="log-interno"');
+    expect(fundo).toContain("abrirLogFlutuante");
+    expect(fundo).toContain("log.html");
+    expect(fundo).toContain("FOLGA_INFERIOR_LOG");
+    expect(fundo).toContain('anchorOrigin: { horizontal: "RIGHT", vertical: "BOTTOM" }');
   });
 });
 
 describe("v0.7.1: correções do reteste", () => {
-  it("nomes e caixas PV/PM cabem em 213 px sem truncar", () => {
-    // Nome quebra linha; reticências não voltam.
-    expect(css).toMatch(/\.nome-bloco \.nome \{[^}]*overflow-wrap:anywhere;/);
-    expect(css).not.toMatch(/\.nome-bloco \.nome \{[^}]*text-overflow:ellipsis/);
-    // Linha em grade proporcional: nome fica com tudo que sobra.
-    expect(css).toMatch(/\.linha-participante \{ display:grid; grid-template-columns:20px minmax\(0,1fr\) 20px 20px;/);
-    expect(css).toMatch(/\.linha-participante\.sem-acoes \{ grid-template-columns:20px minmax\(0,1fr\); \}/);
-    expect(css).toMatch(/\.nome-bloco \{[^}]*flex-wrap:wrap;/);
-    // PV/PM em linhas próprias de largura total, com rótulo e trilha larga.
-    expect(css).toMatch(/\.recursos-linha \{[^}]*display:grid; grid-template-columns:minmax\(0,1fr\);/);
+  it("caixas PV/PM da ficha sem truncar; CSS da guia antiga fora", () => {
     expect(css).toMatch(/\.mini-recurso \{ display:grid; grid-template-columns:20px 16px minmax\(0,1fr\) 16px;/);
-    expect(painel).toContain('<span class="mini-rotulo">${rotulo}</span>');
-    expect(painel).toContain('class="linha-pips"');
+    expect(css).not.toContain(".linha-participante");
+    expect(css).not.toContain(".lista-combate");
     expect(css).not.toContain("margin-left:26px");
   });
 
-  it("botões em grade proporcional aos 213 px, sem espaço morto", () => {
-    // 6 colunas iguais fecham toda linha de controles nas duas fases.
-    expect(css).toMatch(/\.controles \{ display:grid; grid-template-columns:repeat\(6,minmax\(0,1fr\)\);/);
-    expect(css).toMatch(/\.segmentado \{ grid-column:span 4; display:grid;/);
-    expect(css).toMatch(/button\.controle\.iniciar \{ grid-column:span 2;/);
-    expect(css).toMatch(/button\.controle\.preparar \{ grid-column:span 3;/);
-    expect(painel).toContain('"principal iniciar"');
-    expect(painel).toContain('", "preparar")');
-    // Passar/Perder lado a lado, metade cada, texto inteiro.
-    expect(css).toMatch(/\.acoes-turno \{ display:grid; grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);/);
-    expect(css).not.toMatch(/button\.controle\.passar \{[^}]*flex:1 1 100%;/);
-    // Fechar mora no título; opções em grade de 2 colunas.
-    expect(painel).toContain('class="controle icone fechar" id="fechar"');
-    expect(css).toMatch(/\.opcoes-botoes \{ display:grid; grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);/);
-    // Flex-wrap de controles (larguras herdadas) não volta.
-    expect(css).not.toContain(".controles, .acoes-turno { display:flex; flex-wrap:wrap;");
+  it("controles das bandeiras em linha, Passar em destaque", () => {
+    expect(cssBandeiras).toMatch(/\.bandeiras-controles \{ display:flex;/);
+    expect(cssBandeiras).toMatch(/\.bandeiras-controles button\.principal \{ background:#ffd95e;/);
+    expect(bandeiras).toContain('botao("preparar", "⚙ Preparar"');
+    expect(bandeiras).toContain('botao("iniciar", "▶ Iniciar"');
+    expect(bandeiras).toContain('botao("voltar", "↩"');
+    expect(bandeiras).toContain('botao("encerrar", "⏹ Encerrar"');
   });
 
-  it("colapsar redimensiona o mesmo popover, sem fechar/recarregar/reabrir", () => {
-    expect(painel).not.toContain("forcarReabrir");
-    expect(fundo).not.toContain("forcarReabrir");
-    expect(painel).toContain("listaEl.hidden = listaColapsada");
+  it("bandeiras redimensionam o mesmo popover, sem recarregar", () => {
+    expect(bandeiras).toContain('"bandeiras-tamanho"');
+    expect(fundo).toContain("OBR.popover.setWidth(POPOVER_BANDEIRAS, largura)");
+    expect(fundo).toContain("OBR.popover.setHeight(POPOVER_BANDEIRAS, altura)");
     expect(painel).toContain("pedirAlturaDoConteudo()");
     expect(fundo).toContain("OBR.popover.setHeight(idPainelAtual, altura)");
-    expect(css).toContain(".painel.lista-colapsada { height:auto; }");
-    expect(painel).toContain('parametrosPainel.get("colapsado")');
   });
 });
 
 describe("v0.7.2: painel sem cortes", () => {
-  it("cabeçalho de grupo sticky opaco não sobrepõe a primeira linha", () => {
-    expect(css).toMatch(/\.grupo h2 \{ position:sticky; top:0; z-index:3;/);
-    expect(css).toMatch(/\.grupo h2 \{[^}]*background:rgba\(18,18,24,\.92\)/);
+  it("sem cabeçalho de grupo da guia antiga", () => {
+    expect(css).not.toContain(".grupo h2");
   });
   it("altura colapsada tem folga para o Agindo não cortar", () => {
     expect(painel).toContain("Math.ceil(shell.offsetHeight) + 12");
@@ -117,7 +101,7 @@ describe("v0.7.2: painel sem cortes", () => {
 
 describe("v0.8.0: ícones sem piscar, sem ☰ de dono e roda interna", () => {
   it("redesenho idêntico não recria retratos/ícones nem pips", () => {
-    expect(painel).toContain("if (htmlPainel !== ultimoHtmlPainel) {");
+    expect(bandeiras).toContain("if (html === ultimoHtml) return;");
     expect(editor).toContain("if (html === ultimoHtml) return;");
     expect(painel).toContain('loading="eager"');
   });
@@ -134,12 +118,12 @@ describe("v0.8.0: ícones sem piscar, sem ☰ de dono e roda interna", () => {
   });
 });
 
-describe("v0.9.0: guias Ficha | Iniciativa | Bastidores", () => {
-  it("guias nesta ordem, containers preservados, iniciativa 213 px", () => {
-    const ordem = [...painel.matchAll(/data-guia="(ficha|iniciativa|bastidores)"/g)]
+describe("guias Ficha | Bastidores | Dados (iniciativa nas bandeiras)", () => {
+  it("guias nesta ordem, containers preservados, dados 260 px", () => {
+    const ordem = [...painel.matchAll(/data-guia="(ficha|bastidores|dados)"/g)]
       .map((m) => m[1]);
-    expect(ordem.slice(0, 3)).toEqual(["ficha", "iniciativa", "bastidores"]);
-    expect(painel).toContain('containerGuia("iniciativa").innerHTML = htmlPainel;');
+    expect(ordem).toEqual(["ficha", "bastidores", "dados"]);
+    expect(painel).not.toContain('data-guia="iniciativa"');
     expect(fundo).toContain("LARGURA_PAINEL_FICHA");
     expect(fundo).toContain("OBR.popover.setWidth(idPainelAtual,");
     expect(css).toContain(".guia-conteudo[hidden] { display:none; }");
@@ -208,8 +192,11 @@ describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () 
     expect(painel).toContain('tipo: "talento-balao"');
     expect(painel).toContain("registrarLog");
     expect(fundo).toContain("mostrarBalaoTalento");
-    expect(fundo).toContain('pointerDirection("DOWN")');
-    // Ameaça/oculto: balão oculto para jogador.
+    // Balão HTML estilizado (0.0.18): persiste até o ×, sem
+    // temporizador de sumir; ameaça/oculto nunca transmite.
+    expect(fundo).toContain("abrirBalaoHtml");
+    expect(fundo).toContain("POPOVER_BALAO");
+    expect(fundo).not.toContain("DURACAO_BALAO_MS");
     expect(fundo).toContain('token.visible && ficha.tipo !== "ameaca"');
   });
   it("RP, descrição e notas com +", () => {
@@ -218,22 +205,59 @@ describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () 
       expect(painel).toContain(trecho);
     }
   });
-  it("sem barra Dice+ na ficha; rolagem só nos atributos (2d8)", () => {
-    // Correção do Mestre: Dice+ é suporte para macros futuras,
-    // sem campo de notação próprio; a única rolagem é a do
-    // atributo, perguntando o conjunto com padrão 2d8.
+  it("sem barra de rolagem na ficha; atributo abre o popup (2d8)", () => {
     expect(painel).not.toContain("dice-notacao");
     expect(painel).not.toContain("data-dice-rolar");
-    for (const trecho of ["data-atributo-rolar", "data-atributo-confirmar",
-      "data-atributo-cancelar", "conjunto-atributo", "CONJUNTO_PADRAO",
-      "montarNotacaoAtributo", "ClienteDicePlus"]) {
+    expect(painel).not.toContain("ClienteDicePlus");
+    expect(painel).not.toContain("conjunto-atributo");
+    // Ficha só dispara o popup; seletor vive nele, não embutido.
+    for (const trecho of ["data-atributo-rolar",
+      "abrir-popup-rolagem"]) {
       expect(painel).toContain(trecho);
     }
+    expect(painel).not.toContain("data-dado-seletor");
+    for (const trecho of ["selecaoPadrao", "ajustarSelecao",
+      "previaSelecao", "rolarConjunto", "rolagem-mesa", "CANAL_ROLAGEM"]) {
+      expect(popup).toContain(trecho);
+    }
+  });
+  it("guia Dados: seletor aparente, modificador, estreita", () => {
+    // Guia ao lado de Ficha/Iniciativa/Bastidores.
+    expect(painel).toContain('data-guia="dados">Dados</button>');
+    expect(painel).toContain('id="guia-dados"');
+    expect(painel).toContain('if (guiaAtual === "dados") desenharDados();');
+    // Seletor aparente nela: mesmo gesto, selo e − do toque.
+    for (const trecho of ["data-dado-guia", "data-dado-guia-tirar",
+      "data-modificador", "data-dados-rolar", "ajustarModificador",
+      "previaSelecao(selecaoGuiaDados, modificadorGuiaDados)"]) {
+      expect(painel).toContain(trecho);
+    }
+    // Rolagem livre abre o popup como os macros (0.0.13).
+    expect(painel).toContain('tipo: "abrir-popup-rolagem"');
+    expect(painel).toContain('tipoRolagem: "comum"');
+    // Estreita como a Iniciativa: fundo usa 260 px nas duas.
+    expect(fundo).toContain('painelGuiaAtual === "dados"');
+  });
+  it("dados do seletor só aparecem no popup do clique de rolagem", () => {
+    // Nenhum seletor sempre aparente na ficha; o popup é modal
+    // centralizado e abrir fecha painel e editores de quem rola.
+    expect(painel).not.toContain("perguntaRolagemHtml");
+    expect(fundo).toContain("MODAL_POPUP_ROLAGEM");
+    expect(fundo).toContain("await fecharPainelInterno()");
+    expect(fundo).toContain("await fecharEditorInterno()");
+    expect(fundo).toContain("fullScreen: true");
+    // Atributo só pergunta quando o macro não definiu; CD padrão 9.
+    expect(popup).toContain("precisaPerguntarAtributo(atributoDefinido)");
+    expect(popup).toContain("CD_PADRAO_POPUP");
+    // Clique direito tira sem menu de contexto; − do toque.
+    expect(popup).toContain('addEventListener("contextmenu"');
+    expect(popup).toContain("e.preventDefault();");
+    expect(popup).toContain("ajustar(faces, -1)");
   });
   it("leveza: só a guia/subguia visível é montada", () => {
-    expect(painel).toContain('if (guiaAtual === "iniciativa") {');
+    expect(painel).toContain('if (guiaAtual === "ficha") desenharFicha');
     expect(painel).toContain('subguiaFicha === "jogo"');
-    expect(painel).toContain("const entradasLog = logAberto");
+    expect(painel).not.toContain("entradasLog");
   });
 });
 
@@ -251,61 +275,41 @@ describe("v0.10.1: correções do teste visual", () => {
 });
 
 describe("v0.10.2: rolagem da iniciativa chega ao log no fim", () => {
-  it("lista-combate encolhe (min-height:0) e tem folga no fim", () => {
-    // Sem min-height:0 o item flex cresce até o conteúdo, o painel
-    // corta o excedente e a rolagem para antes do log (bug v0.10.1).
-    expect(css).toMatch(/\.lista-combate \{[^}]*min-height:0;[^}]*overflow-y:auto;/);
-    expect(css).toMatch(/\.lista-combate \{[^}]*padding:0 6px 14px;/);
-    expect(css).toMatch(/\.guia-conteudo \.painel \{[^}]*min-height:0;/);
+  it("guia encolhe (min-height:0) e rola por dentro", () => {
+    expect(css).toMatch(/\.guia-conteudo \{[^}]*min-height:0;[^}]*overflow-y:auto;/);
+    expect(css).not.toContain(".lista-combate");
   });
   it("ficha/bastidores têm folga no fim da rolagem", () => {
     expect(css).toContain(".ficha, .bastidores { padding:9px 9px 16px; }");
     expect(css).toMatch(/\.guia-conteudo \{[^}]*min-height:0;[^}]*overflow-y:auto;/);
   });
   it("medir altura restaura a rolagem (não salta para o topo)", () => {
-    expect(painel).toContain("const rolagemLista = lista?.scrollTop ?? 0;");
-    expect(painel).toContain("if (lista) lista.scrollTop = rolagemLista;");
+    expect(painel).toContain("const rolagemSecao = secao.scrollTop;");
     expect(painel).toContain("secao.scrollTop = rolagemSecao;");
   });
 });
 
 describe("v0.11.1: abrir opções/log não pisca retrato nem trava rolagem", () => {
-  it("toggle de opções/log não zera a guarda nem redesenha", () => {
-    // Causa da piscada: toggle zerava ultimoHtmlPainel e chamava
-    // desenhar(), reconstruindo a lista e recriando os <img>.
-    expect(painel.match(/ultimoHtmlPainel = "";/g)).toHaveLength(1); // só a declaração
-    const opcoes = painel.slice(painel.indexOf('".opcoes")?.addEventListener("toggle"'));
-    expect(opcoes.slice(0, opcoes.indexOf("});"))).toContain(
-      "aoAlternarDetalhes(opcoesAbertas)");
-    expect(opcoes.slice(0, opcoes.indexOf("});"))).not.toContain("desenhar()");
-    const log = painel.slice(
-      painel.indexOf('".log-interno")?.addEventListener("toggle"'),
-      painel.indexOf("// Editar recurso na linha"));
-    expect(log).toContain("aoAlternarDetalhes(true)");
-    expect(log).toContain("sincronizarEntradasLog(");
-    expect(log).not.toContain("desenhar()");
-    // Colapso da lista sincroniza a string, sem zerar a guarda.
-    expect(painel).toContain(
-      "ultimoHtmlPainel = sincronizarColapsoLista(ultimoHtmlPainel, listaColapsada);");
+  it("opções das bandeiras alternam sem redesenhar o painel", () => {
+    expect(bandeiras).toContain("opcoesAbertas = !opcoesAbertas;");
+    expect(painel).not.toContain("aoAlternarDetalhes");
+    expect(painel).not.toContain('".log-interno")?.addEventListener("toggle"');
   });
 
-  it("entradas do log montam só com logAberto (sem opcoesAbertas)", () => {
-    expect(painel).toContain("const entradasLog = logAberto");
-    expect(painel).not.toContain("opcoesAbertas && logAberto");
+  it("log fora do painel: escrita só-de-log não redesenha a guia", () => {
+    expect(painel).not.toContain("entradasLog");
+    expect(painel).not.toContain("logAberto");
   });
 
-  it("um rolador só na iniciativa; ficha/bastidores mantêm o da guia", () => {
-    expect(css).toMatch(/#guia-iniciativa \{ overflow:hidden; \}/);
+  it("um rolador por guia; bandeiras sem rolagem (0.0.21)", () => {
     expect(css).toMatch(/\.guia-conteudo \{[^}]*min-height:0;[^}]*overflow-y:auto;/);
-    expect(css).toMatch(/\.lista-combate \{[^}]*min-height:0;[^}]*overflow-y:auto;/);
-    expect(css).toMatch(/\.guia-conteudo \.painel \{[^}]*height:100%;[^}]*min-height:0;/);
+    expect(cssBandeiras).toMatch(/\.bandeiras-fileira \{[^}]*overflow:hidden;/);
+    expect(cssBandeiras).not.toContain("overflow-x:auto");
   });
 
-  it("abrir opções/log rola até o fim; restauração não briga com o gesto", () => {
-    expect(painel).toContain("pedirAlturaDoConteudo(abriu)");
-    expect(painel).toContain("lista.scrollTop = lista.scrollHeight;");
-    expect(painel).toContain(
-      "if (lista && lista.scrollTop === 0) lista.scrollTop = rolagemAnterior;");
+  it("medir altura do painel restaura a rolagem da guia", () => {
+    expect(painel).toContain("secao.scrollTop = rolagemSecao;");
+    expect(painel).toContain("Math.ceil(shell.offsetHeight) + 12");
   });
 
   it("fundo só chama setWidth quando a largura muda de verdade", () => {
@@ -316,37 +320,26 @@ describe("v0.11.1: abrir opções/log não pisca retrato nem trava rolagem", () 
 });
 
 describe("v0.11.2: rolagem sem esperas em fila", () => {
-  it("confirmar não relê tokens nem nome; pré-aquece no clique", () => {
-    // As três esperas sequenciais da auditoria saíram do caminho.
-    expect(painel).toContain("clienteDice.preAquecer();");
-    expect(painel).toContain("const clienteDice = new ClienteDicePlus({");
-    expect(painel).toContain("playerName: nomeJogadorAtual(),");
+  it("popup rola local e resultado registra teste/log no fundo", () => {
     expect(painel).not.toContain("await OBR.player.getName()");
-    const rolar = painel.slice(
-      painel.indexOf("const rolarAtributo"),
-      painel.indexOf("/* Subida de N"));
-    expect(rolar).not.toContain("tokensDaCena");
-    expect(rolar).not.toContain("getName");
-    expect(rolar).toContain("const fichaAgora = fichaDoToken(tokenDesenhado);");
-    expect(rolar).toContain("await clienteDice.rolar({");
+    expect(popup).toContain("rolarConjunto(conjuntoDaSelecao(selecao), bonus)");
+    // Ameaça/oculto nunca transmite a rolagem.
+    expect(popup).toContain("if (!soMestre) {");
+    expect(fundo).toContain("registrarTesteTurno(");
+    expect(fundo).toContain("registrarLog(comTeste, dados.entrada");
   });
 
-  it("Rolando… só no botão; resultado antes de gravar o log", () => {
-    expect(painel).toContain('botaoConfirmar.textContent = "Rolando…";');
-    expect(painel).toContain(
-      "void atualizarCombate((c) => registrarLog(c, entrada, soMestre))");
-    expect(painel).not.toContain(
-      "await atualizarCombate((c) => registrarLog");
-    // Abrir/fechar a pergunta mexe só no nó, sem redesenho forçado.
-    expect(painel).toContain("aplicarPerguntaRolagemNoDom();");
-    expect(painel).toContain("sincronizarPerguntaRolagem(");
-    expect(painel).toContain(
-      'atributosEl.insertAdjacentHTML("beforeend", segmento)');
+  it("Passar único; destino automático e passagem ao esgotar", () => {
+    expect(bandeiras).toContain('botao("passar", "Passar ▶"');
+    expect(bandeiras).not.toContain("perder");
+    expect(fundo).not.toContain("Perder iniciativa");
+    expect(fundo).toContain('label: "Passar"');
+    expect(fundo).toContain("esgotouPaPar(antes, recursos)");
+    expect(fundo).toContain("passarSeEsgotou");
   });
 
   it("log fora do gatilho: painel e fundo", () => {
-    expect(painel).toContain(
-      'const logVisivel = guiaAtual === "iniciativa" && logAberto;');
+    expect(painel).not.toContain("logVisivel");
     expect(painel).toContain("{ incluirHistorico: false }");
     expect(fundo).toContain("impressaoIndicacaoCombate(combate)");
     expect(fundo).toContain("if (!indicacaoMudou) return;");
@@ -399,8 +392,8 @@ describe("v0.11.3: auditoria de leveza (ganhos restantes)", () => {
 
 describe("v0.11.4: blur leve (opção B escolhida pelo Mestre)", () => {
   it("vidro uniforme: fundo .68, blur(4px) saturate(1.1), sombra .6", () => {
-    // Painel da iniciativa e casca das guias (Ficha/Bastidores).
-    for (const seletor of ["\\.painel", "\\.painel-shell"]) {
+    // Casca das guias (Ficha/Bastidores/Dados).
+    for (const seletor of ["\\.painel-shell"]) {
       const bloco = css.match(new RegExp(seletor + " \\{[^}]*\\}"))?.[0] ?? "";
       expect(bloco).toContain("background:rgba(18,18,24,.68)");
       expect(bloco).toContain("backdrop-filter:blur(4px) saturate(1.1)");
@@ -446,20 +439,393 @@ describe("pacote seguro da varredura (v0.12.4)", () => {
   });
 
   it("P11: contadores nas opções e no console", () => {
-    expect(painel).toContain("textoContadores()");
-    expect(painel).toContain("Contadores (depuração)");
-    for (const fonte of [fundo, painel, editor]) {
+    expect(bandeiras).toContain("textoContadores()");
+    expect(bandeiras).toContain("Contadores (depuração)");
+    for (const fonte of [fundo, painel, editor, bandeiras]) {
       expect(fonte).toContain("exporContadoresConsole()");
     }
   });
+describe("0.0.7: notificação de 5 s e log só de texto", () => {
+  it("notificação some após 5 s; nova rolagem substitui e reinicia", () => {
+    expect(fundo).toContain("DURACAO_NOTIFICACAO_MS");
+    expect(fundo).toContain("clearTimeout(temporizadorMesa)");
+    expect(fundo).toContain("modal.close(MODAL_MESA)");
+    const rolador = readFileSync("src/rolador.ts", "utf8");
+    expect(rolador).toContain("DURACAO_NOTIFICACAO_MS = 5000");
+    expect(fundo).toContain("grauResultado(total, r.cd)");
+    // Avulsa sem CD não ganha grau.
+    expect(fundo).toContain('typeof r.cd === "number"');
+  });
+
+  it("notificação abaixo dos botões da roda, só texto, sem caixa", () => {
+    expect(mesa).toContain("mesa-notificacao");
+    expect(cssMesa).toMatch(/\.mesa-notificacao \{[^}]*top:170px/);
+    expect(cssMesa).not.toMatch(/\.mesa-notificacao \{[^}]*bottom:/);
+    expect(mesa).toContain('parametros.get("topo")');
+    expect(fundo).toContain("topo=${tamanhoBandeiras.altura + 4}");
+    expect(cssMesa).not.toMatch(/\.mesa-notificacao \{[^}]*background/);
+    expect(cssMesa).not.toContain("mesa-rotulo");
+  });
+
+  it("log sem caixa: sem fundo, borda nem blur; ícones por tipo", () => {
+    const bloco = cssMesa.match(/\.log-flutuante \{ box-sizing[^}]*\}/)?.[0] ?? "";
+    expect(bloco).toContain("background:transparent");
+    expect(bloco).toContain("border:0");
+    expect(cssMesa).not.toContain("backdrop-filter");
+    expect(log).toContain("iconeLog(h)");
+    expect(log).toContain("log-antiga");
+    // Colapsável e rolagem para antigas continuam.
+    expect(log).toContain("log-alternar");
+    // Aberto como padrão (0.0.16): nasce aberto; quem fechar
+    // mantém fechado na sessão (estado no fundo, repassado na
+    // URL ao reabrir o popover).
+    expect(log).toContain(
+      'let aberto = new URLSearchParams(location.search).get("aberto") !== "0";');
+    expect(fundo).toContain("let logFlutuanteAberto = true;");
+    expect(fundo).toContain(
+      '`&aberto=${logFlutuanteAberto ? "1" : "0"}`');
+    expect(cssMesa).toMatch(/\.log-lista \{[^}]*overflow-y:auto/);
+    expect(cssMesa).toMatch(/\.log-lista \{[^}]*min-height:0/);
+    // Limite antes das outras interfaces: altura contida e
+    // lista crescendo para cima a partir da pílula.
+    expect(fundo).toContain("alturaLog(alturaTela, logFlutuanteAberto)");
+    expect(cssMesa).toMatch(/\.log-flutuante \{[^}]*height:100%/);
+    expect(log.indexOf("log-lista")).toBeLessThan(log.indexOf("log-alternar"));
+    // Sem sobreposição: respiro entre linhas e notificação.
+    expect(cssMesa).toMatch(/\.log-lista \{[^}]*line-height:1\.5/);
+    expect(cssMesa).toMatch(/\.mesa-notificacao \{[^}]*line-height:1\.45/);
+    // Dados na camada mais acima: canvas acima da notificação.
+    const zCanvas = Number(cssMesa.match(
+      /\.mesa-canvas \{[^}]*z-index:(\d+)/)?.[1]);
+    const zNotif = Number(cssMesa.match(
+      /\.mesa-notificacao \{[^}]*z-index:(\d+)/)?.[1]);
+    expect(zCanvas).toBeGreaterThan(zNotif);
+  });
+});
 });
 
-describe("v0.12.6: topo da ficha realinhado", () => {
-  it("nome em uma linha com reticências, identidade sem quebrar sílaba", () => {
-    expect(css).toMatch(/\.ficha-nome \{[^}]*white-space:nowrap;[^}]*text-overflow:ellipsis;/);
-    expect(css).toMatch(/\.ficha-identidade \.sub \{[^}]*overflow-wrap:normal;[^}]*word-break:normal;[^}]*hyphens:none;/);
-    expect(css).not.toMatch(/\.ficha-identidade \.sub \{[^}]*overflow-wrap:anywhere;/);
-    expect(css).toMatch(/\.ficha-identidade \{ flex:1 1 auto; min-width:0;/);
-    expect(css).toMatch(/\.ficha-nivel \{ flex:none;/);
+describe("0.0.8: tipos no popup, só Teste alimenta a iniciativa", () => {
+  it("botões de tipo, área editável do dano e riqueza da ficha", () => {
+    expect(popup).toContain("TIPOS_ROLAGEM.map");
+    expect(popup).toContain('data-area');
+    expect(popup).toContain("Onde o dano se aplica");
+    expect(popup).toContain("Dado de Riqueza selecionado");
+    expect(painel).toContain("data-riqueza-rolar");
+    expect(painel).toContain('tipoRolagem: "riqueza"');
+    // Botão 🎲 presente já na primeira exibição (desabilitado sem
+    // dado), na mesma linha do seletor, e trocar o dado força o
+    // redesenho mesmo com o seletor focado.
+    expect(painel).not.toContain('riquezas[categoria] !== "—" ? `');
+    expect(painel).toContain("redesenharFichaForcado(true));\n    }));");
+    expect(css).toMatch(/\.riqueza-linha \{[^}]*grid-template-columns:1fr auto auto/);
+  });
+  it("fundo só registra teste/passagem para Teste de Dificuldade", () => {
+    expect(fundo).toContain('dados.tipoRolagem === "teste"');
+    expect(fundo).toContain("const comTeste = conta");
+    expect(fundo).toContain("if (conta) {");
+    expect(popup).toContain("contaIniciativa: tipoContaIniciativa(tipo)");
+  });
+});
+
+describe("0.0.8: dano com piso e custo de riqueza no popup", () => {
+  it("alternância alvo único/área; riqueza com categoria e x1–x4", () => {
+    expect(popup).toContain('data-dano-modo="unico"');
+    expect(popup).toContain('data-dano-modo="area"');
+    expect(popup).toContain("aplicarPisoDano(resultado.dados, danoEmArea === true)");
+    expect(popup).toContain("data-categoria-custo");
+    expect(popup).toContain("data-quantidade-custo");
+    expect(popup).toContain("simularCustoRiqueza(");
+    // Ficha só com confirmação; conversão manual documentada.
+    expect(popup).toContain("data-aplicar-riqueza");
+    expect(fundo).toContain('tipo === "riqueza-aplicar"');
+    expect(fundo).toContain("editarFichaToken(tokenId");
+  });
+});
+
+describe("0.0.9: dano pergunta e log contido sem rolagem horizontal", () => {
+  it("dano exige escolha explícita alvo único ou área antes de rolar", () => {
+    expect(popup).toContain("Alvo ou área?");
+    expect(popup).toContain("let danoEmArea: boolean | null =");
+    expect(popup).toContain('tipo === "dano" && danoEmArea === null');
+    expect(popup).toContain("escolha Alvo ou Área");
+  });
+  it("log quebra o texto no limite, sem overflow horizontal", () => {
+    expect(cssMesa).toMatch(/\.log-flutuante \{[^}]*width:100%;[^}]*max-width:100%;[^}]*overflow:hidden;/);
+    expect(cssMesa).toMatch(/\.log-lista \{[^}]*overflow-y:auto; overflow-x:hidden;/);
+    expect(cssMesa).toMatch(/\.log-lista li \{[^}]*overflow-wrap:break-word;[^}]*word-break:break-word;[^}]*white-space:normal;/);
+    expect(cssMesa).not.toContain("overflow-x:auto");
+    expect(cssMesa).not.toContain("width:248px");
+  });
+});
+
+describe("0.0.10: log afastado, sem botão Teste, teste consome PA", () => {
+  it("log menor e com folga maior das outras interfaces", () => {
+    expect(cssMesa).toMatch(/\.log-lista \{[^}]*font-size:11px; font-weight:700; line-height:1\.5;/);
+    expect(cssMesa).toMatch(/button\.log-alternar \{[^}]*min-height:30px;/);
+  });
+  it("botão Teste saiu da ficha; atributo abre o popup", () => {
+    expect(painel).not.toContain("data-teste-rolar");
+    expect(painel).not.toContain("🎲 Teste</button>");
+    expect(painel).toContain("data-atributo-rolar");
+  });
+  it("teste consome recurso; sem ele avisa e não rola", () => {
+    expect(popup).toContain("Teste consome 1 ${recursoCusto}");
+    expect(popup).toContain("Sem PAr e sem PA: o teste não pode rolar");
+    expect(popup).toContain("!recursoCusto || saldoCusto <= 0");
+    expect(fundo).toContain("consumirCustoDoTeste(tokenId, combateAntes)");
+    expect(fundo).toContain("consumirCustoTeste(recursos, recurso)");
+  });
+});
+
+describe("0.0.12: ficha segue seleção; fora do turno PAr depois PA", () => {
+  it("painel troca a ficha pelo token selecionado, grupo mantém", () => {
+    expect(painel).toContain("tokenFichaSeguindoSelecao(");
+    expect(painel).toContain("par: recursosDoToken(tokenDesenhado)?.par ?? 0");
+  });
+  it("fundo decide o recurso pelo combate ao abrir e ao registrar", () => {
+    expect(fundo).toContain(
+      "recursoCustoTeste(combatePopup, tokenIdPopup, saldos)");
+    expect(fundo).toContain(
+      "recursoCustoTeste(combateAntes, tokenId, recursos)");
+    expect(popup).toContain('custoParam === "par" ? "PAr"');
+  });
+});
+
+describe("0.0.13: ajustes das capturas do Mestre", () => {
+  it("números PV/PM menores e centralizados dentro da barra", () => {
+    expect(css).toMatch(/input\.mini-valor \{[^}]*line-height:16px;[^}]*font-size:9\.5px;[^}]*text-align:center;/);
+  });
+  it("tipo é só Dano; [Área] fica no submenu alvo/área", () => {
+    expect(popup).not.toContain("Dano [Área]");
+    expect(popup).toContain("Alvo ou área?");
+  });
+  it("contraste sem fundo: halo em camadas + contorno atrás", () => {
+    expect(cssMesa).toContain("paint-order:stroke fill");
+    expect(cssMesa).toContain("-webkit-text-stroke:.6px rgba(0,0,0,.9)");
+    expect(cssMesa).toMatch(/text-shadow:0 0 2px[^;]*0 0 5px/);
+    expect(cssMesa).not.toMatch(/\.log-flutuante \{[^}]*background:(?!transparent)/);
+  });
+  it("riqueza: dado selecionável e popup fecha ao rolar", () => {
+    expect(popup).toContain("data-dado-riqueza");
+    expect(popup).toContain("Selecione o dado de Riqueza (d4–d10)");
+    expect(popup).toContain("confirmacao-riqueza");
+    expect(fundo).toContain("riquezaConfirmar");
+  });
+  it("dados na área direita; guia Dados abre o popup", () => {
+    expect(mesa).toContain("lugaresDados(largura, altura, dados.length)");
+    expect(painel).toContain('tipoRolagem: "comum"');
+    expect(painel).toContain("selecao: Object.entries(selecaoGuiaDados)");
+    expect(painel).not.toContain("rolarGuiaDados");
+  });
+});
+
+describe("0.0.14: números das barrinhas do token sem corte", () => {
+  it("editor: fonte menor e line-height igual à trilha de 14px", () => {
+    expect(cssEditor).toMatch(/\.trilha\{[^}]*height:14px;/);
+    expect(cssEditor).toMatch(
+      /input\.valor-mini\{[^}]*height:14px;[^}]*line-height:14px;[^}]*font-size:9\.5px;[^}]*text-align:center;/);
+  });
+  it("PA/PAr do editor seguem só pips, sem número para cortar", () => {
+    expect(editor).toContain("só pips clicáveis, sem selo nem contagem");
+    expect(cssEditor).toMatch(/button\.pip-mini\{width:13px;height:13px;/);
+  });
+});
+
+describe("0.0.17: guias com nomes inteiros, painel mais largo", () => {
+  it("nomes em todos os painéis, sem ícones de guia nem reticências", () => {
+    for (const [guia, nome] of [
+      ["ficha", "Ficha"], ["bastidores", "Bastidores"],
+      ["dados", "Dados"],
+    ]) {
+      expect(painel).toContain(
+        `data-guia="${guia}">${nome}</button>`);
+    }
+    expect(painel).not.toContain("guia-icone");
+    expect(painel).not.toContain("guia-nome");
+    expect(css).not.toContain(".guia-icone");
+    expect(css).not.toMatch(/\.guias button \{[^}]*text-overflow:ellipsis;/);
+    expect(css).not.toMatch(/\.guias button \{[^}]*overflow:hidden;/);
+  });
+  it("260 px: colunas proporcionais cabem os três nomes a 12px", () => {
+    expect(css).toMatch(/\.guias \{[^}]*grid-template-columns:\.72fr 1\.28fr \.72fr;/);
+    const util = 260 - 6 - 4;
+    const colunas = [0.72, 1.28, 0.72].map(
+      (f) => util * f / 2.72);
+    // Largura estimada do nome em negrito 12px (~6,7px/caractere)
+    // mais padding do botão (1+1): cabe com folga em cada coluna.
+    const nomes = ["Ficha", "Bastidores", "Dados"];
+    nomes.forEach((nome, i) => {
+      expect(nome.length * 6.7 + 2).toBeLessThan(colunas[i]);
+    });
+  });
+  it("dano: submenu só Alvo e Área; riqueza mostra o resultado", () => {
+    expect(popup).toContain(">Alvo</button>");
+    expect(popup).toContain(">Área</button>");
+    expect(popup).not.toContain("Alvo único · Piso de Dano");
+    expect(popup).not.toContain("Área · sem piso");
+    // Resultado completo: popup transmite detalhe, fundo
+    // repassa à mesa e a notificação mostra sequência/desfecho;
+    // o log já levava o texto completo na entrada.
+    expect(popup).toContain("detalhe: textoResultadoRiqueza(r)");
+    expect(popup).toContain("textoResultadoRiqueza(r);");
+    expect(fundo).toContain("detalhe=${encodeURIComponent(detalhe)}");
+    expect(mesa).toContain('class="mesa-detalhe"');
+    expect(cssMesa).toMatch(/\.mesa-detalhe \{[^}]*font-size:14px;/);
+  });
+});
+
+describe("0.0.16: token oculto e chevron com halo", () => {
+  it("iniciativa mostra olho cortado (SVG), não o emoji antigo", () => {
+    expect(bandeiras).toContain('aria-label="Oculto para os jogadores"');
+    expect(bandeiras).toContain('<line x1="2" x2="22" y1="2" y2="22"/>');
+    expect(bandeiras).not.toContain("👁‍🗨");
+    expect(cssBandeiras).toMatch(/\.bandeira \.oculto svg \{ width:calc\(var\(--bw\) \* \.26\);/);
+  });
+  it("indicadores de oculto só no cliente do mestre", () => {
+    // Local por cliente: jogador nem cria arco/chevron/halo de
+    // oculto; log filtra nome de oculto para jogador.
+    expect(fundo).toContain("podeVerIndicadores({");
+    expect(fundo).toContain('"iniciativa-chevron-halo"');
+  });
+});
+
+describe("0.0.18: macros completos", () => {
+  const painel = readFileSync(new URL("./painel.ts", import.meta.url), "utf8");
+  const fundo = readFileSync(new URL("./fundo.ts", import.meta.url), "utf8");
+  const balao = readFileSync(new URL("./balao.ts", import.meta.url), "utf8");
+  it("chips no texto e + Macro intuitivo na ficha", () => {
+    for (const trecho of ["data-macro-menu", "data-macro-inserir",
+      "data-macro-executar", "+ Macro", "Gastar PM", "segmentosTalento"]) {
+      expect(painel).toContain(trecho);
+    }
+  });
+  it("balão persiste até o × com chips clicáveis", () => {
+    expect(balao).toContain("data-fechar");
+    expect(balao).toContain("macro-executar");
+    expect(balao).toContain("balao-fechar");
+  });
+  it("teste pergunta alvo clicando nos tokens, um de cada vez", () => {
+    expect(fundo).toContain("selecionandoAlvos");
+    expect(fundo).toContain("proximoAlvoMacro");
+    expect(balao).toContain("macro-alvos-resolver");
+  });
+  it("dano ligado e crítico pergunta vantagem/maximizar", () => {
+    expect(fundo).toContain("danosLigadosAoTeste");
+    expect(fundo).toContain("rolarDanoLigadoMacro");
+    expect(fundo).toContain('vantagem: estado === "vantagem"');
+    expect(balao).toContain("⭐ Vantagem");
+    expect(balao).toContain("💥 Maximizar dano");
+  });
+});
+
+describe("0.0.19: crítico e dano aplicado", () => {
+  const fundo = readFileSync(new URL("./fundo.ts", import.meta.url), "utf8");
+  const balao = readFileSync(new URL("./balao.ts", import.meta.url), "utf8");
+  const painel = readFileSync(new URL("./painel.ts", import.meta.url), "utf8");
+  it("falha crítica pergunta desvantagem, sucesso vantagem", () => {
+    expect(balao).toContain('data-escolha="desvantagem"');
+    expect(balao).toContain("🔻 Desvantagem");
+    expect(fundo).toContain("estadoDoCritico(fila.grauAtual)");
+    expect(painel).toContain("chip-desvantagem");
+  });
+  it("dano ligado aplica no PV do alvo que falhou", () => {
+    expect(fundo).toContain("aplicarDanoPv(atuais, final)");
+    expect(fundo).toContain("rolarDanoLigadoMacro(dano, alvo, false, true)");
+    expect(fundo).toContain('fila.grauAtual === "falha-critica"');
+    expect(fundo).toContain("maximizarDano(dados, emArea)");
+  });
+});
+
+describe("0.0.20: roda de bandeiras desconectada do menu", () => {
+  it("popover no centro superior, bandeira menor com fundo do token", () => {
+    expect(fundo).toContain("abrirBandeiras");
+    expect(fundo).toContain("bandeiras.html");
+    expect(fundo).toContain(
+      'anchorOrigin: { horizontal: "CENTER", vertical: "TOP" }');
+    expect(cssBandeiras).toMatch(
+      /\.bandeiras-barra \{ --bw:54px; --bh:92px;/);
+    expect(cssBandeiras).toContain("width:var(--bw)");
+    expect(cssBandeiras).toContain("height:var(--bh)");
+    expect(cssBandeiras).toContain(
+      "clip-path:polygon(0 0,100% 0,100% 80%,50% 100%,0 80%)");
+    expect(bandeiras).toContain('<img class="fundo"');
+    expect(bandeiras).toContain("bandeiras-titulo");
+    expect(bandeiras).toContain("Rodada ${combate.rodada}");
+  });
+  it("agindo desce com faixa dourada; já agiu semitransparente", () => {
+    expect(cssBandeiras).toMatch(
+      /\.bandeira\.agindo \{ transform:translateY\(6px\);/);
+    expect(cssBandeiras).toMatch(
+      /\.bandeira\.agindo \{[^}]*border-top-color:#ffd95e;/);
+    expect(cssBandeiras).toMatch(/\.bandeira\.ja-agiu \{ opacity:\.38; \}/);
+    // Sem intermitência, luz, sombra projetada nem timer de animação.
+    expect(cssBandeiras).not.toContain("animation");
+    expect(cssBandeiras).not.toContain("box-shadow");
+    expect(bandeiras).not.toContain("setInterval");
+  });
+  it("oculto/ameaça só do mestre; chevron e log permanecem", () => {
+    expect(bandeiras).toContain("ehMestre || !ehAmeaca(token)");
+    expect(bandeiras).toContain("podeVerParticipante(token?.visible ?? true, papel)");
+    expect(fundo).toContain("geometriaChevronIniciativa(largura, indicacao.agindo)");
+    expect(fundo).toContain("abrirLogFlutuante");
+    expect(cssMesa).toMatch(/\.mesa-notificacao \{[^}]*top:170px/);
+  });
+  it("preparar/iniciar fora de combate; ações executadas no fundo", () => {
+    expect(bandeiras).toContain('botao("preparar", "⚙ Preparar"');
+    expect(bandeiras).toContain('botao("iniciar", "▶ Iniciar"');
+    expect(bandeiras).toContain('"bandeiras-acao"');
+    // Contexto leve: não importa combate/ficha, fundo revalida.
+    expect(bandeiras).not.toContain('from "./combate"');
+    expect(bandeiras).not.toContain('from "./ficha"');
+    expect(fundo).toContain("executarAcaoBandeiras");
+    expect(fundo).toContain("podeComandar(donoIdDoToken(token), quem)");
+  });
+  it("0.0.22: bandeiras penduradas no topo, botões inteiros", () => {
+    expect(cssBandeiras).toMatch(
+      /\.bandeiras-barra \{[^}]*padding:0 10px 8px;/);
+    // Título abaixo da fileira: bandeira encosta no topo.
+    expect(bandeiras.indexOf("bandeiras-fileira"))
+      .toBeLessThan(bandeiras.indexOf("bandeiras-titulo"));
+    // 0.0.23: controles em linha, sem quebrar; opções
+    // avançadas colapsadas atrás do ☰ (fechadas por padrão).
+    expect(cssBandeiras).toMatch(
+      /\.bandeiras-controles\.preparo \{ flex-wrap:nowrap; height:16px; \}/);
+    // 0.0.25: botões à metade e frase das rodadas abaixo deles.
+    expect(cssBandeiras).toMatch(
+      /\.bandeiras-controles \{[^}]*height:16px;/);
+    expect(cssBandeiras).toMatch(
+      /\.bandeiras-controles button \{ padding:2px 5px;/);
+    expect(bandeiras.indexOf("bandeiras-controles"))
+      .toBeLessThan(bandeiras.indexOf("bandeiras-titulo"));
+    expect(cssBandeiras).not.toContain("flex-wrap:wrap; height:70px");
+    expect(bandeiras).toContain('class="segmentos"');
+    expect(bandeiras).toContain("let opcoesAbertas = false;");
+    // 0.0.24: fileira recolhível mantendo as bandeiras,
+    // estado lembrado na sessão.
+    expect(bandeiras).toContain("data-recolher");
+    expect(bandeiras).toContain("degraus-controles-recolhidos");
+    expect(bandeiras).toContain("sessionStorage");
+  });
+  it("0.0.21: sem barra de rolagem e longe das bordas", () => {
+    expect(cssBandeiras).not.toContain("overflow-x:auto");
+    expect(cssBandeiras).not.toContain("overflow-y:auto");
+    expect(cssBandeiras).not.toContain("scrollbar");
+    expect(cssBandeiras).toMatch(
+      /\.bandeiras-fileira \{[^}]*overflow:hidden;/);
+    expect(cssBandeiras).toMatch(
+      /\.bandeiras-barra \{[^}]*overflow:hidden;/);
+    // Âncora abaixo dos ícones do topo, não colada na borda.
+    expect(fundo).toContain("top: TOPO_BANDEIRAS");
+    expect(bandeiras).toContain("--bw:${tamanho.larguraBandeira}px");
+    // Controles em ícones: nada cortado nas pontas com 1 token.
+    expect(bandeiras).toContain('botao("passar", "Passar ▶"');
+    expect(bandeiras).not.toContain('"↩ Voltar"');
+    expect(bandeiras).not.toContain('"⏹ Encerrar", ehMestre,');
+  });
+  it("0.0.25: PA e PAr em linha na ficha, lado a lado", () => {
+    expect(css).toMatch(/\.linha-pips \{ display:flex;[^}]*\}/);
+    expect(css).not.toMatch(/\.linha-pips \{[^}]*flex-direction:column/);
+    // Bandeiras: pips PA/PAr já numa linha só.
+    expect(bandeiras).toContain('class="pips"');
   });
 });

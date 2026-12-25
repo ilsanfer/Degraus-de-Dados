@@ -170,12 +170,13 @@ async function gravarRecursos(tokenId: string, mutacao: (r: Recursos) => Recurso
 
 /**
  * Concluir turno + fôlego de combate: PA/PAr de quem acabou de agir
- * voltam cheios imediatamente, passe ou perca a iniciativa. A virada
+ * voltam cheios imediatamente. O destino da iniciativa vem dos
+ * testes do turno (modo omitido = automático). A virada
  * de rodada NÃO renova ninguém — só o fim do turno do próprio
  * personagem. O valor de antes vai na foto, para o voltar desfazer.
  */
 export async function concluirComFolego(
-  tokenId: string, modo: ModoConcluir, nome = "Token",
+  tokenId: string, modo?: ModoConcluir, nome = "Token",
 ): Promise<Combate | null> {
   const [token] = await OBR.scene.items.getItems<Item>([tokenId]);
   const antes = recursosDoToken(token) ?? { ...PADRAO };

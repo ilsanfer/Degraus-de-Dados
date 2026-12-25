@@ -24,7 +24,8 @@ button.passo-mini:disabled{opacity:.35;cursor:default}
 .trilha .preenchimento{position:absolute;inset:0 auto 0 0;transition:width .15s ease;pointer-events:none}
 .trilha .preenchimento.pv{background:#e5484d}
 .trilha .preenchimento.pm{background:#3e8bff}
-input.valor-mini{position:relative;z-index:2;width:100%;height:14px;padding:0;font-size:10.5px;font-weight:800;
+input.valor-mini{position:relative;z-index:2;width:100%;height:14px;padding:0 2px;box-sizing:border-box;
+ line-height:14px;vertical-align:middle;font-size:9.5px;font-weight:800;
  text-align:center;color:#fff;background:transparent;border:0;text-shadow:0 1px 3px rgba(0,0,0,.85);
  cursor:text;pointer-events:auto;-webkit-user-select:text;user-select:text}
 input.valor-mini:focus{outline:2px solid rgba(255,255,255,.8);outline-offset:-2px;background:rgba(0,0,0,.5)}

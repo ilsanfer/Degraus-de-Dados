@@ -6,7 +6,8 @@ import {
   pmBase, podeAcessarFicha,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   pontosEvolucaoCriacao, pontosPorNivel, pvBase, recursosDaCriacao,
-  subirNivel, talentosNoNivel, tipoFichaCru, type Atributos, type Ficha,
+  subirNivel, talentosNoNivel, tipoFichaCru,
+  tokenFichaSeguindoSelecao, type Atributos, type Ficha,
 } from "./ficha";
 import { PADRAO, normalizar, restaurarFolego, segmentosArcosAcoes } from "./recursos";
 
@@ -338,7 +339,7 @@ describe("metadados enxutos (varredura P9/P2, v0.12.4)", () => {
       versao: 1, id: "f9", tokenId: "t9", tipo: "ameaca",
       categoria: "elite", nivel: 3, xp: 4, ancestralidade: "Orc",
       origem: "", profissao: "Mercenário",
-      atributos: attrs({ FOR: 2, INT: -1 }), exaustao: 2,
+      atributos: attrs({ FOR: 2, INT: -1 }), exaustao: 2, vantagem: false, desvantagem: true,
       talentos: [{ id: "tal1", nome: "Golpe", texto: "texto" },
         { id: "tal2", nome: "", texto: "" }],
       equipamentos: [{ id: "eq1", nome: "Espada", descricao: "" }],
@@ -356,5 +357,23 @@ describe("metadados enxutos (varredura P9/P2, v0.12.4)", () => {
     expect(tipoFichaCru(null)).toBeNull();
     expect(tipoFichaCru("jogador")).toBeNull();
     expect(tipoFichaCru(undefined)).toBeNull();
+  });
+});
+
+describe("0.0.11: ficha segue a seleção", () => {
+  const acessiveis = ["a", "b", "c"];
+  it("um token selecionado troca a ficha para a dele", () => {
+    expect(tokenFichaSeguindoSelecao("a", ["b"], acessiveis)).toBe("b");
+    expect(tokenFichaSeguindoSelecao(null, ["c"], acessiveis)).toBe("c");
+  });
+  it("grupo ou vazio mantém a última, sem conflito", () => {
+    expect(tokenFichaSeguindoSelecao("b", ["a", "c"], acessiveis)).toBe("b");
+    expect(tokenFichaSeguindoSelecao("b", [], acessiveis)).toBe("b");
+    expect(tokenFichaSeguindoSelecao("b", undefined, acessiveis)).toBe("b");
+  });
+  it("selecionar inacessível não dá acesso; última sumida cai no primeiro", () => {
+    expect(tokenFichaSeguindoSelecao("a", ["alheio"], acessiveis)).toBe("a");
+    expect(tokenFichaSeguindoSelecao("sumiu", ["a", "b"], acessiveis)).toBe("a");
+    expect(tokenFichaSeguindoSelecao("sumiu", [], [])).toBeNull();
   });
 });

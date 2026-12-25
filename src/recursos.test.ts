@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ESTILO_ARCO_RECURSO, PADRAO, ajustar, aplicarEntrada, clicarPip, fracao, normalizar, podeEditar } from "./recursos";
+import { ESTILO_ARCO_RECURSO, PADRAO, ajustar, aplicarDanoPv, aplicarEntrada, clicarPip, consumirCustoTeste, fracao, normalizar, podeEditar } from "./recursos";
 
 describe("cálculo ao digitar no número", () => {
   it("padrão é 15 PV, 8 PM, 2 PA, 1 PAr", () => {
@@ -211,5 +211,29 @@ describe("v0.11.0: assinatura do indicador sem posição", () => {
   it("migração: assinatura v13 (com centro) difere e atualiza no lugar", () => {
     const antiga = ["v13", "t1", 100, 200, 140, true, "pv10/16"].join("|");
     expect(assinaturaIndicador("t1", 140, 0, true, "pv10/16")).not.toBe(antiga);
+  });
+});
+
+describe("0.0.12: desconto do custo do Teste na fonte única", () => {
+  it("desconta só o recurso do custo e para no zero", () => {
+    const noTurno = consumirCustoTeste({ ...PADRAO, pa: 2, par: 1 }, "pa")!;
+    expect(noTurno.pa).toBe(1);
+    expect(noTurno.par).toBe(1);
+    const fora = consumirCustoTeste({ ...PADRAO, pa: 2, par: 1 }, "par")!;
+    expect(fora.pa).toBe(2);
+    expect(fora.par).toBe(0);
+    expect(consumirCustoTeste({ ...PADRAO, pa: 0 }, "pa")).toBeNull();
+    expect(consumirCustoTeste({ ...PADRAO, par: 0 }, "par")).toBeNull();
+  });
+});
+
+describe("dano aplicado no PV (0.0.19)", () => {
+  it("desconta do PV sem passar de 0 e reporta antes/depois", () => {
+    const r = aplicarDanoPv({ ...PADRAO, pv: 10 }, 4);
+    expect(r.recursos.pv).toBe(6);
+    expect(r).toMatchObject({ pvAntes: 10, pvDepois: 6, aplicado: 4 });
+    const zerou = aplicarDanoPv({ ...PADRAO, pv: 3 }, 8);
+    expect(zerou.recursos.pv).toBe(0);
+    expect(zerou.aplicado).toBe(3);
   });
 });

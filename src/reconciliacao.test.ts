@@ -5,7 +5,6 @@ import {
   impressaoJogador, impressaoIndicacaoCombate, impressaoMetadadosCena,
   marcaObsoleta, segmentoEntradasLog, sincronizarColapsoLista,
   sincronizarEntradasLog, sincronizarOpenDetalhes,
-  sincronizarPerguntaRolagem,
 } from "./reconciliacao";
 
 describe("limpeza de indicadores antigos", () => {
@@ -359,31 +358,6 @@ describe("v0.11.2: log fora do gatilho pesado", () => {
     expect(impressaoIndicacaoCombate(null)).toBe("");
   });
 
-  it("pergunta do conjunto sincroniza e volta ao original", () => {
-    // Fragmento no formato EXATO do template da ficha.
-    const fechado = `<div class="ficha-atributos">`
-      + `<button class="ficha-atributo "\n          data-atributo-rolar="FOR"></button>`
-      + `<button class="ficha-atributo "\n          data-atributo-rolar="DES"></button>`
-      + `\n        \n      </div>\n      <div class="exaustao-linha">`;
-    const segmento = `\n        <div class="rolagem-atributo">`
-      + `\n          <span>FOR</span>\n        </div>`;
-    const aberto = sincronizarPerguntaRolagem(fechado, "FOR", segmento);
-    expect(aberto).toContain(
-      `class="ficha-atributo sel"\n          data-atributo-rolar="FOR"`);
-    expect(aberto).toContain(segmento);
-    // Idempotente e fechar volta byte a byte ao original.
-    expect(sincronizarPerguntaRolagem(aberto, "FOR", segmento)).toBe(aberto);
-    expect(sincronizarPerguntaRolagem(aberto, null)).toBe(fechado);
-    expect(sincronizarPerguntaRolagem(fechado, null)).toBe(fechado);
-    // Trocar de atributo move o sel e mantém um segmento só.
-    const trocado = sincronizarPerguntaRolagem(aberto, "DES", segmento);
-    expect(trocado).toContain(
-      `class="ficha-atributo sel"\n          data-atributo-rolar="DES"`);
-    expect(trocado).not.toContain(
-      `class="ficha-atributo sel"\n          data-atributo-rolar="FOR"`);
-    expect(trocado.match(/rolagem-atributo/g)).toHaveLength(1);
-    expect(sincronizarPerguntaRolagem(trocado, null)).toBe(fechado);
-  });
 });
 
 describe("v0.11.3: impressão em hash, sem ordenar strings", () => {

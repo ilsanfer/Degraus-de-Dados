@@ -7,6 +7,7 @@ export const PAPEIS_INDICADOR = new Set([
   "par-arco",
   "morte-filtro",
   "iniciativa-chevron",
+  "iniciativa-chevron-halo",
 ]);
 
 export interface MarcaIndicador {
@@ -480,32 +481,3 @@ export function sincronizarColapsoLista(html: string, colapsada: boolean): strin
       `<main class="lista-combate"${colapsada ? " hidden" : " "}>`);
 }
 
-/**
- * Pergunta do conjunto da rolagem de atributo (v0.11.2): clicar no
- * atributo abre/fecha a pergunta mexendo só nesse nó no DOM, sem
- * redesenhar a ficha inteira (5 leituras do SDK + innerHTML) para
- * mostrar um campinho. O HTML guardado da ficha é sincronizado na
- * string, no formato EXATO do template (inclusive espaços), para
- * o próximo desenho idêntico continuar ignorado — mesmo padrão
- * da v0.11.1. `segmento` é o HTML da pergunta gerado pelo mesmo
- * template do desenho; atributo null = pergunta fechada.
- * Função pura: abrir e fechar volta à string original.
- */
-export function sincronizarPerguntaRolagem(
-  html: string, atributo: string | null, segmento = "",
-): string {
-  // Primeiro fecha qualquer pergunta/sel existente na string.
-  let saida = html
-    .replace(/(\n        )\n        <div class="rolagem-atributo">[\s\S]*?\n        <\/div>/,
-      "$1")
-    .replace(/class="ficha-atributo sel"(\s+data-atributo-rolar=")/,
-      'class="ficha-atributo "$1');
-  if (!atributo || !segmento) return saida;
-  saida = saida.replace(
-    new RegExp(`class="ficha-atributo "(\\s+data-atributo-rolar="${atributo}")`),
-    'class="ficha-atributo sel"$1');
-  saida = saida.replace(
-    "\n        \n      </div>\n      <div class=\"exaustao-linha\">",
-    `\n        ${segmento}\n      </div>\n      <div class="exaustao-linha">`);
-  return saida;
-}

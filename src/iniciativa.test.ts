@@ -4,8 +4,11 @@ import {
   adicionarParticipantes, concluirTurno, contadores,
   chaveSincroniaFoco, devePreservarFocoPainel, encerrarCombate,
   filtrarLogParaPapel,
-  historicoRodadaAtual, registrarLog,
+  esgotouPaPar, historicoRodadaAtual, historicoSessao, iconeLog,
+  modoConcluirAutomatico, noProprioTurno, recursoCustoTeste,
+  registrarLog, registrarTesteTurno,
   estadoParticipante, focoRecenteValido, geometriaChevronIniciativa,
+  grupoBandeiras, participantesBandeiras, tamanhoBarraBandeiras, TOPO_BANDEIRAS,
   iniciarCombate, indicacaoVisivel, moverParticipante, normalizarCombate,
   podeComandar, reiniciarCombate, removerParticipantes, revisaoAceita,
   selecionarAgindo, serializarCombate, textoSeloRodada, voltarTurno,
@@ -520,5 +523,218 @@ describe("v0.11.3: chave da sincronia de foco (saída cedo)", () => {
     // Preservação expirando: foco preservado volta a ser limpo.
     expect(chaveSincroniaFoco([], "luz", "a1", true))
       .not.toBe(chaveSincroniaFoco([], "luz", "a1", false));
+  });
+});
+
+describe("rodada 2: log flutuante e limpeza ao encerrar", () => {
+  it("histórico da sessão alcança rodadas antigas (barra de rolagem)", () => {
+    let c = { ...preparado(), logMesaId: "mesa1" };
+    c = iniciarCombate(c, "ameacas")!;
+    c = registrarLog(c, "Ranger rolou FOR: 2d8+1 = 10");
+    const sessao = historicoSessao(c, "mesa1");
+    expect(sessao.length).toBeGreaterThanOrEqual(2);
+    expect(sessao[sessao.length - 1]).toContain("R1 · Ranger rolou FOR");
+    expect(historicoSessao(c, "outra-mesa")).toEqual([]);
+  });
+
+  it("encerrar exclui o conteúdo do log (não enche o cache)", () => {
+    let c = { ...preparado(), logMesaId: "mesa1" };
+    c = iniciarCombate(c, "ameacas")!;
+    c = registrarLog(c, "Ranger rolou FOR: 2d8+1 = 10");
+    expect(c.historico.length).toBeGreaterThan(0);
+    const encerrado = encerrarCombate(c)!;
+    expect(encerrado.fase).toBe("encerrado");
+    expect(encerrado.historico).toEqual([]);
+    expect(historicoSessao(encerrado, "mesa1")).toEqual([]);
+    expect(historicoRodadaAtual(encerrado, "mesa1")).toEqual([]);
+  });
+  it("ícone do log por tipo de entrada", () => {
+    expect(iconeLog("R1 · Celestial rolou FOR: 2d8+1 = 13")).toBe("🎯");
+    expect(iconeLog("Mestre rolou: 2d8 = 9")).toBe("🎲");
+    expect(iconeLog("R1 · Combate iniciado — iniciativa com Ameaças")).toBe("⚔");
+    expect(iconeLog("R2 · Ranger passou a iniciativa")).toBe("⚔");
+    expect(iconeLog("R1 · Fey mostrou o talento “Luz”: brilha")).toBe("💬");
+    expect(iconeLog("R1 · Token movido para Aliados")).toBe("⚔");
+  });
+});
+
+describe("0.0.8: testes do turno decidem a iniciativa (PDF §1.5)", () => {
+  it("sem testes, Passar manda para o mesmo grupo", () => {
+    const c = concluirTurno(emCombate(), "a1")!;
+    expect(c.detentor).toBe("aliados");
+    expect(c.testesTurno).toBeNull();
+  });
+  it("só sucessos mantém; qualquer falha entrega ao outro", () => {
+    let c = registrarTesteTurno(emCombate(), "a1", true)!;
+    c = registrarTesteTurno(c, "a1", true)!;
+    expect(modoConcluirAutomatico(c, "a1")).toBe("passar");
+    expect(concluirTurno(c, "a1")!.detentor).toBe("aliados");
+    let d = registrarTesteTurno(emCombate(), "a1", true)!;
+    d = registrarTesteTurno(d, "a1", false)!;
+    expect(modoConcluirAutomatico(d, "a1")).toBe("perder");
+    expect(concluirTurno(d, "a1")!.detentor).toBe("ameacas");
+  });
+  it("teste fora do turno não conta; elegível sem foco vira agindo", () => {
+    const c = emCombate();
+    expect(registrarTesteTurno(c, "m1", false)).toBeNull();
+    const focado = selecionarAgindo(c, "a1")!;
+    expect(registrarTesteTurno(focado, "a2", false)).toBeNull();
+    const semFoco = registrarTesteTurno(c, "a2", false)!;
+    expect(semFoco.agindoId).toBe("a2");
+    expect(semFoco.testesTurno).toEqual(
+      { tokenId: "a2", testes: 1, falhas: 1 });
+  });
+  it("esgotar PA e PAr é transição para 0/0", () => {
+    expect(esgotouPaPar({ pa: 1, par: 0 }, { pa: 0, par: 0 })).toBe(true);
+    expect(esgotouPaPar({ pa: 0, par: 1 }, { pa: 0, par: 0 })).toBe(true);
+    expect(esgotouPaPar({ pa: 0, par: 0 }, { pa: 0, par: 0 })).toBe(false);
+    expect(esgotouPaPar({ pa: 2, par: 1 }, { pa: 0, par: 1 })).toBe(false);
+  });
+});
+
+describe("0.0.8: ícone do log por tipo de rolagem", () => {
+  it("dano, riqueza, teste e comum têm ícone coerente", () => {
+    expect(iconeLog("R1 · Ana rolou dano [área do fogo]: 2d6 = 7")).toBe("💥");
+    expect(iconeLog("R1 · Ana rolou riqueza 2: 1d4 = 3")).toBe("🪙");
+    expect(iconeLog("R1 · Ana rolou FOR: 2d8+1 = 13")).toBe("🎯");
+    expect(iconeLog("R1 · Ana rolou comum: 2d8 = 9")).toBe("🎲");
+  });
+});
+
+describe("0.0.12: custo do Teste — PA no turno; fora, PAr depois PA", () => {
+  const cheio = { pa: 2, par: 1 };
+  it("agindo e elegível sem foco pagam PA; sem PA não rola", () => {
+    const c = emCombate();
+    expect(recursoCustoTeste(c, "a1", cheio)).toBe("pa");
+    expect(recursoCustoTeste(c, "a2", cheio)).toBe("pa");
+    const focado = selecionarAgindo(c, "a1")!;
+    expect(noProprioTurno(focado, "a1")).toBe(true);
+    expect(recursoCustoTeste(focado, "a1", cheio)).toBe("pa");
+    expect(recursoCustoTeste(focado, "a1", { pa: 0, par: 1 })).toBeNull();
+  });
+  it("fora do turno paga primeiro PAr", () => {
+    const c = emCombate();
+    // Outro grupo (reação), colega com outro agindo, já agiu,
+    // fora de combate e token fora da iniciativa: tudo PAr.
+    expect(recursoCustoTeste(c, "m1", cheio)).toBe("par");
+    const focado = selecionarAgindo(c, "a1")!;
+    expect(recursoCustoTeste(focado, "a2", cheio)).toBe("par");
+    const depois = concluirTurno(focado, "a1")!;
+    expect(recursoCustoTeste(depois, "a1", cheio)).toBe("par");
+    expect(recursoCustoTeste(COMBATE_VAZIO, "a1", cheio)).toBe("par");
+    expect(recursoCustoTeste(c, "desconhecido", cheio)).toBe("par");
+  });
+  it("fora do turno sem PAr paga PA (Chefe sem PAr próprio)", () => {
+    const c = emCombate();
+    expect(recursoCustoTeste(c, "m1", { pa: 2, par: 0 })).toBe("pa");
+    expect(recursoCustoTeste(COMBATE_VAZIO, "a1", { pa: 1, par: 0 }))
+      .toBe("pa");
+  });
+  it("fora do turno sem PAr e sem PA não rola", () => {
+    const c = emCombate();
+    expect(recursoCustoTeste(c, "m1", { pa: 0, par: 0 })).toBeNull();
+    expect(recursoCustoTeste(COMBATE_VAZIO, "a1", { pa: 0, par: 0 }))
+      .toBeNull();
+  });
+});
+
+describe("0.0.16: chevron com halo e legível à distância", () => {
+  it("halo escuro expandido atrás, nos dois estados, sem sombra", () => {
+    for (const agindo of [false, true]) {
+      const g = geometriaChevronIniciativa(140, agindo);
+      expect(g.corHalo).toBe("#14161c");
+      expect(g.opacidadeHalo).toBeGreaterThan(0.85);
+      expect(g.margemHalo).toBeGreaterThan(0);
+      const xs = g.poligonoHalo.map((p) => Math.abs(p.x));
+      expect(Math.max(...xs)).toBeGreaterThan(g.largura / 2);
+      // Halo envolve o chevron: ponta abaixo e topo acima.
+      expect(Math.max(...g.poligonoHalo.map((p) => p.y))).toBeGreaterThan(0);
+      expect(Math.min(...g.poligonoHalo.map((p) => p.y)))
+        .toBeLessThan(-g.altura);
+    }
+  });
+  it("tamanho mínimo legível no zoom de combate da captura", () => {
+    // Token de 140 no mundo, visto de longe: chevron ≥ 0,3 do
+    // token e espessura que não some; token pequeno tem piso.
+    const g = geometriaChevronIniciativa(140, false);
+    expect(g.largura).toBeGreaterThanOrEqual(140 * 0.3);
+    expect(g.espessura).toBeGreaterThanOrEqual(10);
+    const pequeno = geometriaChevronIniciativa(70, false);
+    expect(pequeno.largura).toBeGreaterThan(70 * 0.27);
+  });
+});
+
+describe("0.0.20: roda de bandeiras da iniciativa", () => {
+  it("em combate só o grupo detentor; virar troca a roda", () => {
+    let c = emCombate();
+    expect(grupoBandeiras(c, "ameacas")).toBe("aliados");
+    expect(participantesBandeiras(c, "ameacas", () => true)
+      .map((p) => p.tokenId)).toEqual(["a1", "a2"]);
+    // Falha no turno entrega: a roda passa a mostrar Ameaças.
+    c = selecionarAgindo(c, "a1")!;
+    c = registrarTesteTurno(c, "a1", false);
+    c = concluirTurno(c, "a1")!;
+    expect(c.detentor).toBe("ameacas");
+    expect(participantesBandeiras(c, "aliados", () => true)
+      .map((p) => p.tokenId)).toEqual(["m1", "m2"]);
+  });
+  it("já agiu continua na roda (semitransparente na tela)", () => {
+    let c = emCombate();
+    c = concluirTurno(c, "a1", "passar")!;
+    const ids = participantesBandeiras(c, "aliados", () => true);
+    expect(ids.map((p) => p.tokenId)).toEqual(["a1", "a2"]);
+    expect(ids.find((p) => p.tokenId === "a1")!.agiu).toBe(true);
+    expect(estadoParticipante(c, "a1")).toBe("ja-agiu");
+  });
+  it("fora de combate mostra o grupo escolhido para abrir", () => {
+    const c = preparado();
+    expect(grupoBandeiras(c, "ameacas")).toBe("ameacas");
+    expect(participantesBandeiras(c, "ameacas", () => true)
+      .map((p) => p.tokenId)).toEqual(["m1", "m2"]);
+  });
+  it("oculto/ameaça filtrado para jogador não entra na roda", () => {
+    const c = emCombate();
+    const visivel = (id: string) => id !== "a2";
+    expect(participantesBandeiras(c, "aliados", visivel)
+      .map((p) => p.tokenId)).toEqual(["a1"]);
+  });
+  it("0.0.21: tamanho exato sem rolagem; 1 token encolhe a barra", () => {
+    // 1 bandeira 54×92; largura = controles em ícones (224+20),
+    // altura = soma exata do CSS (título+fileira+controles+msg).
+    expect(tamanhoBarraBandeiras(1, false, 1280)).toEqual({
+      largura: 210, altura: 163, larguraBandeira: 54,
+      alturaBandeira: 92, espaco: 10,
+    });
+    expect(tamanhoBarraBandeiras(3, false, 1280).largura).toBe(210);
+    expect(tamanhoBarraBandeiras(6, false, 1280).largura)
+      .toBe(6 * 54 + 5 * 10 + 20);
+    expect(tamanhoBarraBandeiras(3, true, 1280).altura).toBe(365);
+    expect(tamanhoBarraBandeiras(0, false, 1280).largura).toBe(240);
+  });
+  it("0.0.23: preparo em fileira única, sem segunda linha", () => {
+    // Pedido do Mestre: Aliados, Ameaças, ⚙, ▶ Iniciar, ☰ em
+    // linha, opções colapsadas atrás do ☰ — mesma altura do
+    // combate e largura mínima que comporta a fileira inteira.
+    const t = tamanhoBarraBandeiras(4, false, 1280, 230, true);
+    expect(t.largura).toBe(4 * 54 + 3 * 10 + 20);
+    expect(t.altura).toBe(92 + 71);
+    expect(tamanhoBarraBandeiras(4, true, 1280, 230, true).altura)
+      .toBe(92 + 71 + 202);
+    expect(tamanhoBarraBandeiras(1, false, 1280, 230, true).largura)
+      .toBe(250);
+    expect(TOPO_BANDEIRAS).toBe(0);
+  });
+  it("0.0.21: muitas bandeiras encolhem e cabem na largura segura", () => {
+    for (const [qtd, tela] of [[20, 1280], [30, 800], [8, 600]] as const) {
+      const t = tamanhoBarraBandeiras(qtd, false, tela);
+      // Margem lateral de 120 de cada lado: não toca as bordas.
+      expect(t.largura).toBeLessThanOrEqual(tela - 240);
+      const fileira = qtd * t.larguraBandeira
+        + (qtd - 1) * t.espaco;
+      expect(fileira + 20).toBeLessThanOrEqual(t.largura);
+      expect(t.larguraBandeira).toBeLessThan(54);
+      // Altura acompanha a bandeira encolhida, sem sobra.
+      expect(t.altura).toBe(t.alturaBandeira + 71);
+    }
   });
 });
