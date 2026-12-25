@@ -313,17 +313,22 @@ export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
   // Centro da faixa: a camada mais larga termina logo antes da
   // face interna dos arcos de status.
   const raio = Math.max(4, raioArcos - espessuraArco / 2 - 1.5 - espessuras[0] / 2);
-  // v0.10.1: presença maior — com 0.12/0.24 (e fraco a 40%) a luz
-  // quase sumia sobre a imagem; continua 2 estados, sem pulso pesado.
-  const base = agindo ? [0.28, 0.50] : [0.22, 0.42];
+  // v0.12.1: presença maior — a investigação da luz tênue achou o
+  // código idêntico ao do protótipo aprovado; o problema era a
+  // opacidade abaixo do limiar de leitura no vale do pulso
+  // (elegível 0.22/0.42 com fraco a 55%: alfa combinado das duas
+  // camadas ~0.55 no forte e só ~0.34 no vale). Agora o combinado
+  // fica ~0.72 no forte e ~0.55 no vale (fraco a 70%); agindo
+  // fixo um degrau acima, ~0.83. Mesma geometria/cores/difuso.
+  const base = agindo ? [0.42, 0.70] : [0.34, 0.58];
   const camadas: CamadaLuzIniciativa[] = espessuras.map((espessura, i) => ({
     cor: ESTILO_LUZ_INICIATIVA.camadas[i],
     raio,
     espessura,
     opacidade: base[i],
-    // Estado fraco da alternância. Agindo não alterna: fraca =
-    // forte, e o temporizador nunca o registra.
-    opacidadeFraca: agindo ? base[i] : base[i] * 0.55,
+    // Vale do pulso suave. Agindo não pulsa: fraca = forte, e o
+    // temporizador nunca o registra.
+    opacidadeFraca: agindo ? base[i] : base[i] * 0.70,
   }));
   return {
     raio,

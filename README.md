@@ -149,6 +149,22 @@ antigos nunca são apagados nos pushes):
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
 
+## v0.12.1 — luz dos elegíveis com presença no vale do pulso
+
+Correção óbvia da investigação da luz tênue: o código da
+v0.12.0 era idêntico ao do protótipo aprovado — o problema era
+só número. Com elegível 0.22/0.42 e fraco a 55%, o alfa
+combinado das duas camadas (`1 − Π(1 − opacidade)`, o que o
+olho lê sobre a imagem) ficava ~0.55 no pico do pulso e caía a
+~0.34 no vale, abaixo do limiar de leitura. Agora, em
+`geometriaLuzIniciativa` (`src/iniciativa.ts`), mesma
+geometria/cores/caráter difuso: elegível base 0.34/0.58 com
+fraco a 70% (combinado ~0.72 no forte, ~0.55 no vale) e agindo
+fixo 0.42/0.70 (combinado ~0.83), um degrau acima. Teste em
+`iniciativa.test.ts` trava o alfa combinado (forte ≥ 0.70,
+vale ≥ 0.50, agindo ≥ 0.80 e acima do forte), substituindo os
+limites frouxos por camada que deixavam o vale tênue passar.
+
 ## v0.12.0 — indicadores locais (adoção do protótipo)
 
 Decisão do Mestre após o protótipo fora da versão

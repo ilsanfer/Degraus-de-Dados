@@ -266,11 +266,6 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
         for (const camada of g.camadas) {
           expect(camada.raio + camada.espessura / 2)
             .toBeLessThanOrEqual(g.raioExterno + 0.001);
-          // v0.10.1: presença visível sobre a imagem (antes quase
-          // sumia), ainda translúcida — sem núcleo nítido.
-          expect(camada.opacidade).toBeGreaterThanOrEqual(0.2);
-          expect(camada.opacidade).toBeLessThanOrEqual(0.55);
-          expect(camada.opacidadeFraca).toBeGreaterThanOrEqual(0.1);
         }
       }
     }
@@ -291,6 +286,20 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
       expect(c.opacidadeFraca).toBe(c.opacidade);
       expect(c.opacidade).toBeGreaterThan(elegivel.camadas[i].opacidade);
     });
+    // v0.12.1: presença pelo alfa COMBINADO das duas camadas
+    // sobrepostas, 1 − Π(1 − opacidade) — é o que o olho lê
+    // sobre a imagem. Com os números antigos o vale caía a
+    // ~0.34 e a luz dos elegíveis ficava tênue demais.
+    const combinado = (ops: number[]) =>
+      1 - ops.reduce((resto, o) => resto * (1 - o), 1);
+    const forte = combinado(elegivel.camadas.map((c) => c.opacidade));
+    const vale = combinado(elegivel.camadas.map((c) => c.opacidadeFraca));
+    const fixo = combinado(agindo.camadas.map((c) => c.opacidade));
+    expect(forte).toBeGreaterThanOrEqual(0.70);
+    expect(vale).toBeGreaterThanOrEqual(0.50);
+    expect(fixo).toBeGreaterThanOrEqual(0.80);
+    // Agindo um degrau acima do elegível até no pico do pulso.
+    expect(fixo).toBeGreaterThan(forte);
   });
 
   it("log avulso (talento) consta fora de combate e filtra p/ jogador", () => {
