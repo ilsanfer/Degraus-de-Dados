@@ -5,6 +5,8 @@
  * A v0.13.1 corrige os achados da revisão da v0.13.0 (vazamentos
  * de Ameaça/oculto, revalidação do popup, reentrância de macros,
  * reset de cena, teto da ficha e robustez) sem mudar o desenho.
+ * A v0.13.2 mostra ao jogador a bandeira de Ameaça visível (sem
+ * recursos exatos); só token oculto some.
  * As chaves de dados são as mesmas de sempre: a mesa não perde nada.
  */
 export const ID = "com.degraus-de-dados.recursos";
@@ -31,7 +33,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.13.1";
+export const VERSAO = "0.13.2";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no

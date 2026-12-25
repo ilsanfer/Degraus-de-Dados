@@ -19,6 +19,14 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.13.2 — bandeira de Ameaça visível para jogador
+
+Na rodada das Ameaças o jogador não via bandeira nenhuma: o
+filtro escondia qualquer ficha de Ameaça, não só token oculto.
+Agora Ameaça visível aparece na roda (nome/estado, sem recursos
+exatos); só token de fato oculto some com nome/contagem/
+indicadores. Retorno preservado: `manifest-0.13.1.json`.
+
 ## v0.13.1 — correções da revisão da v0.13.0
 
 Privacidade: barrinhas não mostram recursos de Ameaça/oculto a

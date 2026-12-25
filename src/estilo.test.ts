@@ -46,7 +46,7 @@ describe("v0.7.0: painel resumido, recursos editáveis e log interno", () => {
   });
 
   it("bandeiras mostram PV/PM/PA/PAr respeitando visibilidade", () => {
-    expect(bandeiras).toContain("podeVerRecursos(grupo, papel)");
+    expect(bandeiras).toContain("podeVerRecursosBandeira(grupo, papel, ehAmeaca(token))");
     expect(bandeiras).toContain("trilha pv");
     expect(bandeiras).toContain("trilha pm");
     expect(bandeiras).toContain("pips(recursos.pa, recursos.paMax)");
@@ -764,9 +764,9 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
     expect(cssBandeiras).not.toContain("box-shadow");
     expect(bandeiras).not.toContain("setInterval");
   });
-  it("oculto/ameaça só do mestre; chevron e log permanecem", () => {
-    expect(bandeiras).toContain("ehMestre || !ehAmeaca(token)");
-    expect(bandeiras).toContain("podeVerParticipante(token?.visible ?? true, papel)");
+  it("Ameaça visível aparece sem recursos; oculto só do mestre", () => {
+    expect(bandeiras).not.toContain("ehMestre || !ehAmeaca(token)");
+    expect(bandeiras).toContain("podeVerBandeira(tokens.get(tokenId)?.visible ?? true, papel)");
     expect(fundo).toContain("geometriaChevronIniciativa(largura, indicacao.agindo)");
     expect(fundo).toContain("abrirLogFlutuante");
     expect(cssMesa).toMatch(/\.mesa-notificacao \{[^}]*top:170px/);

@@ -324,7 +324,8 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
 });
 
 import {
-  podeVerParticipante, podeVerRecursos, prepararParticipantes,
+  podeVerBandeira, podeVerParticipante, podeVerRecursos,
+  podeVerRecursosBandeira, prepararParticipantes,
 } from "./iniciativa";
 import { PADRAO, restaurarFolego } from "./recursos";
 
@@ -424,6 +425,19 @@ describe("v0.5.0: preparar, fôlego, log e visibilidade", () => {
     expect(podeVerRecursos("ameacas", "PLAYER")).toBe(false);
     expect(podeVerRecursos("aliados", "PLAYER")).toBe(true);
     expect(podeVerRecursos("ameacas", "GM")).toBe(true);
+  });
+
+  it("jogador vê bandeira de Ameaça visível, sem recursos; oculta some", () => {
+    // Ameaça visível: bandeira aparece para jogador (v0.13.2).
+    expect(podeVerBandeira(true, "PLAYER")).toBe(true);
+    // Ameaça oculta de fato: nem bandeira, nome ou contagem.
+    expect(podeVerBandeira(false, "PLAYER")).toBe(false);
+    expect(podeVerBandeira(false, "GM")).toBe(true);
+    // Recursos exatos de Ameaça: nunca para jogador.
+    expect(podeVerRecursosBandeira("ameacas", "PLAYER", true)).toBe(false);
+    expect(podeVerRecursosBandeira("aliados", "PLAYER", true)).toBe(false);
+    expect(podeVerRecursosBandeira("aliados", "PLAYER", false)).toBe(true);
+    expect(podeVerRecursosBandeira("ameacas", "GM", true)).toBe(true);
   });
 });
 

@@ -8,7 +8,7 @@ import {
   grupoBandeiras, normalizarCombate, participantesBandeiras,
   LARGURA_MINIMA_CONTEUDO_BANDEIRAS,
   LARGURA_MINIMA_PREPARO_BANDEIRAS, podeComandar,
-  podeVerParticipante, podeVerRecursos, rotuloGrupo,
+  podeVerBandeira, podeVerRecursosBandeira, rotuloGrupo,
   tamanhoBarraBandeiras, type Combate, type Grupo,
 } from "./iniciativa";
 import { fracao, recursosDosMetadados, type Recursos } from "./recursos";
@@ -23,7 +23,8 @@ import { escaparHtml } from "./texto";
  * roda troca de grupo. Todas as informações da antiga guia
  * Iniciativa vivem aqui (grupo, rodada, contagem, recursos nas
  * bandeiras e controles abaixo), exceto o cabeçalho das guias,
- * que ficou no painel. Oculto/ameaça: bandeira só do mestre.
+ * que ficou no painel. Ameaça visível aparece para jogador sem
+ * recursos exatos; só token oculto some (v0.13.2).
  *
  * Leveza: este contexto só desenha e manda intenções ao fundo
  * (CANAL_UI), que executa revalidando permissão sobre o estado
@@ -85,13 +86,10 @@ async function desenharUmaVez() {
   const quem = { id: quemId, papel };
   const ehMestre = papel === "GM";
   const selecionados = new Set(selecao ?? []);
-  // Oculto/ameaça: bandeira só do mestre — para jogador nem a
-  // bandeira, nem o nome, nem a contagem deles aparecem.
-  const visivelParaMim = (tokenId: string) => {
-    const token = tokens.get(tokenId);
-    if (!podeVerParticipante(token?.visible ?? true, papel)) return false;
-    return ehMestre || !ehAmeaca(token);
-  };
+  // Só token de fato oculto some para jogador (bandeira, nome e
+  // contagem); Ameaça visível aparece, sem recursos exatos.
+  const visivelParaMim = (tokenId: string) =>
+    podeVerBandeira(tokens.get(tokenId)?.visible ?? true, papel);
   const grupo = grupoBandeiras(combate, grupoEscolhido);
   const participantes = participantesBandeiras(
     combate, grupoEscolhido, visivelParaMim);
@@ -119,7 +117,7 @@ async function desenharUmaVez() {
     const token = tokens.get(tokenId);
     const nome = token?.name || "Token removido";
     const estado = estadoParticipante(combate, tokenId);
-    const recursos = podeVerRecursos(grupo, papel)
+    const recursos = podeVerRecursosBandeira(grupo, papel, ehAmeaca(token))
       ? recursosDoToken(token) : null;
     const url = token && token.type === "IMAGE"
       ? (token as Item & { image?: { url?: string } }).image?.url
@@ -185,7 +183,7 @@ async function desenharUmaVez() {
           : "Só o mestre inicia o combate", "principal");
 
   const selecionadoId = selecao?.length === 1 ? selecao[0] : agindoId;
-  // Nome do agindo oculto/Ameaça não vaza nas Opções (revisão
+  // Nome do agindo oculto não vaza nas Opções (revisão
   // P0 2): sem visibilidade para mim, nem mover/remover existem.
   const participanteSel = selecionadoId && visivelParaMim(selecionadoId)
     ? combate.participantes.find((p) => p.tokenId === selecionadoId)

@@ -1008,3 +1008,19 @@ export function podeVerParticipante(tokenVisivel: boolean, papel: "GM" | "PLAYER
 export function podeVerRecursos(grupo: Grupo, papel: "GM" | "PLAYER"): boolean {
   return papel === "GM" || grupo === "aliados";
 }
+
+/**
+ * Bandeira na roda (v0.13.2, relato do Mestre): Ameaça VISÍVEL
+ * aparece para jogador — só token de fato oculto some (nome,
+ * contagem e indicadores). Recursos exatos de Ameaça continuam
+ * só do mestre, mesmo se ela estiver no grupo Aliados.
+ */
+export function podeVerBandeira(
+  tokenVisivel: boolean, papel: "GM" | "PLAYER"): boolean {
+  return podeVerParticipante(tokenVisivel, papel);
+}
+
+export function podeVerRecursosBandeira(
+  grupo: Grupo, papel: "GM" | "PLAYER", ehAmeaca: boolean): boolean {
+  return podeVerRecursos(grupo, papel) && (papel === "GM" || !ehAmeaca);
+}
