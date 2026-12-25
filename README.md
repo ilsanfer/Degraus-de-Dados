@@ -149,6 +149,32 @@ antigos nunca são apagados nos pushes):
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
 
+## v0.12.2 — luz difusa de verdade: sem fastUpdate, 4 camadas
+
+Correção conforme a investigação da luz que sumia/virava
+degrau. Causa dupla: (1) o `pulsar()` escrevia a opacidade
+com `fastUpdate`, caminho rápido que **não garante
+`style.strokeOpacity`** (onde o Curve guarda a opacidade) —
+o pulso podia simplesmente não aparecer; (2) com só **2
+camadas** a borda da faixa lia como degrau, enquanto a luz
+difusa aprovada na v0.8.1 tinha 4 camadas. Agora:
+`updateItems` comum local (quadro do pulso 80→100 ms para
+compensar o custo) e **4 camadas difusas** em
+`geometriaLuzIniciativa` (espessuras 16/12/8/4 × escala,
+mesmo raio central/paleta/posição; elegível forte
+0.16/0.22/0.30/0.38 com fraco a 78% — alfa combinado
+~0.72 no pico, ~0.61 no vale — e agindo fixo
+0.20/0.28/0.38/0.48, ~0.81, um degrau acima). A assinatura
+da luz virou `iniciativa-luz4-camada{i}-…`, então os itens
+locais antigos de 2 camadas atualizam no lugar, as camadas
+novas nascem e o registro do pulso casa os índices 0..3.
+Testes que travam: varredura de fase 0..1 sempre em
+[fraca, forte] com mínimo em 0.5; alfa combinado vale
+≥ 0.55, pico ≤ 0.75, agindo acima do pico; perfil difuso
+(≥4 camadas, espessuras decrescentes, alfas crescentes para
+dentro, externa ≤ 0.20); e teste de fonte exigindo
+`pulsar()` sem `fastUpdate`.
+
 ## v0.12.1 — luz dos elegíveis com presença no vale do pulso
 
 Correção óbvia da investigação da luz tênue: o código da

@@ -193,6 +193,16 @@ describe("v0.10.0: arcos na borda, luz leve, cópia, balão, Dice+", () => {
   it("v0.12.0: luz pulsa suave LOCAL, sem escrita sincronizada", () => {
     expect(fundo).toContain("OBR.scene.local.updateItems");
     expect(fundo).toContain("opacidadePulsoSuave(camada.forte, camada.fraca, fase)");
+    // v0.12.2: pulsar() SEM fastUpdate — o caminho rápido não
+    // garante style.strokeOpacity e o pulso sumia/virava degrau.
+    const pulsar = fundo.slice(fundo.indexOf("async function pulsar()"));
+    const corpo = pulsar.slice(0, pulsar.indexOf("\nfunction registrarAneisPulso"));
+    expect(corpo).not.toContain("}, true)");
+    expect(corpo).not.toContain("fastUpdate");
+    // Assinatura nova: itens locais de 2 camadas atualizam no
+    // lugar e o registro do pulso casa os índices 0..3.
+    expect(fundo).toContain("iniciativa-luz4-camada${indice}-");
+    expect(fundo).toContain("/iniciativa-luz4-camada(\\d+)/");
     expect(fundo).not.toContain("ALTERNANCIA_LUZ_MS");
     expect(fundo).not.toContain("estadoLuzForte");
     // Migração: qualquer cliente com permissão apaga o antigo.

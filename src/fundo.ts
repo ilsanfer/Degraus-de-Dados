@@ -155,7 +155,7 @@ function indicadoresDoToken(
     g.camadas.forEach((camada, indice) => {
       itens.push(arco("iniciativa-luz", 0, 360, camada.cor,
         camada.espessura,
-        sig(`iniciativa-luz-camada${indice}-${luz.grupo}-${luz.agindo}`),
+        sig(`iniciativa-luz4-camada${indice}-${luz.grupo}-${luz.agindo}`),
         camada.raio, g.traco, camada.opacidade, 4 + indice));
     });
   }
@@ -165,12 +165,15 @@ function indicadoresDoToken(
 // Pulso da luz desde a v0.12.0: SUAVE e local. Na v0.11.4 a luz
 // alternava 2 estados a cada 900 ms porque cada alternância era
 // uma escrita sincronizada na cena, para todos os clientes. Aqui
-// a escrita é OBR.scene.local com fastUpdate, só neste cliente —
-// nada sai para a rede — então a interpolação senoidal quadro a
-// quadro (80 ms) volta a ser viável e é um dos pontos que o
-// teste visual avalia (suavidade × custo local). O token ativo
-// selecionado (agindo) NÃO entra no registro: luz fixa. Sem
-// elegível, nenhum temporizador roda.
+// a escrita é OBR.scene.local, só neste cliente — nada sai para
+// a rede — então a interpolação senoidal quadro a quadro
+// (100 ms) volta a ser viável. SEM fastUpdate desde a v0.12.2:
+// a investigação achou que o caminho rápido não garante
+// style.strokeOpacity (a opacidade do Curve), então o pulso
+// podia não aparecer/aparecer em degrau; updateItems comum
+// local continua barato e o quadro foi de 80 para 100 ms para
+// compensar. O token ativo selecionado (agindo) NÃO entra no
+// registro: luz fixa. Sem elegível, nenhum temporizador roda.
 interface CamadaPulso { forte: number; fraca: number }
 let aneisPulso = new Map<string, CamadaPulso>();
 let temporizadorPulso: ReturnType<typeof setInterval> | null = null;
@@ -199,7 +202,7 @@ async function pulsar() {
             opacidadePulsoSuave(camada.forte, camada.fraca, fase);
         }
       }
-    }, true);
+    });
   } catch (erro) {
     // Cena trocou/fechou no meio: para e a próxima reconciliação
     // registra os anéis da cena nova.
@@ -541,7 +544,7 @@ async function reconciliarUmaVez() {
     // Ativo selecionado: luz amarela fixa, sem pulsar.
     if (agindo) continue;
     const g = geometriaLuzIniciativa(140, agindo);
-    const indice = Number(/iniciativa-luz-camada(\d+)/.exec(marca.assinatura)?.[1] ?? 0);
+    const indice = Number(/iniciativa-luz4-camada(\d+)/.exec(marca.assinatura)?.[1] ?? 0);
     const camadaLuz = g.camadas[Math.min(indice, g.camadas.length - 1)];
     const camada = { forte: camadaLuz.opacidade, fraca: camadaLuz.opacidadeFraca };
     const mantido = plano.mantidos.get(`${k}#${n}`);

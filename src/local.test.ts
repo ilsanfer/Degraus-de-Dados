@@ -117,6 +117,24 @@ describe("pulso suave local", () => {
     expect(opacidadePulsoSuave(0.42, 0.23, 0.25)).toBeCloseTo(0.325);
     expect(opacidadePulsoSuave(0.42, 0.23, 1)).toBeCloseTo(0.42);
   });
+
+  it("varredura de fase 0..1: sempre em [fraca, forte], mínimo em 0.5", () => {
+    // v0.12.2: trava o pulso inteiro, não só pontos — nenhum
+    // quadro pode sair da faixa nem o vale fugir de 0.5.
+    for (const [forte, fraca] of [[0.38, 0.38 * 0.78], [0.16, 0.16 * 0.78]]) {
+      let minimo = Infinity;
+      let faseMinimo = -1;
+      for (let i = 0; i <= 100; i++) {
+        const fase = i / 100;
+        const o = opacidadePulsoSuave(forte, fraca, fase);
+        expect(o).toBeGreaterThanOrEqual(fraca - 1e-9);
+        expect(o).toBeLessThanOrEqual(forte + 1e-9);
+        if (o < minimo) { minimo = o; faseMinimo = fase; }
+      }
+      expect(faseMinimo).toBe(0.5);
+      expect(minimo).toBeCloseTo(fraca);
+    }
+  });
 });
 
 describe("migração: apagar indicador sincronizado antigo", () => {

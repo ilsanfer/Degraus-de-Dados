@@ -262,7 +262,7 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
         // dos arcos de status (que terminam na borda).
         expect(g.raioExterno).toBeLessThan(g.raioArcos);
         expect(g.raioInterno).toBeGreaterThan(0);
-        expect(g.camadas).toHaveLength(2);
+        expect(g.camadas).toHaveLength(4);
         for (const camada of g.camadas) {
           expect(camada.raio + camada.espessura / 2)
             .toBeLessThanOrEqual(g.raioExterno + 0.001);
@@ -286,20 +286,33 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
       expect(c.opacidadeFraca).toBe(c.opacidade);
       expect(c.opacidade).toBeGreaterThan(elegivel.camadas[i].opacidade);
     });
-    // v0.12.1: presença pelo alfa COMBINADO das duas camadas
+    // v0.12.2: presença pelo alfa COMBINADO das 4 camadas
     // sobrepostas, 1 − Π(1 − opacidade) — é o que o olho lê
-    // sobre a imagem. Com os números antigos o vale caía a
-    // ~0.34 e a luz dos elegíveis ficava tênue demais.
+    // sobre a imagem. Vale acima do limiar de leitura (a luz
+    // tênue da v0.12.0 caía a ~0.34), pico sem estourar em
+    // núcleo duro, agindo um degrau acima até no pico.
     const combinado = (ops: number[]) =>
       1 - ops.reduce((resto, o) => resto * (1 - o), 1);
-    const forte = combinado(elegivel.camadas.map((c) => c.opacidade));
+    const pico = combinado(elegivel.camadas.map((c) => c.opacidade));
     const vale = combinado(elegivel.camadas.map((c) => c.opacidadeFraca));
     const fixo = combinado(agindo.camadas.map((c) => c.opacidade));
-    expect(forte).toBeGreaterThanOrEqual(0.70);
-    expect(vale).toBeGreaterThanOrEqual(0.50);
-    expect(fixo).toBeGreaterThanOrEqual(0.80);
-    // Agindo um degrau acima do elegível até no pico do pulso.
-    expect(fixo).toBeGreaterThan(forte);
+    expect(vale).toBeGreaterThanOrEqual(0.55);
+    expect(pico).toBeLessThanOrEqual(0.75);
+    expect(pico).toBeGreaterThan(vale);
+    expect(fixo).toBeGreaterThan(pico);
+    // Perfil difuso (como a luz aprovada na v0.8.1): ≥4 camadas,
+    // espessuras decrescentes e alfas crescentes para dentro,
+    // camada externa bem translúcida — sem degrau de borda.
+    for (const g of [elegivel, agindo]) {
+      expect(g.camadas.length).toBeGreaterThanOrEqual(4);
+      expect(g.camadas[0].opacidade).toBeLessThanOrEqual(0.20);
+      for (let i = 1; i < g.camadas.length; i++) {
+        expect(g.camadas[i].espessura)
+          .toBeLessThan(g.camadas[i - 1].espessura);
+        expect(g.camadas[i].opacidade)
+          .toBeGreaterThan(g.camadas[i - 1].opacidade);
+      }
+    }
   });
 
   it("log avulso (talento) consta fora de combate e filtra p/ jogador", () => {
