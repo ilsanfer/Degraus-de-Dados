@@ -274,22 +274,28 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
     }
   });
 
-  it("elegível vazado; agindo cheio, maior e duplo (v0.12.3)", () => {
+  it("um chevron só, mesmo tamanho: vazado x cheio (v0.12.5)", () => {
     const elegivel = geometriaChevronIniciativa(140, false);
     const agindo = geometriaChevronIniciativa(140, true);
+    // Sem duplo em nenhum estado.
     expect(elegivel.quantidade).toBe(1);
+    expect(agindo.quantidade).toBe(1);
     expect(elegivel.poligonos).toHaveLength(1);
+    expect(agindo.poligonos).toHaveLength(1);
+    // Tamanho único e menor que o da v0.12.3 (0,34–0,44 da largura).
+    expect(agindo.largura).toBe(elegivel.largura);
+    expect(agindo.altura).toBe(elegivel.altura);
+    expect(agindo.espessura).toBe(elegivel.espessura);
+    expect(agindo.deslocamentoPonta).toBe(elegivel.deslocamentoPonta);
+    expect(elegivel.largura).toBeLessThan(140 * 0.34);
+    expect(elegivel.poligonos).toEqual(agindo.poligonos);
+    // Só o preenchimento distingue os estados.
     expect(elegivel.preenchimento).toBe("#232733");
     expect(elegivel.opacidadePreenchimento).toBeLessThan(1);
     expect(elegivel.contorno).toBe("#ffd95e");
-    expect(agindo.quantidade).toBe(2);
-    expect(agindo.poligonos).toHaveLength(2);
     expect(agindo.preenchimento).toBe("#ffd95e");
     expect(agindo.opacidadePreenchimento).toBe(1);
-    expect(agindo.largura).toBeGreaterThan(elegivel.largura);
-    // Segundo chevron empilhado acima do primeiro.
-    const topo = (ps: { y: number }[]) => Math.min(...ps.map((p) => p.y));
-    expect(topo(agindo.poligonos[1])).toBeLessThan(topo(agindo.poligonos[0]));
+    expect(agindo.contorno).toBe("#ffd95e");
   });
 
   it("log avulso (talento) consta fora de combate e filtra p/ jogador", () => {

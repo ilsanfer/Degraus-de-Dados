@@ -2,7 +2,7 @@
  * Etapa 2 — iniciativa dinâmica por grupos (lógica pura, sem Owlbear).
  *
  * A posse da iniciativa é do GRUPO, não uma ordem numérica: várias
- * chevrons = grupo escolhendo quem age; um chevron duplo = agindo;
+ * chevrons vazados = grupo escolhendo quem age; um cheio = agindo;
  * nenhuma = já agiu, grupo sem iniciativa ou fora de combate.
  * Passar iniciativa mantém a escolha no mesmo grupo; perder entrega ao
  * outro. Quem detém a nova rodada é decidido pelo último token da
@@ -278,16 +278,18 @@ export function indicacaoVisivel(c: Combate, tokenId: string): boolean {
 }
 
 /**
- * Indicação de iniciativa (v0.12.3): chevron ▼ ESTÁTICO acima do
- * token, decisão do Mestre de abandonar intermitência/luz/sombra
- * após o custo do anel pulsante e do protótipo em shader. Sem
- * temporizador, sem escrita periódica: 1 item local por token
- * marcado, reconciliado como os arcos. Elegível: chevron vazado
- * (contorno amarelo, preenchimento escuro translúcido); agindo:
- * chevron cheio amarelo, maior e DUPLO (dois empilhados) — a
- * distinção do mockup aprovado. A lógica não muda: elegíveis
- * marcados; selecionar um apaga os demais e fica só o agindo;
- * passar devolve aos elegíveis; quem já agiu, sem marca.
+ * Indicação de iniciativa (v0.12.3, simplificada na v0.12.5):
+ * chevron ▼ ESTÁTICO acima do token, decisão do Mestre de
+ * abandonar intermitência/luz/sombra após o custo do anel
+ * pulsante e do protótipo em shader. Sem temporizador, sem
+ * escrita periódica: 1 item local por token marcado,
+ * reconciliado como os arcos. UM chevron só, menor, MESMO
+ * tamanho nos dois estados — o duplo/maior da v0.12.3 foi
+ * considerado exagero pelo Mestre. Elegível: vazado (contorno
+ * amarelo, preenchimento escuro translúcido); agindo: cheio
+ * amarelo. A lógica não muda: elegíveis marcados; selecionar
+ * um apaga os demais e fica só o agindo; passar devolve aos
+ * elegíveis; quem já agiu, sem marca.
  */
 export const ESTILO_CHEVRON_INICIATIVA = {
   cor: "#ffd95e",
@@ -296,7 +298,7 @@ export const ESTILO_CHEVRON_INICIATIVA = {
 } as const;
 
 export interface GeometriaChevronIniciativa {
-  /** 1 = elegível, 2 = agindo (duplo empilhado). */
+  /** Sempre 1 (v0.12.5): sem chevron duplo. */
   quantidade: number;
   largura: number;
   altura: number;
@@ -309,8 +311,8 @@ export interface GeometriaChevronIniciativa {
   opacidadePreenchimento: number;
   contorno: string;
   larguraContorno: number;
-  /** Polígonos (1 ou 2) em pontos relativos à ponta do chevron
-   *  de baixo: x centrado no token, y para cima negativo. */
+  /** Um polígono em pontos relativos à ponta do chevron:
+   *  x centrado no token, y para cima negativo. */
   poligonos: { x: number; y: number }[][];
 }
 
@@ -321,11 +323,12 @@ export function geometriaChevronIniciativa(
   const escala = Math.max(0.55, Math.min(1.6, largura / 140 || 1));
   const raioVisivel = (largura * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2;
   const folga = 6 * escala;
-  const larguraChevron = largura * (agindo ? 0.44 : 0.34);
-  const altura = largura * (agindo ? 0.24 : 0.19);
-  const espessura = largura * (agindo ? 0.10 : 0.085);
-  const separacao = largura * 0.09;
-  const quantidade = agindo ? 2 : 1;
+  // Mesmo tamanho nos dois estados (v0.12.5), menor que o da
+  // v0.12.3 (0,34–0,44 da largura): só o preenchimento muda.
+  const larguraChevron = largura * 0.27;
+  const altura = largura * 0.16;
+  const espessura = largura * 0.075;
+  const quantidade = 1;
   const poligono = (baseY: number) => [
     { x: -larguraChevron / 2, y: baseY - altura },
     { x: 0, y: baseY },
@@ -348,8 +351,7 @@ export function geometriaChevronIniciativa(
       : ESTILO_CHEVRON_INICIATIVA.opacidadePreenchimentoElegivel,
     contorno: ESTILO_CHEVRON_INICIATIVA.cor,
     larguraContorno: Math.max(2, 3 * escala),
-    poligonos: Array.from({ length: quantidade },
-      (_, i) => poligono(-i * (altura * 0.55 + separacao))),
+    poligonos: [poligono(0)],
   };
 }
 

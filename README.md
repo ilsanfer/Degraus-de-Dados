@@ -149,6 +149,35 @@ antigos nunca são apagados nos pushes):
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
 
+## v0.12.5 — chevron simples
+
+O Mestre achou o indicador da v0.12.3 desnecessariamente
+exagerado — em especial dobrar o chevron no token agindo.
+Simplificação aprovada em mockup:
+
+- **Um chevron só** acima do token, menor (0,27 da largura do
+  token; antes 0,34 elegível / 0,44 agindo), **mesmo tamanho
+  nos dois estados**: elegível **vazado** (contorno `#ffd95e`,
+  preenchimento escuro translúcido), agindo **cheio** amarelo.
+  Sem dobrar, sem crescer — só o preenchimento distingue.
+- Lógica intacta: elegíveis marcados; selecionar um apaga os
+  demais e fica só o agindo; passar devolve aos elegíveis;
+  quem já agiu, sem marca. Assinatura nova
+  (`iniciativa-chevron-simples-…`) atualiza o item local antigo
+  no lugar na primeira reconciliação.
+- Testes travam quantidade 1, tamanho único e polígono
+  idêntico entre estados.
+- **Volta:** a **v0.12.4 ficou preservada** —
+  `https://ilsanfer.github.io/Degraus-de-Dados/manifest-0.12.4.json`
+  com cópias congeladas `public/{index,background,editor}-0.12.4.html`
+  (mesma ressalva das preservações anteriores: o fundo congelado
+  abre painel/editor atuais, compatíveis).
+- Junto, fora da versão: **protótipo de rolador 3D nativo**
+  (`../prototipo-rolador/`, manifest
+  `manifest-proto-rolador.json`) para experimentar substituir o
+  Dice+; se não for melhora considerável ou pesar, descarta-se
+  e fica esta versão.
+
 ## v0.12.4 — pacote seguro da varredura de performance
 
 Varredura completa pedida pelo Mestre (`../varredura-performance.md`:

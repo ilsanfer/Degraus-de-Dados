@@ -1,0 +1,17 @@
+{
+  "action": {
+    "height": 380,
+    "icon": "/Degraus-de-Dados/icon.svg",
+    "popover": "/Degraus-de-Dados/index-0.12.4.html?v=0.12.4",
+    "title": "Degraus de Dados",
+    "width": 213
+  },
+  "author": "Degraus de Dados",
+  "background_url": "/Degraus-de-Dados/background-0.12.4.html?v=0.12.4",
+  "description": "VERSAO DE RETORNO (v0.12.4, pacote seguro) - se a v0.12.5 (chevron simples) quebrar. Recursos, iniciativa e ficha.",
+  "homepage_url": "https://github.com/ilsanfer/Degraus-de-Dados",
+  "icon": "/Degraus-de-Dados/icon.svg",
+  "manifest_version": 1,
+  "name": "Degraus de Dados",
+  "version": "0.12.4"
+}

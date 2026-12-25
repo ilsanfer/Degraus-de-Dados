@@ -169,9 +169,10 @@ function descritoresIndicadores(
   }
   }
 
-  // Indicação de iniciativa (v0.12.3): chevron ▼ estático acima
-  // do token — 1 item local, sem temporizador. Elegível vazado;
-  // agindo cheio, maior e duplo. O papel novo faz as Curves da
+  // Indicação de iniciativa (v0.12.3, simples na v0.12.5):
+  // chevron ▼ estático acima do token — 1 item local, sem
+  // temporizador. Um só, mesmo tamanho: elegível vazado,
+  // agindo cheio. O papel novo faz as Curves da
   // luz antiga (papel "iniciativa-luz") caírem como marca
   // obsoleta e serem apagadas na reconciliação.
   if (indicacao) {
@@ -185,7 +186,7 @@ function descritoresIndicadores(
       comandos.push([5]);
     }
     const assinaturaChevron =
-      sig(`iniciativa-chevron-${indicacao.grupo}-${indicacao.agindo}`);
+      sig(`iniciativa-chevron-simples-${indicacao.grupo}-${indicacao.agindo}`);
     itens.push({
       papel: "iniciativa-chevron", assinatura: assinaturaChevron,
       tipo: "PATH",
