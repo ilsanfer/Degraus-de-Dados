@@ -4,7 +4,7 @@ import {
   CANAL_UI, CHAVE_INDICADOR, CHAVE_INICIATIVA, CHAVE_RECURSOS,
 } from "./constantes";
 import {
-  criarDesenhoCoalescido, impressaoGrupo, impressaoItensSemPulso,
+  criarDesenhoCoalescido, impressaoGrupo, impressaoItens,
   impressaoJogador, impressaoMetadadosCena, segmentoEntradasLog,
   sincronizarColapsoLista, sincronizarEntradasLog,
   sincronizarOpenDetalhes, sincronizarPerguntaRolagem,
@@ -1488,7 +1488,7 @@ async function desenharUmaVez() {
       ${botao("reiniciar", "↺", ehMestre && combate.participantes.length > 0,
         "Reiniciar: voltar à rodada 1 mantendo participantes e grupos", "icone")}
       ${botao("encerrar", "■", ehMestre && combate.fase !== "encerrado",
-        "Encerrar: sair de combate e remover as luzes, sem apagar recursos", "icone")}
+        "Encerrar: sair de combate e remover os chevrons, sem apagar recursos", "icone")}
       ${botao("voltar-turno", "↩", ehMestre && combate.pilha.length > 0,
         "Voltar turno: desfaz a última transição, inclusive a virada de rodada e o fôlego", "icone")}
     </div>
@@ -1501,7 +1501,7 @@ async function desenharUmaVez() {
     </div>
     <p class="dica-turno">${agindoId
       ? `Agindo: <strong>${agindoVisivel ? escapar(agindo?.name || "Token") : "—"}</strong>`
-      : `Grupo com a iniciativa escolhe — selecione um token com luz.`}</p>` : ""}`;
+      : `Grupo com a iniciativa escolhe — selecione um token com chevron.`}</p>` : ""}`;
 
   const grupoHtml = (grupo: Grupo) => {
     const { podemAgir, total } = contadores(combateVisivel, grupo);
@@ -1596,7 +1596,7 @@ async function desenharUmaVez() {
     </main>
   </div>`;
   // Ícones/retratos piscando: eventos repetidos sem mudança real
-  // (pulso da luz, player.onChange) redesenhavam o painel inteiro e
+  // (eventos repetidos, player.onChange) redesenhavam o painel inteiro e
   // recriavam os <img>. HTML idêntico não toca no DOM nem nos ouvintes.
   if (htmlPainel !== ultimoHtmlPainel) {
   ultimoHtmlPainel = htmlPainel;
@@ -1654,7 +1654,7 @@ async function desenharUmaVez() {
     const atual = await lerCombate();
     const tokenId = agindoEfetivo(atual,
       await OBR.player.getSelection().catch(() => undefined));
-    if (!tokenId) { mensagem = "Selecione um token com luz primeiro."; desenhar(); return; }
+    if (!tokenId) { mensagem = "Selecione um token com chevron primeiro."; desenhar(); return; }
     const token = (await tokensDaCena()).get(tokenId);
     if (!podeComandar(donoIdDoToken(token), await quemAtual())) {
       mensagem = "Só o dono do token ou o mestre conclui este turno.";
@@ -1948,10 +1948,10 @@ OBR.onReady(() => {
   });
   let ultimaImpressaoItens = "";
   OBR.scene.items.onChange((itens) => {
-    // Pulso do anel, prop movido e texto de ficha editado não
+    // Indicação, prop movido e texto de ficha editado não
     // redesenham o painel; a ficha ABERTA entra inteira na
     // impressão para edição de outro cliente aparecer nela.
-    const impressao = impressaoItensSemPulso(
+    const impressao = impressaoItens(
       itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR,
       { tokenFichaId: guiaAtual === "ficha" ? tokenFichaId : null });
     if (impressao === ultimaImpressaoItens) return;

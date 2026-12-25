@@ -3,7 +3,7 @@ import "./estilo.css";
 import {
   CANAL_UI, CHAVE_INDICADOR, CHAVE_RECURSOS,
 } from "./constantes";
-import { impressaoItensSemPulso } from "./reconciliacao";
+import { impressaoItens } from "./reconciliacao";
 import {
   PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
   normalizar, podeEditar, type Recursos, type Recurso,
@@ -128,7 +128,7 @@ async function desenhar() {
         ${barrinhaPips("PAr", "par", r, editavel)}
       </div>`;
   // Redesenho idêntico não substitui o DOM: eventos repetidos (ex.:
-  // pulso da luz) faziam os pips/ícones piscarem sem mudança real.
+  // eventos repetidos) faziam os pips/ícones piscarem sem mudança real.
   if (html === ultimoHtml) return;
   ultimoHtml = html;
   app.innerHTML = html;
@@ -215,8 +215,8 @@ OBR.onReady(async () => {
   OBR.player.onChange(() => { if (!salvando && !ignorarRedesenho()) desenhar(); });
   let ultimaImpressaoItens = "";
   OBR.scene.items.onChange((itens) => {
-    // Pulso do anel de iniciativa não redesenha as barrinhas.
-    const impressao = impressaoItensSemPulso(
+    // Indicação de iniciativa não redesenha as barrinhas.
+    const impressao = impressaoItens(
       itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
     if (impressao === ultimaImpressaoItens) return;
     ultimaImpressaoItens = impressao;

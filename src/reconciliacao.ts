@@ -6,7 +6,7 @@ export const PAPEIS_INDICADOR = new Set([
   "pa-arco",
   "par-arco",
   "morte-filtro",
-  "iniciativa-luz",
+  "iniciativa-chevron",
 ]);
 
 export interface MarcaIndicador {
@@ -34,7 +34,7 @@ export function marcaObsoleta(marca: unknown): boolean {
  * Combinador de impressão em hash (auditoria de leveza v0.11.3):
  * antes as partes eram ordenadas e juntadas numa string longa a
  * cada evento, em cada contexto aberto (fundo, painel, 3 editores)
- * — inclusive a cada pulso da luz. Agora cada parte vira dois
+ * a cada evento. Agora cada parte vira dois
  * hashes de 32 bits (FNV-1a e djb2) combinados sem ordem (soma +
  * xor + contagem: duplicata conta, ordem não importa), sem guardar
  * nem ordenar string nenhuma. Igualdade continua significando
@@ -72,9 +72,8 @@ export function criarCombinadorImpressao(): {
  * inteiros (a ficha com textos de talentos/notas/RP era serializada
  * a cada evento, em cada contexto aberto).
  *
- * - Indicador nosso: id + token/papel/assinatura. A alternância da
- *   luz só muda opacidade (fora da impressão) e o anexo acompanha o
- *   token ao mover (posição fora) — nenhum dos dois dispara loop.
+ * - Indicador nosso: id + token/papel/assinatura. O anexo acompanha
+ *   o token ao mover (posição fora) — mover não dispara loop.
  *   Apagar um indicador na mão muda a impressão e a reconciliação
  *   o recria.
  * - Balão de talento: fora (consequência; órfão é limpo na próxima
@@ -98,7 +97,7 @@ export function criarCombinadorImpressao(): {
  *   impressão e a passagem inteira é pulada; apagar ou mudar de
  *   camada muda (participante sumido/camada continuam detectados).
  */
-export function impressaoItensSemPulso(
+export function impressaoItens(
   itens: readonly Record<string, unknown>[],
   chaveIndicador: string,
   opcoes: { tokenFichaId?: string | null } = {},
@@ -165,7 +164,7 @@ export function impressaoItensSemPulso(
  * (url/dimensões/grid). Igual à da última busca = limites em cache
  * continuam exatos (inclusive cx,cy, porque a posição é a mesma) e
  * a reconciliação não refaz a ida-e-volta de token intocado quando
- * outro token/log/luz disparou a passagem. Mover o token muda a
+ * outro token/log/indicação disparou a passagem. Mover o token muda a
  * chave: na próxima passagem os limites são buscados de novo, então
  * geometria escrita nunca nasce no lugar antigo.
  */
@@ -240,13 +239,14 @@ export function impressaoMetadadosCena(
 }
 
 /**
- * Impressão só do que acende luz/define participantes (v0.11.2):
- * o fundo reconcilia indicadores quando ISTO muda — escrita
- * só-de-log (historico/revisao) não reconcilia a cena inteira
- * nem sincroniza foco à toa. Rodada sozinha também não muda luz
+ * Impressão só do que marca indicação/define participantes
+ * (v0.11.2): o fundo reconcilia indicadores quando ISTO muda —
+ * escrita só-de-log (historico/revisao) não reconcilia a cena
+ * inteira nem sincroniza foco à toa. Rodada sozinha também não
+ * muda a indicação
  * (quem muda é o "agiu" dos participantes, que está aqui).
  */
-export function impressaoLuzCombate(combate: {
+export function impressaoIndicacaoCombate(combate: {
   fase?: string;
   detentor?: string | null;
   agindoId?: string | null;

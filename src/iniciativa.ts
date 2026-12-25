@@ -2,14 +2,14 @@
  * Etapa 2 — iniciativa dinâmica por grupos (lógica pura, sem Owlbear).
  *
  * A posse da iniciativa é do GRUPO, não uma ordem numérica: várias
- * luzes = grupo escolhendo quem age; uma luz = token agindo;
+ * chevrons = grupo escolhendo quem age; um chevron duplo = agindo;
  * nenhuma = já agiu, grupo sem iniciativa ou fora de combate.
  * Passar iniciativa mantém a escolha no mesmo grupo; perder entrega ao
  * outro. Quem detém a nova rodada é decidido pelo último token da
  * rodada anterior: passar mantém o grupo dele, perder entrega ao outro.
  */
 
-import { FRACAO_DIAMETRO_VISIVEL_TOKEN, espessuraArcoRecurso } from "./recursos";
+import { FRACAO_DIAMETRO_VISIVEL_TOKEN } from "./recursos";
 
 export type Grupo = "aliados" | "ameacas";
 export type FaseCombate = "preparando" | "combate" | "encerrado";
@@ -269,8 +269,8 @@ export function contadores(c: Combate, grupo: Grupo) {
   return { podemAgir: doGrupo.filter((p) => !p.agiu).length, total: doGrupo.length };
 }
 
-/** Luz visível: elegível do grupo detentor; com agindo, só ele. */
-export function luzVisivel(c: Combate, tokenId: string): boolean {
+/** Indicação visível: elegível do grupo detentor; com agindo, só ele. */
+export function indicacaoVisivel(c: Combate, tokenId: string): boolean {
   if (c.fase !== "combate" || !c.detentor) return false;
   const p = participanteDe(c, tokenId);
   if (!p || p.grupo !== c.detentor || p.agiu) return false;
@@ -278,71 +278,78 @@ export function luzVisivel(c: Combate, tokenId: string): boolean {
 }
 
 /**
- * Luz de iniciativa: anel amarelo macio logo dentro dos arcos,
- * em 4 camadas translúcidas difusas. Até a v0.11.4 alternava 2 estados
- * porque cada troca escrevia na cena sincronizada; desde a
- * v0.12.0 pulsa suave LOCALMENTE (src/local.ts), sem escrita na cena
- * sincronizada; a geometria aqui só dá forte/fraca por camada.
- * Sem elegível, nenhum temporizador roda (quem chama registra só
- * os anéis que pulsam); o token ativo selecionado continua fixo.
+ * Indicação de iniciativa (v0.12.3): chevron ▼ ESTÁTICO acima do
+ * token, decisão do Mestre de abandonar intermitência/luz/sombra
+ * após o custo do anel pulsante e do protótipo em shader. Sem
+ * temporizador, sem escrita periódica: 1 item local por token
+ * marcado, reconciliado como os arcos. Elegível: chevron vazado
+ * (contorno amarelo, preenchimento escuro translúcido); agindo:
+ * chevron cheio amarelo, maior e DUPLO (dois empilhados) — a
+ * distinção do mockup aprovado. A lógica não muda: elegíveis
+ * marcados; selecionar um apaga os demais e fica só o agindo;
+ * passar devolve aos elegíveis; quem já agiu, sem marca.
  */
-export const ESTILO_LUZ_INICIATIVA = {
-  camadas: ["#fff6c9", "#ffe98f", "#ffe27a", "#ffd95e"],
+export const ESTILO_CHEVRON_INICIATIVA = {
+  cor: "#ffd95e",
+  preenchimentoElegivel: "#232733",
+  opacidadePreenchimentoElegivel: 0.55,
 } as const;
 
-export interface CamadaLuzIniciativa {
-  cor: string;
-  raio: number;
+export interface GeometriaChevronIniciativa {
+  /** 1 = elegível, 2 = agindo (duplo empilhado). */
+  quantidade: number;
+  largura: number;
+  altura: number;
   espessura: number;
-  opacidade: number;
-  opacidadeFraca: number;
+  /** Distância vertical do centro do token até a ponta do
+   *  chevron de baixo (negativa: acima do token, sem cobrir
+   *  arte nem arcos). */
+  deslocamentoPonta: number;
+  preenchimento: string;
+  opacidadePreenchimento: number;
+  contorno: string;
+  larguraContorno: number;
+  /** Polígonos (1 ou 2) em pontos relativos à ponta do chevron
+   *  de baixo: x centrado no token, y para cima negativo. */
+  poligonos: { x: number; y: number }[][];
 }
 
-/**
- * Geometria da luz: faixa macia um nível para DENTRO da roda de
- * status (cuja face externa termina na borda do token), sobre a
- * imagem. Quatro camadas concêntricas translúcidas em perfil
- * difuso — larga e fraca por fora, estreita e presente por
- * dentro — sem núcleo nítido nem degrau de borda (v0.12.2,
- * como a luz difusa aprovada na v0.8.1).
- */
-export function geometriaLuzIniciativa(larguraToken: number, agindo: boolean) {
-  const raioVisivel = (Math.max(0, larguraToken) * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2;
-  const espessuraArco = espessuraArcoRecurso(larguraToken);
-  const raioArcos = Math.max(espessuraArco, raioVisivel - espessuraArco / 2);
-  const escala = Math.max(0.55, Math.min(1.6, larguraToken / 140 || 1));
-  const espessuras = [16, 12, 8, 4].map((e) => e * escala);
-  // Centro da faixa: a camada mais larga termina logo antes da
-  // face interna dos arcos de status.
-  const raio = Math.max(4, raioArcos - espessuraArco / 2 - 1.5 - espessuras[0] / 2);
-  // v0.12.2: 4 camadas difusas (espessuras 16/12/8/4, alfas
-  // crescentes para dentro). Com 2 camadas a borda lia como
-  // degrau — a luz aprovada na v0.8.1 tinha 4 camadas difusas.
-  // Alfa combinado (1 − Π(1 − opacidade), o que o olho lê):
-  // elegível ~0.72 no pico e ~0.61 no vale (fraco a 78%, vale
-  // acima do limiar de leitura que a v0.12.1 perseguiu);
-  // agindo fixo um degrau acima, ~0.81. Mesmo raio central,
-  // mesma paleta amarela clara, mesma posição na faixa.
-  const base = agindo
-    ? [0.20, 0.28, 0.38, 0.48]
-    : [0.16, 0.22, 0.30, 0.38];
-  const camadas: CamadaLuzIniciativa[] = espessuras.map((espessura, i) => ({
-    cor: ESTILO_LUZ_INICIATIVA.camadas[i],
-    raio,
-    espessura,
-    opacidade: base[i],
-    // Vale do pulso suave. Agindo não pulsa: fraca = forte, e o
-    // temporizador nunca o registra.
-    opacidadeFraca: agindo ? base[i] : base[i] * 0.78,
-  }));
+export function geometriaChevronIniciativa(
+  larguraToken: number, agindo: boolean,
+): GeometriaChevronIniciativa {
+  const largura = Math.max(0, larguraToken);
+  const escala = Math.max(0.55, Math.min(1.6, largura / 140 || 1));
+  const raioVisivel = (largura * FRACAO_DIAMETRO_VISIVEL_TOKEN) / 2;
+  const folga = 6 * escala;
+  const larguraChevron = largura * (agindo ? 0.44 : 0.34);
+  const altura = largura * (agindo ? 0.24 : 0.19);
+  const espessura = largura * (agindo ? 0.10 : 0.085);
+  const separacao = largura * 0.09;
+  const quantidade = agindo ? 2 : 1;
+  const poligono = (baseY: number) => [
+    { x: -larguraChevron / 2, y: baseY - altura },
+    { x: 0, y: baseY },
+    { x: larguraChevron / 2, y: baseY - altura },
+    { x: larguraChevron / 2, y: baseY - altura + espessura },
+    { x: 0, y: baseY - espessura },
+    { x: -larguraChevron / 2, y: baseY - altura + espessura },
+  ];
   return {
-    raio,
-    raioInterno: raio - espessuras[0] / 2,
-    raioExterno: raio + espessuras[0] / 2,
-    raioArcos,
-    camadas,
-    // Contínuo nos dois estados: nada de tracejado/serrilhado.
-    traco: [] as number[],
+    quantidade,
+    largura: larguraChevron,
+    altura,
+    espessura,
+    deslocamentoPonta: -(raioVisivel + folga),
+    preenchimento: agindo
+      ? ESTILO_CHEVRON_INICIATIVA.cor
+      : ESTILO_CHEVRON_INICIATIVA.preenchimentoElegivel,
+    opacidadePreenchimento: agindo
+      ? 1
+      : ESTILO_CHEVRON_INICIATIVA.opacidadePreenchimentoElegivel,
+    contorno: ESTILO_CHEVRON_INICIATIVA.cor,
+    larguraContorno: Math.max(2, 3 * escala),
+    poligonos: Array.from({ length: quantidade },
+      (_, i) => poligono(-i * (altura * 0.55 + separacao))),
   };
 }
 

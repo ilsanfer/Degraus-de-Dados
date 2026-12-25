@@ -149,6 +149,46 @@ antigos nunca são apagados nos pushes):
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
 
+## v0.12.3 — chevron estático: fim da intermitência
+
+Decisão do Mestre (2026-12-24): abandonar intermitência, luz e
+sombra na indicação de iniciativa — o anel amarelo pulsante
+custou caro demais (sumia no vale, virava anel duro, e o
+protótipo em shader esbarrou em quadrado branco/preto e hit
+bloqueado). Pesquisa de alternativas estáticas
+(`../pesquisa-indicacao-iniciativa.md`) e mockup com 4 opções;
+o Mestre escolheu a **B, chevron ▼ acima do token**, confirmando
+a lógica vigente: elegíveis marcados; ao selecionar um, todos
+os indicadores somem e fica só o do agindo; passar devolve aos
+elegíveis; quem já agiu, sem marca.
+
+- **Desenho:** 1 item local por token marcado (`buildPath`
+  anexado, locked+disableHit, acompanha o arrastar), ponta
+  apontando para o topo do token sem cobrir arte nem arcos,
+  tamanho proporcional ao token. Elegível: chevron **vazado**
+  (contorno `#ffd95e`, preenchimento escuro translúcido).
+  Agindo: chevron **cheio** amarelo, maior e **duplo** (dois
+  empilhados). Geometria pura em `geometriaChevronIniciativa`
+  (`src/iniciativa.ts`), testada.
+- **Leveza:** saíram as 4 Curves da luz, o temporizador
+  `pulsar()` e o registro de pulso — nenhuma escrita periódica
+  resta na indicação; ela reconcilia como os arcos. Papel novo
+  `iniciativa-chevron`: as Curves antigas da luz caem como marca
+  obsoleta e são apagadas na primeira reconciliação.
+  Visibilidade por papel igual (oculto/ameaça sem indicação
+  para jogador, por construção no cliente dele).
+- **Ressalva:** o balão de talento também nasce acima do token
+  e pode competir visualmente com o chevron enquanto estiver
+  aberto (6 s); o chevron fica atrás do balão e volta a aparecer
+  quando ele some. Se incomodar no uso, reposicionar é decisão
+  do Mestre.
+- **Volta:** a **v0.12.2 ficou preservada** —
+  `https://ilsanfer.github.io/Degraus-de-Dados/manifest-0.12.2.json`
+  com cópias congeladas `public/{index,background,editor}-0.12.2.html`
+  (mesma ressalva das preservações anteriores: o fundo congelado
+  abre painel/editor atuais, compatíveis; quem volta a pulsar é
+  o fundo da v0.12.2).
+
 ## v0.12.2 — luz difusa de verdade: sem fastUpdate, 4 camadas
 
 Correção conforme a investigação da luz que sumia/virava

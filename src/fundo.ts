@@ -1,4 +1,4 @@
-import OBR, { buildCurve, buildLabel, buildShape, type BoundingBox, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildCurve, buildLabel, buildPath, buildShape, type BoundingBox, type Item } from "@owlbear-rodeo/sdk";
 import {
   ALTURA_BARRA_ACOES, ALTURA_BARRA_RECURSO,
   ALTURA_PAINEL_INICIAL,
@@ -22,7 +22,7 @@ import {
   adicionarParticipantes, agindoEfetivo,
   chaveSincroniaFoco,
   devePreservarFocoPainel, focoRecenteValido,
-  geometriaLuzIniciativa, luzVisivel, normalizarCombate,
+  geometriaChevronIniciativa, indicacaoVisivel, normalizarCombate,
   participanteDe, participantesSumidos, podeComandar,
   removerParticipantes,
   revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada,
@@ -32,7 +32,7 @@ import {
   atualizarCombate, concluirComFolego, donoIdDoToken, lerCombate, quemAtual,
 } from "./combate";
 import {
-  chaveLimitesToken, impressaoItensSemPulso, impressaoLuzCombate,
+  chaveLimitesToken, impressaoItens, impressaoIndicacaoCombate,
   type MarcaIndicador as Marca,
 } from "./reconciliacao";
 import {
@@ -40,7 +40,6 @@ import {
   novoId,
 } from "./ficha";
 import {
-  PERIODO_PULSO_SUAVE_MS, QUADRO_PULSO_SUAVE_MS, opacidadePulsoSuave,
   planejarReconciliacaoLocal, podeApagarIndicadorAntigo,
   podeVerIndicadores,
 } from "./local";
@@ -63,7 +62,7 @@ type Construtor = any;
 function indicadoresDoToken(
   token: Item,
   r: Recursos | null,
-  luz: { grupo: Grupo; agindo: boolean } | null,
+  indicacao: { grupo: Grupo; agindo: boolean } | null,
   limites: BoundingBox,
 ): Item[] {
   const cx = (limites.min.x + limites.max.x) / 2;
@@ -147,79 +146,30 @@ function indicadoresDoToken(
   }
   }
 
-  // Luz de iniciativa: anel amarelo macio logo dentro dos arcos.
-  // Desde a v0.12.0 os elegíveis pulsam suave LOCALMENTE (ver
-  // pulsar()); selecionar o ativo mantém a luz só nele, fixa.
-  if (luz) {
-    const g = geometriaLuzIniciativa(largura, luz.agindo);
-    g.camadas.forEach((camada, indice) => {
-      itens.push(arco("iniciativa-luz", 0, 360, camada.cor,
-        camada.espessura,
-        sig(`iniciativa-luz4-camada${indice}-${luz.grupo}-${luz.agindo}`),
-        camada.raio, g.traco, camada.opacidade, 4 + indice));
-    });
+  // Indicação de iniciativa (v0.12.3): chevron ▼ estático acima
+  // do token — 1 item local, sem temporizador. Elegível vazado;
+  // agindo cheio, maior e duplo. O papel novo faz as Curves da
+  // luz antiga (papel "iniciativa-luz") caírem como marca
+  // obsoleta e serem apagadas na reconciliação.
+  if (indicacao) {
+    const g = geometriaChevronIniciativa(largura, indicacao.agindo);
+    const pontaY = cy + g.deslocamentoPonta;
+    const comandos: [number, ...number[]][] = [];
+    for (const poligono of g.poligonos) {
+      poligono.forEach((p, i) => {
+        comandos.push([i === 0 ? 0 : 1, cx + p.x, pontaY + p.y]);
+      });
+      comandos.push([5]);
+    }
+    itens.push(marcar(buildPath()
+      .commands(comandos as never)
+      .fillColor(g.preenchimento).fillOpacity(g.opacidadePreenchimento)
+      .strokeColor(g.contorno).strokeOpacity(1)
+      .strokeWidth(g.larguraContorno).strokeDash([]),
+      "iniciativa-chevron",
+      sig(`iniciativa-chevron-${indicacao.grupo}-${indicacao.agindo}`), 30));
   }
   return itens;
-}
-
-// Pulso da luz desde a v0.12.0: SUAVE e local. Na v0.11.4 a luz
-// alternava 2 estados a cada 900 ms porque cada alternância era
-// uma escrita sincronizada na cena, para todos os clientes. Aqui
-// a escrita é OBR.scene.local, só neste cliente — nada sai para
-// a rede — então a interpolação senoidal quadro a quadro
-// (100 ms) volta a ser viável. SEM fastUpdate desde a v0.12.2:
-// a investigação achou que o caminho rápido não garante
-// style.strokeOpacity (a opacidade do Curve), então o pulso
-// podia não aparecer/aparecer em degrau; updateItems comum
-// local continua barato e o quadro foi de 80 para 100 ms para
-// compensar. O token ativo selecionado (agindo) NÃO entra no
-// registro: luz fixa. Sem elegível, nenhum temporizador roda.
-interface CamadaPulso { forte: number; fraca: number }
-let aneisPulso = new Map<string, CamadaPulso>();
-let temporizadorPulso: ReturnType<typeof setInterval> | null = null;
-let inicioPulso = 0;
-let pulsando = false;
-
-function pararPulso() {
-  if (temporizadorPulso !== null) clearInterval(temporizadorPulso);
-  temporizadorPulso = null;
-  aneisPulso = new Map();
-}
-
-async function pulsar() {
-  if (pulsando || aneisPulso.size === 0) return;
-  pulsando = true;
-  const fase = ((Date.now() - inicioPulso) % PERIODO_PULSO_SUAVE_MS)
-    / PERIODO_PULSO_SUAVE_MS;
-  try {
-    await OBR.scene.local.updateItems([...aneisPulso.keys()], (rascunhos) => {
-      for (const rascunho of rascunhos) {
-        const camada = aneisPulso.get(rascunho.id);
-        if (camada) {
-          // Curve guarda opacidade em style.strokeOpacity (SDK).
-          const estilo = (rascunho as { style?: { strokeOpacity?: number } }).style;
-          if (estilo) estilo.strokeOpacity =
-            opacidadePulsoSuave(camada.forte, camada.fraca, fase);
-        }
-      }
-    });
-  } catch (erro) {
-    // Cena trocou/fechou no meio: para e a próxima reconciliação
-    // registra os anéis da cena nova.
-    console.error("Degraus: luz do anel parou", erro);
-    pararPulso();
-  } finally {
-    pulsando = false;
-  }
-}
-
-function registrarAneisPulso(novos: Map<string, CamadaPulso>) {
-  aneisPulso = novos;
-  if (aneisPulso.size === 0) { pararPulso(); return; }
-  if (temporizadorPulso === null) {
-    inicioPulso = Date.now();
-    temporizadorPulso = setInterval(() => { void pulsar(); }, QUADRO_PULSO_SUAVE_MS);
-  }
 }
 
 // Fila de reconciliação: mudança que chega durante uma passagem NÃO é
@@ -304,7 +254,7 @@ async function tratarCopiasFicha(todos: Item[]): Promise<boolean> {
  * oculto: balão oculto — o mestre vê, jogador não (nome/texto não
  * vazam). Um balão por token: mostrar outro substitui o anterior.
  * O balão continua item SINCRONIZADO, como na v0.11.4 — fora do
- * escopo da v0.12.0 (só arcos e luz viraram locais). Se o balão
+ * escopo da v0.12.0 (só arcos e indicação viraram locais). Se o balão
  * também for local um dia, quem clica no talento é quem vê; os
  * outros clientes precisariam de um broadcast para desenhar o
  * próprio, e a regra ameaça/oculto seria aplicada por cliente
@@ -374,7 +324,7 @@ const cacheLimitesToken = new Map<
 const tentadosApagarAntigos = new Set<string>();
 
 async function reconciliarUmaVez() {
-  if (!(await OBR.scene.isReady())) { pararPulso(); return; }
+  if (!(await OBR.scene.isReady())) return;
   // v0.12.0: cada cliente reconcilia os PRÓPRIOS indicadores
   // locais — sem o portão "só o mestre desenha" da v0.11.4. As
   // escritas na cena sincronizada (cópias de ficha, balão órfão,
@@ -487,11 +437,11 @@ async function reconciliarUmaVez() {
       ? normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>)
       : null;
     const participante = participanteDe(combate, token.id);
-    const luz = participante && luzVisivel(combate, token.id)
+    const indicacao = participante && indicacaoVisivel(combate, token.id)
       ? { grupo: participante.grupo, agindo: combate.agindoId === token.id }
       : null;
     desejados.push(...indicadoresDoToken(
-      token, recursos, luz, limitesPorToken.get(token.id)!));
+      token, recursos, indicacao, limitesPorToken.get(token.id)!));
   }
   // Existentes LOCAIS deste cliente e plano puro de reconciliação
   // (src/local.ts): órfão de token apagado/duplicado, duplicado e
@@ -529,28 +479,6 @@ async function reconciliarUmaVez() {
   }
   if (plano.apagar.length) await OBR.scene.local.deleteItems(plano.apagar);
   if (adicionar.length) await OBR.scene.local.addItems(adicionar);
-  // Registro do pulso suave: camadas do anel com id final local
-  // (item atualizado mantém o id existente; item novo usa o id
-  // gerado) e opacidades forte/fraca da geometria.
-  const novosAneis = new Map<string, CamadaPulso>();
-  const contagem = new Map<string, number>();
-  for (const novo of desejados) {
-    const marca = novo.metadata[CHAVE_INDICADOR_LOCAL] as Marca;
-    const k = `${marca.tokenId}:${marca.papel}`;
-    const n = contagem.get(k) ?? 0;
-    contagem.set(k, n + 1);
-    if (marca.papel !== "iniciativa-luz") continue;
-    const agindo = marca.assinatura.endsWith("-true");
-    // Ativo selecionado: luz amarela fixa, sem pulsar.
-    if (agindo) continue;
-    const g = geometriaLuzIniciativa(140, agindo);
-    const indice = Number(/iniciativa-luz4-camada(\d+)/.exec(marca.assinatura)?.[1] ?? 0);
-    const camadaLuz = g.camadas[Math.min(indice, g.camadas.length - 1)];
-    const camada = { forte: camadaLuz.opacidade, fraca: camadaLuz.opacidadeFraca };
-    const mantido = plano.mantidos.get(`${k}#${n}`);
-    novosAneis.set(mantido ? mantido.id : novo.id, camada);
-  }
-  registrarAneisPulso(novosAneis);
 }
 
 // O embed do menu de contexto só aparece no clique direito / menu "…";
@@ -564,7 +492,7 @@ async function reconciliarUmaVez() {
 // é desselecionar o token.
 let ultimaSelecao = "";
 // Foco de iniciativa posto por ESTE cliente ao selecionar um elegível:
-// desselecionar devolve as luzes ao grupo sem marcar "já agiu".
+// desselecionar devolve os chevrons ao grupo sem marcar "já agiu".
 let focoLocal: string | null = null;
 /** Última chave de sincronia de foco já aplicada (v0.11.3): mesma
  *  chave = nada a fazer, sem ler combate/token/quem. Invalidada
@@ -609,10 +537,10 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
   // preservação do painel iguais aos da última sincronia = o
   // resultado seria o mesmo; não lê combate nem token. Iniciar/
   // virar detentor com token já selecionado muda a impressão de
-  // luz e roda (o caso do "sempre sincroniza"); a janela de
+  // indicação e roda (o caso do "sempre sincroniza"); a janela de
   // preservação expirando muda preservarPainel e também roda.
   const chave = chaveSincroniaFoco(
-    selecao, ultimaImpressaoLuz, focoLocal,
+    selecao, ultimaImpressaoIndicacao, focoLocal,
     devePreservarFocoPainel(
       camada.painelAberto, ultimaTransicaoPainelEm, Date.now()));
   if (chave === ultimaChaveSincroniaFoco) return;
@@ -627,7 +555,7 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
   // anexos/itens extras selecionados junto ou token já selecionado
   // antes de iniciar (sem evento novo de seleção).
   const unico = agindoEfetivo({ ...combate, agindoId: null }, selecao);
-  if (unico && luzVisivel({ ...combate, agindoId: null }, unico)) {
+  if (unico && indicacaoVisivel({ ...combate, agindoId: null }, unico)) {
     const [token] = await OBR.scene.items.getItems<Item>([unico]);
     const quem = await quemAtual();
     if (token && podeComandar(donoIdDoToken(token), quem)) {
@@ -863,7 +791,7 @@ async function aoMudarSelecaoInterno(selecao: string[] | undefined) {
   // seleção: iniciar com o token já selecionado não gera seleção
   // nova, e era isso que não habilitava Passar pelo canvas. Quem
   // deduplica é a chave dentro de sincronizarFocoIniciativa
-  // (v0.11.3) — iniciar muda a luz do combate e a sincronia roda.
+  // (v0.11.3) — iniciar muda a indicação e a sincronia roda.
   // A deduplicação daqui vale só para não reabrir as barrinhas.
   await sincronizarFocoIniciativa(selecao);
   const chave = (selecao ?? []).join(",");
@@ -902,8 +830,8 @@ let ultimaRevisaoCombate = -1;
 /** Último texto de selo aplicado (v0.11.2): setBadgeText só
  *  quando o texto muda — escrita só-de-log não chama o SDK. */
 let ultimoSeloFundo: string | undefined | null = null;
-/** Última impressão de luz/participantes (v0.11.2). */
-let ultimaImpressaoLuz: string | null = null;
+/** Última impressão de indicação/participantes (v0.11.2). */
+let ultimaImpressaoIndicacao: string | null = null;
 async function aoMudarCombate(combate: Combate) {
   if (!revisaoAceita(combate.revisao, ultimaRevisaoCombate)) return;
   ultimaRevisaoCombate = Math.max(ultimaRevisaoCombate, combate.revisao);
@@ -922,11 +850,11 @@ async function aoMudarCombate(combate: Combate) {
   ultimaRodada = combate.rodada;
   // Escrita só-de-log (rolagem, talento) não reconcilia a cena
   // inteira nem sincroniza foco (v0.11.2): só fase/detentor/
-  // agindo/participantes mudam luz e indicadores.
-  const impressaoLuz = impressaoLuzCombate(combate);
-  const luzMudou = impressaoLuz !== ultimaImpressaoLuz;
-  ultimaImpressaoLuz = impressaoLuz;
-  if (!luzMudou) return;
+  // agindo/participantes mudam indicação e indicadores.
+  const impressaoIndicacao = impressaoIndicacaoCombate(combate);
+  const indicacaoMudou = impressaoIndicacao !== ultimaImpressaoIndicacao;
+  ultimaImpressaoIndicacao = impressaoIndicacao;
+  if (!indicacaoMudou) return;
   reconciliar();
   // Iniciar (ou virar detentor) com token já selecionado no canvas:
   // sincroniza o foco sem esperar um clique novo de seleção.
@@ -1019,7 +947,7 @@ OBR.onReady(async () => {
   let ultimoPapelJogador: string | null = null;
   OBR.player.onChange((jogador) => {
     // Papel mudou (GM <-> jogador): quem pode comandar muda sem
-    // seleção/luz mudarem — a próxima sincronia não pode pular.
+    // seleção/indicação mudarem — a próxima sincronia não pode pular.
     if (jogador.role !== ultimoPapelJogador) {
       ultimoPapelJogador = jogador.role;
       ultimaChaveSincroniaFoco = null;
@@ -1048,16 +976,16 @@ OBR.onReady(async () => {
     // sincronizado): o pulso suave local não dispara evento
     // nenhum neste ou em outro cliente — era o custo que o
     // v0.12.0 elimina.
-    const impressao = impressaoItensSemPulso(
+    const impressao = impressaoItens(
       itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
     if (impressao === ultimaImpressaoItens) return;
     ultimaImpressaoItens = impressao;
     // Dono/visibilidade/recursos mudaram: foco pode precisar
-    // reavaliar mesmo com seleção e luz iguais (v0.11.3).
+    // reavaliar mesmo com seleção e indicação iguais (v0.11.3).
     ultimaChaveSincroniaFoco = null;
     reconciliar();
   });
-  // Iniciativa mudou: redesenha as luzes, mostra a rodada no selo do
+  // Iniciativa mudou: redesenha os chevrons, mostra a rodada no selo do
   // ícone superior e avisa curto quando a rodada vira. O estado vem do
   // PAYLOAD do evento de metadados (relê-lo podia pegar cópia velha e
   // prender o selo na rodada 1 — bug do teste v0.4.0) e revisão velha
@@ -1155,7 +1083,7 @@ OBR.onReady(async () => {
     ultimaRodada = null;
     ultimaRevisaoCombate = -1;
     ultimoSeloFundo = null;
-    ultimaImpressaoLuz = null;
+    ultimaImpressaoIndicacao = null;
     focoLocal = null;
     focoRecemLimpo = null;
     ultimaChaveSincroniaFoco = null;

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMBATE_VAZIO, ESTILO_LUZ_INICIATIVA, JANELA_PRESERVAR_FOCO_MS,
+  COMBATE_VAZIO, ESTILO_CHEVRON_INICIATIVA, JANELA_PRESERVAR_FOCO_MS,
   adicionarParticipantes, concluirTurno, contadores,
   chaveSincroniaFoco, devePreservarFocoPainel, encerrarCombate,
   filtrarLogParaPapel,
   historicoRodadaAtual, registrarLog,
-  estadoParticipante, focoRecenteValido, geometriaLuzIniciativa,
-  iniciarCombate, luzVisivel, moverParticipante, normalizarCombate,
+  estadoParticipante, focoRecenteValido, geometriaChevronIniciativa,
+  iniciarCombate, indicacaoVisivel, moverParticipante, normalizarCombate,
   podeComandar, reiniciarCombate, removerParticipantes, revisaoAceita,
   selecionarAgindo, serializarCombate, textoSeloRodada, voltarTurno,
   type Combate,
@@ -60,27 +60,27 @@ describe("entrada e grupos", () => {
   });
 });
 
-describe("luzes e seleção", () => {
-  it("preparar não mostra luz; iniciar mostra nos elegíveis do detentor", () => {
+describe("indicação e seleção", () => {
+  it("preparar não marca; iniciar marca os elegíveis do detentor", () => {
     const prep = preparado();
-    expect(luzVisivel(prep, "a1")).toBe(false);
+    expect(indicacaoVisivel(prep, "a1")).toBe(false);
     const c = emCombate();
-    expect([luzVisivel(c, "a1"), luzVisivel(c, "a2")]).toEqual([true, true]);
-    expect([luzVisivel(c, "m1"), luzVisivel(c, "m2")]).toEqual([false, false]);
+    expect([indicacaoVisivel(c, "a1"), indicacaoVisivel(c, "a2")]).toEqual([true, true]);
+    expect([indicacaoVisivel(c, "m1"), indicacaoVisivel(c, "m2")]).toEqual([false, false]);
   });
 
-  it("selecionar um mantém a luz só nele; desselecionar devolve ao grupo", () => {
+  it("selecionar um mantém o chevron só nele; desselecionar devolve ao grupo", () => {
     let c = selecionarAgindo(emCombate(), "a1")!;
-    expect([luzVisivel(c, "a1"), luzVisivel(c, "a2")]).toEqual([true, false]);
+    expect([indicacaoVisivel(c, "a1"), indicacaoVisivel(c, "a2")]).toEqual([true, false]);
     expect(estadoParticipante(c, "a1")).toBe("agindo");
     c = selecionarAgindo(c, null)!;
-    expect([luzVisivel(c, "a1"), luzVisivel(c, "a2")]).toEqual([true, true]);
+    expect([indicacaoVisivel(c, "a1"), indicacaoVisivel(c, "a2")]).toEqual([true, true]);
     expect(c.participantes.find((p) => p.tokenId === "a1")!.agiu).toBe(false);
   });
 
-  it("quem já agiu fica sem luz até a próxima rodada", () => {
+  it("quem já agiu fica sem chevron até a próxima rodada", () => {
     const c = concluirTurno(emCombate(), "a1", "passar")!;
-    expect(luzVisivel(c, "a1")).toBe(false);
+    expect(indicacaoVisivel(c, "a1")).toBe(false);
     expect(estadoParticipante(c, "a1")).toBe("ja-agiu");
   });
 });
@@ -89,13 +89,13 @@ describe("passar e perder iniciativa", () => {
   it("passar devolve a escolha aos elegíveis do mesmo grupo", () => {
     const c = concluirTurno(emCombate(), "a1", "passar")!;
     expect(c.detentor).toBe("aliados");
-    expect(luzVisivel(c, "a2")).toBe(true);
+    expect(indicacaoVisivel(c, "a2")).toBe(true);
   });
 
   it("perder entrega ao outro grupo e marca já agiu", () => {
     const c = concluirTurno(emCombate(), "a1", "perder")!;
     expect(c.detentor).toBe("ameacas");
-    expect(luzVisivel(c, "m1")).toBe(true);
+    expect(indicacaoVisivel(c, "m1")).toBe(true);
     expect(estadoParticipante(c, "a1")).toBe("ja-agiu");
   });
 
@@ -142,14 +142,14 @@ describe("rodada automática e último token", () => {
     expect(c.rodada).toBe(2);
     expect(c.detentor).toBe("aliados");
     expect(c.participantes.every((p) => !p.agiu)).toBe(true);
-    expect(luzVisivel(c, "a1")).toBe(true);
+    expect(indicacaoVisivel(c, "a1")).toBe(true);
   });
 
   it("último perde: rodada vira e o outro grupo abre a nova", () => {
     const c = concluirTurno(quaseFim(), "a2", "perder")!;
     expect(c.rodada).toBe(2);
     expect(c.detentor).toBe("ameacas");
-    expect(luzVisivel(c, "m1")).toBe(true);
+    expect(indicacaoVisivel(c, "m1")).toBe(true);
   });
 
   it("voltar turno desfaz também a virada automática", () => {
@@ -178,7 +178,7 @@ describe("iniciar, reiniciar, encerrar, remover", () => {
     expect(reiniciado.participantes.filter((p) => p.grupo === "aliados")).toHaveLength(2);
     const encerrado = encerrarCombate(c)!;
     expect(encerrado.fase).toBe("encerrado");
-    expect(luzVisivel(encerrado, "m1")).toBe(false);
+    expect(indicacaoVisivel(encerrado, "m1")).toBe(false);
     expect(encerrado.participantes).toHaveLength(4);
     c = encerrado;
     expect(iniciarCombate(c, "ameacas")!.rodada).toBe(1);
@@ -254,65 +254,42 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
     expect(revisaoAceita(4, 5)).toBe(false);
   });
 
-  it("anel macio logo dentro dos arcos na borda, sobre a imagem", () => {
+  it("chevron acima do token, sem cobrir arte nem arcos", () => {
     for (const largura of [70, 140, 280]) {
       for (const agindo of [false, true]) {
-        const g = geometriaLuzIniciativa(largura, agindo);
-        // Faixa inteira dentro do token e antes da face interna
-        // dos arcos de status (que terminam na borda).
-        expect(g.raioExterno).toBeLessThan(g.raioArcos);
-        expect(g.raioInterno).toBeGreaterThan(0);
-        expect(g.camadas).toHaveLength(4);
-        for (const camada of g.camadas) {
-          expect(camada.raio + camada.espessura / 2)
-            .toBeLessThanOrEqual(g.raioExterno + 0.001);
+        const g = geometriaChevronIniciativa(largura, agindo);
+        // Ponta acima do topo visível do token (deslocamento mais
+        // negativo que o raio) e polígonos inteiros acima dela.
+        expect(g.deslocamentoPonta).toBeLessThan(-largura / 3);
+        for (const poligono of g.poligonos) {
+          for (const p of poligono) {
+            expect(p.y).toBeLessThanOrEqual(0);
+            expect(Math.abs(p.x)).toBeLessThanOrEqual(g.largura / 2);
+          }
         }
+        // Proporcional ao token, sem invadir a largura dele.
+        expect(g.largura).toBeLessThan(largura / 2);
+        expect(g.largura).toBeGreaterThan(largura / 5);
       }
     }
   });
 
-  it("luz: forte/fraca por camada, agindo fixo (pulso local v0.12.0)", () => {
-    expect(geometriaLuzIniciativa(140, false).traco).toEqual([]);
-    expect(geometriaLuzIniciativa(140, true).traco).toEqual([]);
-    // O ritmo do pulso suave local é testado em local.test.ts.
-    const elegivel = geometriaLuzIniciativa(140, false);
-    const agindo = geometriaLuzIniciativa(140, true);
-    for (const camada of elegivel.camadas) {
-      expect(camada.opacidadeFraca).toBeLessThan(camada.opacidade);
-      expect(camada.opacidadeFraca).toBeGreaterThan(0);
-    }
-    // Agindo/selecionado não alterna: fraca = forte (fixa).
-    agindo.camadas.forEach((c, i) => {
-      expect(c.opacidadeFraca).toBe(c.opacidade);
-      expect(c.opacidade).toBeGreaterThan(elegivel.camadas[i].opacidade);
-    });
-    // v0.12.2: presença pelo alfa COMBINADO das 4 camadas
-    // sobrepostas, 1 − Π(1 − opacidade) — é o que o olho lê
-    // sobre a imagem. Vale acima do limiar de leitura (a luz
-    // tênue da v0.12.0 caía a ~0.34), pico sem estourar em
-    // núcleo duro, agindo um degrau acima até no pico.
-    const combinado = (ops: number[]) =>
-      1 - ops.reduce((resto, o) => resto * (1 - o), 1);
-    const pico = combinado(elegivel.camadas.map((c) => c.opacidade));
-    const vale = combinado(elegivel.camadas.map((c) => c.opacidadeFraca));
-    const fixo = combinado(agindo.camadas.map((c) => c.opacidade));
-    expect(vale).toBeGreaterThanOrEqual(0.55);
-    expect(pico).toBeLessThanOrEqual(0.75);
-    expect(pico).toBeGreaterThan(vale);
-    expect(fixo).toBeGreaterThan(pico);
-    // Perfil difuso (como a luz aprovada na v0.8.1): ≥4 camadas,
-    // espessuras decrescentes e alfas crescentes para dentro,
-    // camada externa bem translúcida — sem degrau de borda.
-    for (const g of [elegivel, agindo]) {
-      expect(g.camadas.length).toBeGreaterThanOrEqual(4);
-      expect(g.camadas[0].opacidade).toBeLessThanOrEqual(0.20);
-      for (let i = 1; i < g.camadas.length; i++) {
-        expect(g.camadas[i].espessura)
-          .toBeLessThan(g.camadas[i - 1].espessura);
-        expect(g.camadas[i].opacidade)
-          .toBeGreaterThan(g.camadas[i - 1].opacidade);
-      }
-    }
+  it("elegível vazado; agindo cheio, maior e duplo (v0.12.3)", () => {
+    const elegivel = geometriaChevronIniciativa(140, false);
+    const agindo = geometriaChevronIniciativa(140, true);
+    expect(elegivel.quantidade).toBe(1);
+    expect(elegivel.poligonos).toHaveLength(1);
+    expect(elegivel.preenchimento).toBe("#232733");
+    expect(elegivel.opacidadePreenchimento).toBeLessThan(1);
+    expect(elegivel.contorno).toBe("#ffd95e");
+    expect(agindo.quantidade).toBe(2);
+    expect(agindo.poligonos).toHaveLength(2);
+    expect(agindo.preenchimento).toBe("#ffd95e");
+    expect(agindo.opacidadePreenchimento).toBe(1);
+    expect(agindo.largura).toBeGreaterThan(elegivel.largura);
+    // Segundo chevron empilhado acima do primeiro.
+    const topo = (ps: { y: number }[]) => Math.min(...ps.map((p) => p.y));
+    expect(topo(agindo.poligonos[1])).toBeLessThan(topo(agindo.poligonos[0]));
   });
 
   it("log avulso (talento) consta fora de combate e filtra p/ jogador", () => {
@@ -331,15 +308,8 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
       "Lobo mostrou o talento “Mordida”: segredo");
   });
 
-  it("amarelo claro translúcido, sem saturado nítido nem sombra", () => {
-    for (const cor of ESTILO_LUZ_INICIATIVA.camadas) {
-      expect(["#ffd21f", "#ffe14d", "#ffcf1f", "#1a1200"]).not.toContain(cor);
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16));
-      expect(r).toBeGreaterThan(240);
-      expect(g).toBeGreaterThan(200);
-      // Azul presente = amarelo claro/pastel, não saturado duro.
-      expect(b).toBeGreaterThan(80);
-    }
+  it("amarelo do chevron é o do mockup aprovado", () => {
+    expect(ESTILO_CHEVRON_INICIATIVA.cor).toBe("#ffd95e");
   });
 });
 
@@ -450,7 +420,7 @@ describe("auditoria Etapa 2: estado corrompido sem beco", () => {
       ],
     });
     expect(c.detentor).toBe("ameacas");
-    expect(luzVisivel(c, "m1")).toBe(true);
+    expect(indicacaoVisivel(c, "m1")).toBe(true);
   });
 
   it("histórico e fôlego corrompidos têm teto defensivo", () => {

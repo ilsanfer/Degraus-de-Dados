@@ -6,7 +6,7 @@ import { marcaObsoleta, type MarcaIndicador } from "./reconciliacao";
  * Até a v0.11.4 só o cliente do mestre desenhava os indicadores,
  * como itens de cena sincronizados para todos. Desde a v0.12.0
  * cada cliente desenha os próprios, localmente: nada de
- * ~12 itens sincronizados por token nem escrita de pulso na cena.
+ * ~12 itens sincronizados por token nem escrita periódica na cena.
  * Este módulo guarda as duas decisões puras dessa troca —
  * visibilidade por papel e o plano de reconciliação local — para
  * serem testáveis sem o Owlbear.
@@ -25,7 +25,7 @@ export interface ContextoVisibilidade {
 }
 
 /**
- * Quem vê os indicadores (arcos + luz) de um token NESTE cliente.
+ * Quem vê os indicadores (arcos + chevron) de um token NESTE cliente.
  *
  * - Mestre: vê todos, inclusive ocultos e ameaças (como hoje).
  * - Jogador: nunca vê indicador de token oculto, de ficha de
@@ -55,7 +55,7 @@ export interface PlanoReconciliacaoLocal {
   adicionar: ItemIndicadorLocal[];
   /** Id local existente -> indicador desejado novo (assinatura mudou). */
   atualizar: Map<string, ItemIndicadorLocal>;
-  /** Chave única -> item local que fica (para registrar o pulso). */
+  /** Chave única -> item local que fica. */
   mantidos: Map<string, ItemIndicadorLocal>;
 }
 
@@ -110,31 +110,6 @@ export function planejarReconciliacaoLocal(
   }
   return { apagar, adicionar, atualizar, mantidos };
 }
-
-/**
- * Pulso suave local da luz (v0.12.0): interpolação senoidal entre
- * a opacidade fraca e a forte. Na versão sincronizada o pulso era
- * 2 estados a cada 900 ms porque cada alternância era uma escrita
- * na cena para todos os clientes; local, a escrita é só neste
- * cliente e o pulso voltou a ser suave — aprovado no teste
- * visual do protótipo. Sem fastUpdate desde a v0.12.2: o
- * caminho rápido não garante style.strokeOpacity, então o
- * pulso usa updateItems comum (ver pulsar() em fundo.ts).
- * `fase` em [0,1):
- * 0 = forte, 0.5 = fraca.
- */
-export function opacidadePulsoSuave(
-  forte: number, fraca: number, fase: number,
-): number {
-  const t = (1 - Math.cos(fase * 2 * Math.PI)) / 2;
-  return forte + (fraca - forte) * t;
-}
-
-/** Período de um ciclo completo forte->fraca->forte do pulso suave. */
-export const PERIODO_PULSO_SUAVE_MS = 1800;
-/** Quadro do pulso suave local (só neste cliente, sem
- * fastUpdate desde a v0.12.2; 80→100 ms compensa o custo). */
-export const QUADRO_PULSO_SUAVE_MS = 100;
 
 /**
  * Migração v0.11.4 -> v0.12.0: quem pode apagar o indicador

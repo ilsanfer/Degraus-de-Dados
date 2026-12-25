@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   chaveLimitesToken, criarCombinadorImpressao, criarDesenhoCoalescido,
-  impressaoGrupo, impressaoItensSemPulso,
-  impressaoJogador, impressaoLuzCombate, impressaoMetadadosCena,
+  impressaoGrupo, impressaoItens,
+  impressaoJogador, impressaoIndicacaoCombate, impressaoMetadadosCena,
   marcaObsoleta, segmentoEntradasLog, sincronizarColapsoLista,
   sincronizarEntradasLog, sincronizarOpenDetalhes,
   sincronizarPerguntaRolagem,
@@ -25,7 +25,7 @@ describe("limpeza de indicadores antigos", () => {
     expect(marcaObsoleta({ tokenId: "t1" })).toBe(true);
   });
   it("papéis atuais não são obsoletos", () => {
-    for (const papel of ["pv-trilha", "pv-arco", "pm-trilha", "pm-arco", "pa-arco", "par-arco", "morte-filtro", "iniciativa-luz"]) {
+    for (const papel of ["pv-trilha", "pv-arco", "pm-trilha", "pm-arco", "pa-arco", "par-arco", "morte-filtro", "iniciativa-chevron"]) {
       expect(marcaObsoleta({ tokenId: "t1", papel, assinatura: "v5" })).toBe(false);
     }
   });
@@ -59,28 +59,28 @@ describe("pulso do anel não dispara redesenho em loop", () => {
   const anel = (opacidade: number, modificado: string) => ({
     id: "anel1", type: "CURVE", style: { strokeOpacity: opacidade, strokeColor: "#ffd21f" },
     lastModified: modificado, lastModifiedUserId: "gm",
-    metadata: { [CHAVE]: { tokenId: "t1", papel: "iniciativa-luz", assinatura: "v9" } },
+    metadata: { [CHAVE]: { tokenId: "t1", papel: "iniciativa-chevron", assinatura: "v9" } },
   });
   const token = (x: number) => ({
     id: "t1", type: "IMAGE", position: { x, y: 0 }, metadata: {},
   });
 
   it("só opacidade do anel + carimbo mudando = mesma impressão", () => {
-    const forte = impressaoItensSemPulso([token(0), anel(0.85, "a")], CHAVE);
-    const fraca = impressaoItensSemPulso([token(0), anel(0.34, "b")], CHAVE);
+    const forte = impressaoItens([token(0), anel(0.85, "a")], CHAVE);
+    const fraca = impressaoItens([token(0), anel(0.34, "b")], CHAVE);
     expect(fraca).toBe(forte);
   });
 
   it("mover o token não muda a impressão (arrasto não reconcilia)", () => {
-    const antes = impressaoItensSemPulso([token(0), anel(0.85, "a")], CHAVE);
+    const antes = impressaoItens([token(0), anel(0.85, "a")], CHAVE);
     // v0.11.0: posição fora — anexo acompanha os arcos e as pílulas
     // são reancoradas por checagem própria no fundo.
-    expect(impressaoItensSemPulso([token(10), anel(0.34, "b")], CHAVE)).toBe(antes);
+    expect(impressaoItens([token(10), anel(0.34, "b")], CHAVE)).toBe(antes);
   });
 
   it("apagar um indicador muda a impressão (reconciliação recria)", () => {
-    const antes = impressaoItensSemPulso([token(0), anel(0.85, "a")], CHAVE);
-    expect(impressaoItensSemPulso([token(0)], CHAVE)).not.toBe(antes);
+    const antes = impressaoItens([token(0), anel(0.85, "a")], CHAVE);
+    expect(impressaoItens([token(0)], CHAVE)).not.toBe(antes);
   });
 });
 
@@ -114,56 +114,56 @@ describe("v0.11.0: impressão barata e relevância de evento", () => {
   });
 
   it("prop movido/renomeado não muda a impressão; apagar ou trocar camada muda", () => {
-    const antes = impressaoItensSemPulso([token(), prop(0)], CHAVE);
-    expect(impressaoItensSemPulso([token(), prop(500, "Cadeira")], CHAVE))
+    const antes = impressaoItens([token(), prop(0)], CHAVE);
+    expect(impressaoItens([token(), prop(500, "Cadeira")], CHAVE))
       .toBe(antes);
-    expect(impressaoItensSemPulso([token()], CHAVE)).not.toBe(antes);
-    expect(impressaoItensSemPulso(
+    expect(impressaoItens([token()], CHAVE)).not.toBe(antes);
+    expect(impressaoItens(
       [token(), { ...prop(0), layer: "CHARACTER" }], CHAVE)).not.toBe(antes);
   });
 
   it("texto de talento/nota/RP não muda; recurso, atributo e dono mudam", () => {
-    const antes = impressaoItensSemPulso([token()], CHAVE);
+    const antes = impressaoItens([token()], CHAVE);
     const soTexto = token();
     (soTexto.metadata as Record<string, unknown>)[
       "com.degraus-de-dados.recursos/ficha"] = ficha("texto editado");
-    expect(impressaoItensSemPulso([soTexto], CHAVE)).toBe(antes);
+    expect(impressaoItens([soTexto], CHAVE)).toBe(antes);
 
     const pvMudou = token();
     ((pvMudou.metadata as Record<string, { pv: number }>)[
       "com.degraus-de-dados.recursos/recursos"]).pv = 9;
-    expect(impressaoItensSemPulso([pvMudou], CHAVE)).not.toBe(antes);
+    expect(impressaoItens([pvMudou], CHAVE)).not.toBe(antes);
 
     const atributoMudou = token();
     const f = ficha("texto um");
     f.atributos.FOR = 2;
     (atributoMudou.metadata as Record<string, unknown>)[
       "com.degraus-de-dados.recursos/ficha"] = f;
-    expect(impressaoItensSemPulso([atributoMudou], CHAVE)).not.toBe(antes);
+    expect(impressaoItens([atributoMudou], CHAVE)).not.toBe(antes);
   });
 
   it("ficha aberta entra inteira: texto editado aparece para o painel", () => {
     const opcoes = { tokenFichaId: "t1" };
-    const antes = impressaoItensSemPulso([token()], CHAVE, opcoes);
+    const antes = impressaoItens([token()], CHAVE, opcoes);
     const editado = token();
     (editado.metadata as Record<string, unknown>)[
       "com.degraus-de-dados.recursos/ficha"] = ficha("texto editado");
-    expect(impressaoItensSemPulso([editado], CHAVE, opcoes)).not.toBe(antes);
+    expect(impressaoItens([editado], CHAVE, opcoes)).not.toBe(antes);
     // Outra ficha (não aberta) continua barata.
-    expect(impressaoItensSemPulso([editado], CHAVE,
+    expect(impressaoItens([editado], CHAVE,
       { tokenFichaId: "outro" })).toBe(
-      impressaoItensSemPulso([token()], CHAVE, { tokenFichaId: "outro" }));
+      impressaoItens([token()], CHAVE, { tokenFichaId: "outro" }));
   });
 
   it("escala, rotação, visibilidade e nome mudam a impressão", () => {
-    const antes = impressaoItensSemPulso([token()], CHAVE);
-    expect(impressaoItensSemPulso(
+    const antes = impressaoItens([token()], CHAVE);
+    expect(impressaoItens(
       [token({ scale: { x: 2, y: 2 } })], CHAVE)).not.toBe(antes);
-    expect(impressaoItensSemPulso(
+    expect(impressaoItens(
       [token({ rotation: 90 })], CHAVE)).not.toBe(antes);
-    expect(impressaoItensSemPulso(
+    expect(impressaoItens(
       [token({ visible: false })], CHAVE)).not.toBe(antes);
-    expect(impressaoItensSemPulso(
+    expect(impressaoItens(
       [token({ name: "Lobo 2" })], CHAVE)).not.toBe(antes);
   });
 });
@@ -335,28 +335,28 @@ describe("v0.11.2: log fora do gatilho pesado", () => {
       { incluirHistorico: false })).toBe("");
   });
 
-  it("impressão de luz: só fase/detentor/agindo/participantes", () => {
+  it("impressão de indicação: só fase/detentor/agindo/participantes", () => {
     const base = {
       fase: "combate", detentor: "aliados", agindoId: null,
       participantes: [{ tokenId: "t1", grupo: "aliados", agiu: false }],
     };
-    const a = impressaoLuzCombate(base);
+    const a = impressaoIndicacaoCombate(base);
     // Log/revisão/rodada não entram (campos extras são ignorados).
-    expect(impressaoLuzCombate({
+    expect(impressaoIndicacaoCombate({
       ...base, rodada: 2, revisao: 9, historico: ["x"],
     } as typeof base)).toBe(a);
-    expect(impressaoLuzCombate({ ...base, agindoId: "t1" })).not.toBe(a);
-    expect(impressaoLuzCombate({ ...base, detentor: "ameacas" })).not.toBe(a);
-    expect(impressaoLuzCombate({ ...base, fase: "encerrado" })).not.toBe(a);
-    expect(impressaoLuzCombate({
+    expect(impressaoIndicacaoCombate({ ...base, agindoId: "t1" })).not.toBe(a);
+    expect(impressaoIndicacaoCombate({ ...base, detentor: "ameacas" })).not.toBe(a);
+    expect(impressaoIndicacaoCombate({ ...base, fase: "encerrado" })).not.toBe(a);
+    expect(impressaoIndicacaoCombate({
       ...base,
       participantes: [{ tokenId: "t1", grupo: "ameacas", agiu: false }],
     })).not.toBe(a);
-    expect(impressaoLuzCombate({
+    expect(impressaoIndicacaoCombate({
       ...base,
       participantes: [{ tokenId: "t1", grupo: "aliados", agiu: true }],
     })).not.toBe(a);
-    expect(impressaoLuzCombate(null)).toBe("");
+    expect(impressaoIndicacaoCombate(null)).toBe("");
   });
 
   it("pergunta do conjunto sincroniza e volta ao original", () => {
@@ -408,11 +408,11 @@ describe("v0.11.3: impressão em hash, sem ordenar strings", () => {
     const muitos = Array.from({ length: 60 }, (_, i) => ({
       id: `prop-${i}`, layer: "PROP", metadata: {},
     }));
-    const impressao = impressaoItensSemPulso(
+    const impressao = impressaoItens(
       muitos as never, "com.degraus-de-dados.recursos/indicador");
     expect(impressao.length).toBeLessThan(40);
     // Mesmos itens em outra ordem: mesma impressão.
-    expect(impressaoItensSemPulso(
+    expect(impressaoItens(
       [...muitos].reverse() as never, "com.degraus-de-dados.recursos/indicador")).toBe(impressao);
   });
 

@@ -102,11 +102,7 @@ describe("v0.7.1: correções do reteste", () => {
   });
 });
 
-describe("v0.7.2: pulso real e painel sem cortes", () => {
-  it("pulso grava style.strokeOpacity, não o topo do item", () => {
-    expect(fundo).toContain("estilo.strokeOpacity");
-    expect(fundo).not.toContain("rascunho as { strokeOpacity");
-  });
+describe("v0.7.2: painel sem cortes", () => {
   it("cabeçalho de grupo sticky opaco não sobrepõe a primeira linha", () => {
     expect(css).toMatch(/\.grupo h2 \{ position:sticky; top:0; z-index:3;/);
     expect(css).toMatch(/\.grupo h2 \{[^}]*background:rgba\(18,18,24,\.92\)/);
@@ -128,12 +124,9 @@ describe("v0.8.0: ícones sem piscar, sem ☰ de dono e roda interna", () => {
     expect(css).not.toContain("button.expandir");
     expect(css).not.toContain(".secundarios");
   });
-  it("sem números PV/PM sobre os arcos e agindo fora do pulso", () => {
+  it("sem números PV/PM sobre os arcos", () => {
     expect(fundo).not.toContain("pv-numero");
     expect(fundo).not.toContain("pm-numero");
-    expect(fundo).toContain("if (agindo) continue;");
-    // v0.12.0: pulso suave local, sem alternância sincronizada.
-    expect(fundo).toContain("QUADRO_PULSO_SUAVE_MS");
     expect(fundo).toContain("raioRodaIndicativa(largura)");
   });
 });
@@ -183,28 +176,22 @@ describe("v0.9.1: nome personalizado na criação", () => {
   });
 });
 
-describe("v0.10.0: arcos na borda, luz leve, cópia, balão, Dice+", () => {
+describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () => {
   it("indicador acompanha o token: POSITION não desativado", () => {
     // Bug "arco desconecta ao mover": POSITION desativado no anexo.
     expect(fundo).toContain(
       '.disableAttachmentBehavior(["SCALE", "ROTATION", "COPY"])');
     expect(fundo).not.toContain('"POSITION", "SCALE"');
   });
-  it("v0.12.0: luz pulsa suave LOCAL, sem escrita sincronizada", () => {
-    expect(fundo).toContain("OBR.scene.local.updateItems");
-    expect(fundo).toContain("opacidadePulsoSuave(camada.forte, camada.fraca, fase)");
-    // v0.12.2: pulsar() SEM fastUpdate — o caminho rápido não
-    // garante style.strokeOpacity e o pulso sumia/virava degrau.
-    const pulsar = fundo.slice(fundo.indexOf("async function pulsar()"));
-    const corpo = pulsar.slice(0, pulsar.indexOf("\nfunction registrarAneisPulso"));
-    expect(corpo).not.toContain("}, true)");
-    expect(corpo).not.toContain("fastUpdate");
-    // Assinatura nova: itens locais de 2 camadas atualizam no
-    // lugar e o registro do pulso casa os índices 0..3.
-    expect(fundo).toContain("iniciativa-luz4-camada${indice}-");
-    expect(fundo).toContain("/iniciativa-luz4-camada(\\d+)/");
-    expect(fundo).not.toContain("ALTERNANCIA_LUZ_MS");
-    expect(fundo).not.toContain("estadoLuzForte");
+  it("v0.12.3: chevron estático local, sem temporizador de pulso", () => {
+    expect(fundo).toContain('"iniciativa-chevron"');
+    expect(fundo).toContain("buildPath()");
+    expect(fundo).toContain("geometriaChevronIniciativa(largura, indicacao.agindo)");
+    // Sem intermitência: nenhum temporizador/registro de pulso,
+    // nenhuma Curve de luz antiga sendo criada.
+    expect(fundo).not.toContain("pulsar");
+    expect(fundo).not.toContain("setInterval");
+    expect(fundo).not.toContain("iniciativa-luz4");
     // Migração: qualquer cliente com permissão apaga o antigo.
     expect(fundo).toContain('hasPermission("ATTACHMENT_DELETE")');
     expect(fundo).toContain("podeApagarIndicadorAntigo");
@@ -358,8 +345,8 @@ describe("v0.11.2: rolagem sem esperas em fila", () => {
     expect(painel).toContain(
       'const logVisivel = guiaAtual === "iniciativa" && logAberto;');
     expect(painel).toContain("{ incluirHistorico: false }");
-    expect(fundo).toContain("impressaoLuzCombate(combate)");
-    expect(fundo).toContain("if (!luzMudou) return;");
+    expect(fundo).toContain("impressaoIndicacaoCombate(combate)");
+    expect(fundo).toContain("if (!indicacaoMudou) return;");
     expect(fundo).toContain("selo !== ultimoSeloFundo");
   });
 
@@ -397,7 +384,7 @@ describe("v0.11.3: auditoria de leveza (ganhos restantes)", () => {
     expect(fundo).toContain("cacheLimitesToken.clear();");
   });
 
-  it("código morto removido e comentário do pulso corrigido", () => {
+  it("código morto removido", () => {
     expect(editor).not.toContain("function escapar");
     expect(painel).not.toContain("acoesPorCategoria,");
     expect(fundo).not.toContain(

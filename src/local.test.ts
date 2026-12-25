@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  opacidadePulsoSuave, planejarReconciliacaoLocal,
+  planejarReconciliacaoLocal,
   podeApagarIndicadorAntigo, podeVerIndicadores,
   type ItemIndicadorLocal,
 } from "./local";
@@ -66,7 +66,7 @@ describe("plano de reconciliação local", () => {
   it("token apagado: indicadores locais órfãos são apagados", () => {
     const plano = planejarReconciliacaoLocal(
       [item("n1", "t2", "pv-arco")],
-      [item("e1", "t1", "pv-arco"), item("e2", "t1", "iniciativa-luz"),
+      [item("e1", "t1", "pv-arco"), item("e2", "t1", "iniciativa-chevron"),
        item("e3", "t2", "pv-arco")],
     );
     expect(plano.apagar.sort()).toEqual(["e1", "e2"]);
@@ -107,33 +107,6 @@ describe("plano de reconciliação local", () => {
     const plano = planejarReconciliacaoLocal(desejados, []);
     expect(plano.adicionar).toHaveLength(2);
     expect(plano.apagar).toEqual([]);
-  });
-});
-
-describe("pulso suave local", () => {
-  it("fase 0 = forte, 0.5 = fraca, meio do caminho interpola", () => {
-    expect(opacidadePulsoSuave(0.42, 0.23, 0)).toBeCloseTo(0.42);
-    expect(opacidadePulsoSuave(0.42, 0.23, 0.5)).toBeCloseTo(0.23);
-    expect(opacidadePulsoSuave(0.42, 0.23, 0.25)).toBeCloseTo(0.325);
-    expect(opacidadePulsoSuave(0.42, 0.23, 1)).toBeCloseTo(0.42);
-  });
-
-  it("varredura de fase 0..1: sempre em [fraca, forte], mínimo em 0.5", () => {
-    // v0.12.2: trava o pulso inteiro, não só pontos — nenhum
-    // quadro pode sair da faixa nem o vale fugir de 0.5.
-    for (const [forte, fraca] of [[0.38, 0.38 * 0.78], [0.16, 0.16 * 0.78]]) {
-      let minimo = Infinity;
-      let faseMinimo = -1;
-      for (let i = 0; i <= 100; i++) {
-        const fase = i / 100;
-        const o = opacidadePulsoSuave(forte, fraca, fase);
-        expect(o).toBeGreaterThanOrEqual(fraca - 1e-9);
-        expect(o).toBeLessThanOrEqual(forte + 1e-9);
-        if (o < minimo) { minimo = o; faseMinimo = fase; }
-      }
-      expect(faseMinimo).toBe(0.5);
-      expect(minimo).toBeCloseTo(fraca);
-    }
   });
 });
 
