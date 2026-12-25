@@ -1,7 +1,12 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import "./estilo-editor.css";
-import { CANAL_UI, CHAVE_RECURSOS } from "./constantes";
+import {
+  CANAL_UI, CHAVE_FICHA, CHAVE_INICIATIVA, CHAVE_RECURSOS,
+} from "./constantes";
 import { impressaoEditor } from "./reconciliacao";
+import { normalizarCombate, participanteDe } from "./iniciativa";
+import { tipoFichaCru } from "./ficha";
+import { podeVerIndicadores } from "./local";
 import { contar, exporContadoresConsole } from "./contadores";
 import {
   PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
@@ -18,14 +23,20 @@ import {
  * e salvam nos mesmos metadados, então qualquer edição reflete nas três.
  */
 type Parte = "pv" | "pm" | "acoes";
-const parteParam = new URLSearchParams(location.search).get("parte");
+const parametrosEditor = new URLSearchParams(location.search);
+const parteParam = parametrosEditor.get("parte");
 const parte: Parte = parteParam === "pm" || parteParam === "acoes" ? parteParam : "pv";
+/** Token FIXO desta barrinha (vem na URL do fundo, revisão
+ *  P1 14): trocar a seleção no meio de um await não salva mais
+ *  no token errado nem desenha o item errado da multi-seleção. */
+const tokenFixoId = parametrosEditor.get("token") || null;
 
 const app = document.getElementById("app")!;
 document.body.classList.add("editor-flutuante");
 
-let tokenId: string | null = null;
+let tokenId: string | null = tokenFixoId;
 let salvando = false;
+let filaSalvar: Promise<void> = Promise.resolve();
 let ultimoHtml = "";
 // Verdadeiro do pointerdown/focus no número até confirmar/cancelar.
 // Enquanto isso, nenhum redesenho substitui o DOM: trocar o innerHTML
@@ -44,21 +55,32 @@ const ignorarRedesenho = () =>
  * rápidos) se sobrescreviam com valor velho. Permissão é revalidada
  * sobre o estado novo: se o dono mudou, a escrita é recusada.
  */
-async function salvar(mutacao: (atual: Recursos) => Recursos) {
-  if (!tokenId) return;
-  salvando = true;
-  try {
-    const eu = { id: await OBR.player.getId(), papel: await OBR.player.getRole() };
-    await OBR.scene.items.updateItems([tokenId], (itens) => {
-      for (const item of itens) {
-        const atual = normalizar(item.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
-        if (!podeEditar(atual, eu)) return;
-        item.metadata[CHAVE_RECURSOS] = { ...normalizar(mutacao(atual)) };
-      }
-    });
-  } finally {
-    salvando = false;
-  }
+function salvar(mutacao: (atual: Recursos) => Recursos): Promise<void> {
+  // Id capturado na entrada + fila de salvamento (revisão P1 14):
+  // cliques rápidos não se sobrescrevem nem vazam para outro token.
+  const idCapturado = tokenId;
+  if (!idCapturado) return Promise.resolve();
+  const execucao = filaSalvar.then(async () => {
+    salvando = true;
+    try {
+      const eu = { id: await OBR.player.getId(), papel: await OBR.player.getRole() };
+      await OBR.scene.items.updateItems([idCapturado], (itens) => {
+        for (const item of itens) {
+          const atual = normalizar(item.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
+          if (!podeEditar(atual, eu)) return;
+          // Ameaça/oculto: jogador não edita nem lê (P0 1/5).
+          if (eu.papel !== "GM"
+              && (!item.visible
+                || tipoFichaCru(item.metadata[CHAVE_FICHA]) === "ameaca")) return;
+          item.metadata[CHAVE_RECURSOS] = { ...normalizar(mutacao(atual)) };
+        }
+      });
+    } finally {
+      salvando = false;
+    }
+  });
+  filaSalvar = execucao.catch(() => undefined);
+  return execucao;
 }
 
 /** Pílula mínima de PV/PM sobre o arco: −, número editável, +. Sem rótulo. */
@@ -83,7 +105,9 @@ function barrinha(rotulo: string, recurso: "pv" | "pm", r: Recursos, editavel: b
 /** PA/PAr: só pips clicáveis, sem selo nem contagem. */
 function barrinhaPips(rotulo: string, recurso: "pa" | "par", r: Recursos, editavel: boolean) {
   const max = recurso === "pa" ? r.paMax : r.parMax;
-  const pips = Array.from({ length: max }, (_, i) =>
+  // Teto de pips desenhados (revisão P2 33): máximo corrompido
+  // não gera centenas de botões; PA/PAr reais são ≤3.
+  const pips = Array.from({ length: Math.min(max, 12) }, (_, i) =>
     `<button class="pip-mini ${recurso} ${i < r[recurso] ? "aceso" : ""}" data-pip="${recurso}:${i}"
       ${editavel ? "" : "disabled"}
       aria-label="${rotulo} ${i + 1} de ${max}${i < r[recurso] ? ", aceso" : ", apagado"}"></button>`).join("");
@@ -94,25 +118,43 @@ async function desenhar() {
   contar("desenhos-editor");
   if (ignorarRedesenho()) return;
   const minhaGeracao = ++geracaoDesenho;
-  const selecao = await OBR.player.getSelection();
-  // Um redesenho mais novo começou, ou o usuário clicou no número
-  // enquanto buscávamos dados: não substituir o DOM agora.
+  // Token fixo da URL; sem ele (abertura antiga), seleção única.
+  let novoTokenId = tokenFixoId;
+  if (!novoTokenId) {
+    const selecao = await OBR.player.getSelection();
+    novoTokenId = selecao?.length === 1 ? selecao[0] : null;
+  }
   if (minhaGeracao !== geracaoDesenho || ignorarRedesenho()) return;
-  const novoTokenId = selecao?.[0] ?? null;
   if (novoTokenId !== tokenId) ultimoHtml = "";
   tokenId = novoTokenId;
   if (!tokenId) {
     ultimoHtml = ""; app.innerHTML = `<div class="barrinhas"><div class="barrinha aviso">Selecione um token.</div></div>`;
     return;
   }
-  const [token] = await OBR.scene.items.getItems<Item>([tokenId]);
+  const idDesenhado = tokenId;
+  const [[token], metadados, eu] = await Promise.all([
+    OBR.scene.items.getItems<Item>([idDesenhado]),
+    OBR.scene.getMetadata().catch(() => ({} as Record<string, unknown>)),
+    (async () => ({ id: await OBR.player.getId(),
+      papel: await OBR.player.getRole() }))(),
+  ]);
+  if (minhaGeracao !== geracaoDesenho || ignorarRedesenho()) return;
   if (!token) {
     ultimoHtml = ""; app.innerHTML = `<div class="barrinhas"><div class="barrinha aviso">Token não encontrado.</div></div>`;
     return;
   }
-
-  const eu = { id: await OBR.player.getId(), papel: await OBR.player.getRole() };
-  if (minhaGeracao !== geracaoDesenho || ignorarRedesenho()) return;
+  // Barrinhas de Ameaça/oculto/grupo Ameaças não mostram número
+  // nenhum para jogador (revisão P0 1, mesma regra dos arcos).
+  const combate = normalizarCombate(metadados[CHAVE_INICIATIVA]);
+  const podeVer = podeVerIndicadores({
+    papel: eu.papel, tokenVisivel: token.visible,
+    tipoFicha: tipoFichaCru(token.metadata[CHAVE_FICHA]),
+    grupo: participanteDe(combate, token.id)?.grupo ?? null,
+  });
+  if (!podeVer) {
+    ultimoHtml = ""; app.innerHTML = "";
+    return;
+  }
   const bruto = token.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined;
   const r = normalizar(bruto);
   const editavel = podeEditar(r, eu);
@@ -204,15 +246,13 @@ async function desenhar() {
     }));
 }
 
-OBR.onReady(async () => {
+let editorIniciado = false;
+OBR.onReady(() => {
+  if (editorIniciado) return;
+  editorIniciado = true;
   exporContadoresConsole();
-  await desenhar();
-  // Carregou e desenhou (inclusive setWidth/setHeight da parte de
-  // ações): o fundo levanta o painel para a frente das barrinhas.
-  await OBR.broadcast.sendMessage(CANAL_UI, { tipo: "editor-pronto" },
-    { destination: "LOCAL" }).catch(() => undefined);
-  // Os dois eventos respeitam a edição em andamento: redesenhar aqui
-  // substituía o <input> focado e roubava o clique/digitação.
+  // Listeners PRIMEIRO (revisão P0 10): desenho que falha/demora
+  // não pode matar os eventos que redesenhariam a barrinha.
   OBR.player.onChange(() => { if (!salvando && !ignorarRedesenho()) desenhar(); });
   let ultimaImpressaoItens = "";
   OBR.scene.items.onChange((itens) => {
@@ -226,4 +266,9 @@ OBR.onReady(async () => {
     ultimaImpressaoItens = impressao;
     if (!salvando && !ignorarRedesenho()) desenhar();
   });
+  void desenhar().catch(() => undefined).then(() =>
+    // Carregou e desenhou: o fundo levanta o painel para a
+    // frente das barrinhas.
+    OBR.broadcast.sendMessage(CANAL_UI, { tipo: "editor-pronto" },
+      { destination: "LOCAL" }).catch(() => undefined));
 });

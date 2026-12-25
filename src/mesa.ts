@@ -4,6 +4,7 @@ import {
   girarVec, lugaresDados, malhaDoDado, posicaoNumeroD4, trajetoriaDado,
   type Quat, type Vec3,
 } from "./rolador";
+import { escaparHtml } from "./texto";
 
 /**
  * Rolagem visível na mesa (v0.13.0): modal tela cheia transparente,
@@ -20,7 +21,8 @@ const dados = (parametros.get("dados") ?? "").split(",")
     const [faces, valor] = parte.split(":").map(Number);
     return { faces, valor };
   })
-  .filter((d) => CORES_DEGRAU[d.faces] && d.valor >= 1 && d.valor <= d.faces);
+  .filter((d) => CORES_DEGRAU[d.faces] && d.valor >= 1 && d.valor <= d.faces)
+  .slice(0, 12); // teto defensivo (revisão P0 9)
 const rotulo = parametros.get("rotulo") ?? "";
 const total = parametros.get("total") ?? "";
 const grau = parametros.get("grau") ?? "";
@@ -30,9 +32,7 @@ const topoNotificacao = Math.max(0,
   Number(parametros.get("topo")) || 170);
 const app = document.getElementById("app")!;
 
-const escapar = (s: string) => s.replace(/[&<>\"']/g, (c) => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '\"': "&quot;", "'": "&#39;",
-}[c]!));
+const escapar = escaparHtml;
 
 // Notificação no centro superior: quem rolou/atributo, resultado
 // e grau (avulsa sem CD: só resultado). Fica 5 s após assentar e some (o fundo fecha o
@@ -50,11 +50,21 @@ app.innerHTML = `<div class="mesa-rolagem">
 
 const canvas = app.querySelector<HTMLCanvasElement>(".mesa-canvas")!;
 const ctx = canvas.getContext("2d")!;
-const largura = window.innerWidth, altura = window.innerHeight;
+let largura = window.innerWidth, altura = window.innerHeight;
 const dpr = Math.min(window.devicePixelRatio || 1, 2);
-canvas.width = largura * dpr;
-canvas.height = altura * dpr;
-ctx.scale(dpr, dpr);
+const dimensionar = () => {
+  largura = window.innerWidth; altura = window.innerHeight;
+  canvas.width = largura * dpr;
+  canvas.height = altura * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+};
+dimensionar();
+// Redimensionar a janela no meio da rolagem (revisão P2 31):
+// canvas e lugares acompanham em vez de desenhar fora da tela.
+window.addEventListener("resize", () => {
+  dimensionar();
+  lugares = lugaresDados(largura, altura, dados.length);
+});
 
 // Semente determinística: todos os clientes veem a mesma trajetória.
 const sementeBase = [...`${rotulo}|${total}|${grau}`]
@@ -66,7 +76,7 @@ const duracao = Math.max(DURACAO_ANIMACAO_MS,
 
 // Dados contidos na área direita da tela (0.0.13): grade de
 // lugares dentro de x 66–96%, y 24–70% da janela.
-const lugares = lugaresDados(largura, altura, dados.length);
+let lugares = lugaresDados(largura, altura, dados.length);
 const LUZ: Vec3 = [0.45, 0.8, 0.55];
 const VISTA: Vec3 = [0, 0.36, 0.93];
 

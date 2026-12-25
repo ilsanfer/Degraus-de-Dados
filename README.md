@@ -19,6 +19,21 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.13.1 — correções da revisão da v0.13.0
+
+Privacidade: barrinhas não mostram recursos de Ameaça/oculto a
+jogador; nome de agindo oculto/Ameaça não vaza no "Mover" das
+bandeiras; log marca nome/contagem de Ameaças com `[mestre]` na
+origem. Jogador não cria nem acessa ficha de Ameaça (só Jogador
+N1). Popup e resultado revalidam dono/visibilidade/`soMestre`/
+custo no estado fresco; teste de macro travado (2d8/CD 9) e guia
+Dados sem token. Macros com trava de reentrância, popovers
+próprios para balão/alvos/crítico (crítico com Cancelar), reset
+completo ao trocar de cena, listeners registrados primeiro,
+dado da mesa validado com timer por geração e ficha com teto de
+tamanho (trunca com aviso). Retorno preservado:
+`manifest-0.13.0.json` (cópias congeladas em `public/`).
+
 ## Versão estável de referência — v0.7.2 (retorno)
 
 A **v0.7.2 está funcionando e é a nova versão estável de referência**

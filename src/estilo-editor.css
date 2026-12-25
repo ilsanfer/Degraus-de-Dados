@@ -5,7 +5,6 @@
 * { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, sans-serif; background: #1d1430; color: #f2ecff; }
 p { margin: 0; font-size: 13px; line-height: 1.45; color: #cfc3ee; }
-.linha { display: flex; align-items: center; gap: 8px; }
 
 /* Editor: barrinhas minimalistas sobre a roda indicativa interna. */
 body.editor-flutuante { background: transparent; overflow: hidden; }

@@ -3,7 +3,8 @@ import {
   DADOS_RIQUEZA, acoesPorCategoria, atributosCriacaoValidos,
   atributosParesAte, cdAtributo, compactarFicha, fichaDaCriacao,
   fichasPrecisamTratarCopias, normalizarFicha,
-  pmBase, podeAcessarFicha,
+  criacaoPermitidaParaPapel, MAX_TALENTOS, MAX_TEXTO_LONGO,
+  pmBase, podeAcessarFicha, prepararFichaParaGravar,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   pontosEvolucaoCriacao, pontosPorNivel, pvBase, recursosDaCriacao,
   subirNivel, talentosNoNivel, tipoFichaCru,
@@ -375,5 +376,54 @@ describe("0.0.11: ficha segue a seleção", () => {
     expect(tokenFichaSeguindoSelecao("a", ["alheio"], acessiveis)).toBe("a");
     expect(tokenFichaSeguindoSelecao("sumiu", ["a", "b"], acessiveis)).toBe("a");
     expect(tokenFichaSeguindoSelecao("sumiu", [], [])).toBeNull();
+  });
+});
+
+describe("v0.13.1: Ameaça é só do mestre; ficha tem teto", () => {
+  const token = { id: "t1", createdUserId: "jogador1", visible: true };
+  const jogador = { papel: "PLAYER" as const, id: "jogador1" };
+  const mestre = { papel: "GM" as const, id: "gm" };
+  it("dono/criador jogador não acessa ficha de Ameaça (P0 5)", () => {
+    expect(podeAcessarFicha(token, "jogador1", jogador, "ameaca"))
+      .toBe(false);
+    expect(podeAcessarFicha(token, "jogador1", jogador, "jogador"))
+      .toBe(true);
+    expect(podeAcessarFicha(token, null, mestre, "ameaca")).toBe(true);
+    expect(podeAcessarFicha({ ...token, visible: false },
+      "jogador1", jogador, "jogador")).toBe(false);
+  });
+  it("jogador só cria Jogador N1; mestre cria Ameaça (P0 4)", () => {
+    const base = { categoria: null, ancestralidade: "Humano",
+      origem: "", profissao: "", atributos: attrs({ FOR: 2 }) };
+    expect(criacaoPermitidaParaPapel(
+      { ...base, tipo: "jogador", nivel: 1 }, "PLAYER")).toBe(true);
+    expect(criacaoPermitidaParaPapel(
+      { ...base, tipo: "ameaca", nivel: 12 }, "PLAYER")).toBe(false);
+    expect(criacaoPermitidaParaPapel(
+      { ...base, tipo: "jogador", nivel: 12 }, "PLAYER")).toBe(false);
+    expect(criacaoPermitidaParaPapel(
+      { ...base, tipo: "ameaca", nivel: 12 }, "GM")).toBe(true);
+  });
+  it("prepararFichaParaGravar corta lista/texto e avisa (P1 19)", () => {
+    const ficha = fichaDaCriacao({
+      tipo: "jogador", categoria: null, nivel: 1,
+      ancestralidade: "Humano", origem: "", profissao: "",
+      atributos: attrs({ FOR: 2 }),
+    });
+    const normal = prepararFichaParaGravar(ficha)!;
+    expect(normal.truncou).toBe(false);
+    const gigante: Ficha = { ...ficha,
+      talentos: Array.from({ length: MAX_TALENTOS + 40 }, (_, i) => ({
+        id: `t${i}`, nome: "x".repeat(500),
+        texto: "y".repeat(MAX_TEXTO_LONGO + 9000), nivel: 1,
+      })),
+    };
+    const cortada = prepararFichaParaGravar(gigante)!;
+    expect(cortada.truncou).toBe(true);
+    expect(cortada.ficha.talentos).toHaveLength(MAX_TALENTOS);
+    expect(cortada.ficha.talentos[0].texto.length)
+      .toBeLessThanOrEqual(MAX_TEXTO_LONGO);
+    expect(JSON.stringify(cortada.ficha).length)
+      .toBeLessThanOrEqual(512 * 1024);
   });
 });

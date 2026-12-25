@@ -11,8 +11,9 @@ import {
   podeVerParticipante, podeVerRecursos, rotuloGrupo,
   tamanhoBarraBandeiras, type Combate, type Grupo,
 } from "./iniciativa";
-import { fracao, normalizar, type Recursos } from "./recursos";
+import { fracao, recursosDosMetadados, type Recursos } from "./recursos";
 import { exporContadoresConsole, textoContadores } from "./contadores";
+import { escaparHtml } from "./texto";
 
 /**
  * Roda de bandeiras da iniciativa (0.0.20): popover próprio no
@@ -44,9 +45,7 @@ let mensagem = "";
 let ultimoHtml = "";
 let ultimoTamanho = "";
 
-const escapar = (s: string) => s.replace(/[&<>"']/g, (c) => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-}[c]!));
+const escapar = escaparHtml;
 
 function acao(nome: string, extra: Record<string, unknown> = {}) {
   void OBR.broadcast.sendMessage(CANAL_UI,
@@ -57,9 +56,7 @@ function acao(nome: string, extra: Record<string, unknown> = {}) {
 const ICONE_OCULTO = `<span class="oculto" role="img" aria-label="Oculto para os jogadores" title="Oculto para os jogadores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.4 10.4 0 0 1 12 5c7 0 10 7 10 7a13.2 13.2 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 7 10 7a9.7 9.7 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg></span>`;
 
 function recursosDoToken(token: Item | undefined): Recursos | null {
-  const bruto = token?.metadata[CHAVE_RECURSOS] as
-    Partial<Recursos> | undefined;
-  return bruto ? normalizar(bruto) : null;
+  return recursosDosMetadados(token?.metadata, CHAVE_RECURSOS);
 }
 
 function ehAmeaca(token: Item | undefined): boolean {
@@ -69,8 +66,10 @@ function ehAmeaca(token: Item | undefined): boolean {
 }
 
 async function desenharUmaVez() {
+  // Timeout de 3 s (revisão P1 17): leitura que nunca resolve
+  // não congela a roda na sessão; o próximo evento redesenha.
   const [metadados, itens, quemId, papel, selecao, larguraTela] =
-    await Promise.all([
+    await Promise.race([Promise.all([
       OBR.scene.getMetadata().catch(() => ({} as Record<string, unknown>)),
       OBR.scene.items.getItems<Item>(
         (item) => item.layer === "CHARACTER"
@@ -79,7 +78,8 @@ async function desenharUmaVez() {
       OBR.player.getRole().catch(() => "PLAYER" as const),
       OBR.player.getSelection().catch(() => undefined),
       OBR.viewport.getWidth().catch(() => 1280),
-    ]);
+    ]), new Promise<never>((_, rejeitar) =>
+      setTimeout(() => rejeitar(new Error("leitura demorou")), 3000))]);
   const combate: Combate = normalizarCombate(metadados[CHAVE_INICIATIVA]);
   const tokens = new Map(itens.map((i) => [i.id, i]));
   const quem = { id: quemId, papel };
@@ -106,7 +106,7 @@ async function desenharUmaVez() {
   const donoAgindo = agindo
     ? recursosDoToken(agindo)?.donoId ?? null : null;
   const podePassar = combate.fase === "combate" && !!agindoId
-    && podeComandar(donoAgindo, quem);
+    && visivelParaMim(agindoId) && podeComandar(donoAgindo, quem);
 
   const titulo = combate.fase === "combate"
     ? `⚔ <span class="dourado">${rotuloGrupo(grupo)}</span>`
@@ -185,10 +185,13 @@ async function desenharUmaVez() {
           : "Só o mestre inicia o combate", "principal");
 
   const selecionadoId = selecao?.length === 1 ? selecao[0] : agindoId;
-  const participanteSel = selecionadoId
+  // Nome do agindo oculto/Ameaça não vaza nas Opções (revisão
+  // P0 2): sem visibilidade para mim, nem mover/remover existem.
+  const participanteSel = selecionadoId && visivelParaMim(selecionadoId)
     ? combate.participantes.find((p) => p.tokenId === selecionadoId)
     : undefined;
-  const tokenSel = selecionadoId ? tokens.get(selecionadoId) : undefined;
+  const tokenSel = participanteSel && selecionadoId
+    ? tokens.get(selecionadoId) : undefined;
   const comandaSel = !!participanteSel && podeComandar(
     recursosDoToken(tokenSel)?.donoId ?? null, quem);
   const opcoes = opcoesAbertas ? `<div class="bandeiras-opcoes">
@@ -300,7 +303,10 @@ function desenhar() {
   }, 50);
 }
 
+let bandeirasIniciadas = false;
 OBR.onReady(() => {
+  if (bandeirasIniciadas) return; // host redisparar não duplica
+  bandeirasIniciadas = true;
   exporContadoresConsole();
   desenhar();
   OBR.scene.onMetadataChange(() => desenhar());
@@ -314,6 +320,13 @@ OBR.onReady(() => {
       mensagem = typeof dados.mensagem === "string"
         ? dados.mensagem : "";
       desenhar();
+      // Mensagem de erro não fica para sempre (revisão P1 17).
+      if (mensagem) {
+        const mostrada = mensagem;
+        setTimeout(() => {
+          if (mensagem === mostrada) { mensagem = ""; desenhar(); }
+        }, 6000);
+      }
     }
   });
 });

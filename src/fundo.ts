@@ -11,6 +11,7 @@ import {
   LARGURA_BARRA_RECURSO, LARGURA_PAINEL, LARGURA_PAINEL_FICHA,
   FOLGA_INFERIOR_LOG, LARGURA_LOG, MODAL_MESA, MODAL_POPUP_ROLAGEM,
   POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_BALAO, POPOVER_BANDEIRAS, POPOVER_LOG, POPOVER_PAINEL,
+  POPOVER_MACRO_ALVOS, POPOVER_MACRO_CRITICO,
   ALTURA_BANDEIRAS_INICIAL, LARGURA_BANDEIRAS_INICIAL,
   ALTURA_BALAO, LARGURA_BALAO,
   POPOVER_PM, POPOVER_PV, VERSAO,
@@ -30,16 +31,17 @@ import {
   encerrarCombate, esgotouPaPar, geometriaChevronIniciativa,
   indicacaoVisivel, iniciarCombate, moverParticipante, outroGrupo,
   normalizarCombate, participanteDe, participantesSumidos, podeComandar,
-  reiniciarCombate,
+  decidirRevisao, reiniciarCombate,
   recursoCustoTeste, registrarLog, registrarTesteTurno,
   removerParticipantes,
-  revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada,
+  rotuloGrupo, selecionarAgindo, textoSeloRodada,
   TOPO_BANDEIRAS,
   type Combate, type Grupo,
 } from "./iniciativa";
 import {
   atualizarCombate, concluirComFolego, donoIdDoToken, editarFichaToken,
-  lerCombate, prepararCena, quemAtual, tokensDaCena, voltarComFolego,
+  fichaDoToken, lerCombate, prepararCena, quemAtual, recursosDoToken,
+  tokensDaCena, voltarComFolego,
 } from "./combate";
 import {
   chaveLimitesToken, criarCacheImpressao, impressaoIndicacaoCombate,
@@ -50,16 +52,16 @@ import {
 } from "./contadores";
 import {
   DURACAO_ANIMACAO_MS, DURACAO_NOTIFICACAO_MS, aplicarPisoDano,
-  grauResultado, rolarDado, trajetoriaDado,
+  grauResultado, rolarDado, trajetoriaDado, validarDadosMesa,
 } from "./rolador";
 import {
   danoParaGrau, danoParaMaximizar, danosLigadosAoTeste, ehCritico,
-  estadoDoCritico, grauMacro, maximizarDano, rotuloMacro, selecaoMacro,
-  type GrauMacro, type Macro,
+  estadoDoCritico, grauMacro, macroValido, maximizarDano, rotuloMacro,
+  selecaoMacro, type GrauMacro, type Macro,
 } from "./macros";
 import {
   compactarFicha, detectarCopiasFicha, fichasPrecisamTratarCopias,
-  normalizarFicha, novoId, tipoFichaCru, type Ficha,
+  normalizarFicha, novoId, podeAcessarFicha, tipoFichaCru, type Ficha,
 } from "./ficha";
 import {
   planejarReconciliacaoLocal, podeApagarIndicadorAntigo,
@@ -78,7 +80,8 @@ const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: n
   });
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// Builder do SDK sem tipo útil aqui: any local, contido neste alias.
+// eslint-disable-next-line
 type Construtor = any;
 
 /**
@@ -254,8 +257,13 @@ async function reconciliar() {
     } while (reconciliacaoPendente);
   } catch (erro) {
     // Sem catch, uma falha de rede/SDK virava rejeição não tratada e a
-    // fila morria em silêncio; próximo evento tenta de novo.
-    console.error("Degraus: reconciliação falhou, tentará no próximo evento", erro);
+    // fila morria em silêncio. Evento pendente durante a falha NÃO
+    // se perde (revisão P1 24): relança uma vez, com respiro.
+    console.error("Degraus: reconciliação falhou", erro);
+    if (reconciliacaoPendente) {
+      reconciliacaoPendente = false;
+      setTimeout(() => { void reconciliar(); }, 1000);
+    }
   } finally {
     reconciliando = false;
   }
@@ -283,11 +291,13 @@ async function tratarCopiasFicha(todos: Item[]): Promise<boolean> {
     .filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_FICHA])
     .map((i) => ({ item: i, ficha: normalizarFicha(i.metadata[CHAVE_FICHA]) }))
     .filter((x) => x.ficha !== null);
-  const mudancas = new Map<string, { ficha: Ficha; nome?: string }>();
+  const mudancas = new Map<string,
+    { ficha: Ficha; nome?: string; idEsperado: string }>();
   for (const { item, ficha } of comFicha) {
     if (ficha && !ficha.id) {
       mudancas.set(item.id, {
         ficha: { ...ficha, id: novoId("ficha"), tokenId: item.id },
+        idEsperado: "",
       });
     }
   }
@@ -298,18 +308,46 @@ async function tratarCopiasFicha(todos: Item[]): Promise<boolean> {
       ficha: ficha!, modificadoEm: item.lastModified ?? "",
     })));
   for (const copia of copias) {
-    mudancas.set(copia.tokenId, { ficha: copia.ficha, nome: copia.nome });
+    const original = comFicha.find(({ item }) => item.id === copia.tokenId);
+    mudancas.set(copia.tokenId, {
+      ficha: copia.ficha, nome: copia.nome,
+      idEsperado: original?.ficha?.id ?? "",
+    });
   }
   if (!mudancas.size) return false;
   await OBR.scene.items.updateItems([...mudancas.keys()], (rascunhos) => {
     for (const rascunho of rascunhos) {
       const mudanca = mudancas.get(rascunho.id);
       if (!mudanca) continue;
+      // Reconferir na escrita (revisão P1 15): outro mestre pode
+      // já ter tratado a cópia; id mudou = não sobrescrever.
+      const atual = normalizarFicha(rascunho.metadata[CHAVE_FICHA]);
+      if (!atual || atual.id !== mudanca.idEsperado) continue;
       rascunho.metadata[CHAVE_FICHA] = compactarFicha(mudanca.ficha);
       if (mudanca.nome) rascunho.name = mudanca.nome;
     }
   });
   return true;
+}
+
+/** Ameaça/oculto: nome, recursos e rolagem são só do mestre. */
+const soMestreDoToken = (token: Item) =>
+  !token.visible
+  || tipoFichaCru(token.metadata[CHAVE_FICHA]) === "ameaca";
+
+/**
+ * Quem comanda o token NESTE cliente (revisão P0 5): mestre
+ * todos; jogador só o próprio token visível e que não seja
+ * Ameaça — dono herdado de Ameaça não comanda turno/macro dela.
+ */
+function podeComandarToken(
+  token: Item | undefined,
+  quem: { id: string; papel: "GM" | "PLAYER" },
+): boolean {
+  if (!token) return false;
+  if (quem.papel === "GM") return true;
+  if (soMestreDoToken(token)) return false;
+  return podeComandar(donoIdDoToken(token), quem);
 }
 
 /**
@@ -348,6 +386,7 @@ async function abrirBalaoHtml(
 }
 async function mostrarBalaoTalento(
   tokenId: string, titulo: string, texto: string, remoto = false,
+  registrarNoLog = false,
 ) {
   if (!(await OBR.scene.isReady())) return;
   const [token] = await OBR.scene.items.getItems<Item>([tokenId]);
@@ -356,6 +395,16 @@ async function mostrarBalaoTalento(
   if (!ficha) return;
   const publico = token.visible && ficha.tipo !== "ameaca";
   if (remoto && !publico) return;
+  if (!remoto) {
+    // Quem mostra precisa acessar a ficha (estado fresco): o
+    // painel não decide sozinho quem expõe talento alheio.
+    const quem = await quemAtual();
+    if (!podeAcessarFicha(token, donoIdDoToken(token), quem, ficha.tipo)) {
+      await OBR.notification.show(
+        "Você não acessa esta ficha.", "WARNING").catch(() => undefined);
+      return;
+    }
+  }
   const antigos = await OBR.scene.items.getItems<Item>(
     (i) => !!(i.metadata[CHAVE_BALAO] as { tokenId?: string } | undefined));
   if (antigos.length) {
@@ -367,11 +416,25 @@ async function mostrarBalaoTalento(
   await abrirBalaoHtml(token, titulo.trim() || "Talento", texto);
   if (!remoto && publico) {
     void OBR.broadcast.sendMessage(CANAL_ROLAGEM,
-      { tipo: "balao-talento", tokenId, titulo, texto },
+      { tipo: "balao-talento", tokenId,
+        titulo: titulo.slice(0, 200), texto: texto.slice(0, 1200) },
       { destination: "REMOTE" }).catch(() => undefined);
   }
+  if (!remoto && registrarNoLog) {
+    // Escritor único do log (revisão P1 16): entrada montada
+    // aqui, com [mestre] derivado do estado fresco (P0 3).
+    const entrada = `${token.name || "Token"} mostrou o talento `
+      + `“${titulo.trim() || "Talento"}”`
+      + `${texto.trim() ? `: ${texto.trim()}` : ""}`;
+    await atualizarCombate((c) =>
+      registrarLog(c, entrada, !publico)).catch(() => null);
+  }
 }
-async function fecharBalaoTalento(remoto = false) {
+async function fecharBalaoTalento(remoto = false, tokenIdRemoto?: string) {
+  // Fechar remoto só fecha o balão público DAQUELE token
+  // (revisão P1 20): qualquer jogador não fecha o de todos.
+  if (remoto && (!balaoAtual?.publico
+      || (tokenIdRemoto && balaoAtual.tokenId !== tokenIdRemoto))) return;
   const atual = balaoAtual;
   balaoAtual = null;
   await OBR.popover.close(POPOVER_BALAO).catch(() => undefined);
@@ -612,6 +675,9 @@ let ultimaChaveSincroniaFoco: string | null = null;
 // eventos concorrentes (seleção, ação, menu, broadcast) nunca
 // intercalarem aberturas e deixarem as barrinhas por último.
 let camada = camadaInicial();
+/** Geração da cena (revisão P0 8): sobe a cada troca; espera
+ *  longa que acorda em outra cena não age sobre ela. */
+let geracaoCena = 0;
 let filaUI: Promise<void> = Promise.resolve();
 function enfileirarUI(tarefa: () => Promise<void>): Promise<void> {
   const execucao = filaUI.then(tarefa, tarefa);
@@ -659,7 +725,7 @@ async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
   if (unico && indicacaoVisivel({ ...combate, agindoId: null }, unico)) {
     const [token] = await OBR.scene.items.getItems<Item>([unico]);
     const quem = await quemAtual();
-    if (token && podeComandar(donoIdDoToken(token), quem)) {
+    if (token && podeComandarToken(token, quem)) {
       if (combate.agindoId !== unico) {
         await atualizarCombate((atual) => selecionarAgindo(atual, unico));
       }
@@ -756,6 +822,7 @@ async function abrirPainelInterno(
     await OBR.popover.open({
     id: novoId,
     url: `/Degraus-de-Dados/index.html?v=${VERSAO}`
+      + `&instancia=${sequenciaPainel}`
       + `&guia=${painelGuiaAtual}`
       + (painelTokenFicha ? `&token=${encodeURIComponent(painelTokenFicha)}` : ""),
     width: larguraAbertura,
@@ -808,7 +875,7 @@ async function aoMudarPainel(aberto: boolean) {
       && focoRecenteValido(focoRecemLimpo.em, Date.now())) {
     const tokenId = focoRecemLimpo.tokenId;
     const [token] = await OBR.scene.items.getItems<Item>([tokenId]);
-    if (token && podeComandar(donoIdDoToken(token), await quemAtual())) {
+    if (token && podeComandarToken(token, await quemAtual())) {
       const restaurado = await atualizarCombate((atual) =>
         atual.agindoId === null ? selecionarAgindo(atual, tokenId) : null);
       if (restaurado) {
@@ -839,6 +906,19 @@ async function fecharEditorInterno() {
 }
 
 async function abrirEditorInterno(token: Item) {
+  // Portão de privacidade (revisão P0 1): barrinha de Ameaça/
+  // oculto/grupo Ameaças não abre para jogador — nem pela
+  // seleção, nem pelo menu de contexto, nem ao reposicionar.
+  const [quem, combate] = await Promise.all([
+    quemAtual(), lerCombate().catch(() => null),
+  ]);
+  const podeVer = podeVerIndicadores({
+    papel: quem.papel, tokenVisivel: token.visible,
+    tipoFicha: tipoFichaCru(token.metadata[CHAVE_FICHA]),
+    grupo: combate
+      ? participanteDe(combate, token.id)?.grupo ?? null : null,
+  });
+  if (!podeVer) { await fecharEditorInterno(); return; }
   tokenEditorAtual = token;
   posicaoEditorAtual = posicaoDoToken(token);
   const limites = await OBR.scene.items.getItemBounds([token.id]);
@@ -860,20 +940,29 @@ async function abrirEditorInterno(token: Item) {
     anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" } as const,
     transformOrigin: { horizontal: "CENTER", vertical: "CENTER" } as const,
   };
-  await Promise.all([
+  const urlEditor = (parte: string) =>
+    `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=${parte}`
+    + `&token=${encodeURIComponent(token.id)}`;
+  // allSettled (revisão P1 23): uma barrinha que falha não deixa
+  // as outras duas órfãs nem marca o editor como aberto.
+  const aberturas = await Promise.allSettled([
     OBR.popover.open({ ...base, id: POPOVER_PV,
-      url: `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=pv`,
+      url: urlEditor("pv"),
       width: LARGURA_BARRA_RECURSO, height: ALTURA_BARRA_RECURSO,
       anchorPosition: { left: pos.pv.x, top: pos.pv.y } }),
     OBR.popover.open({ ...base, id: POPOVER_PM,
-      url: `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=pm`,
+      url: urlEditor("pm"),
       width: LARGURA_BARRA_RECURSO, height: ALTURA_BARRA_RECURSO,
       anchorPosition: { left: pos.pm.x, top: pos.pm.y } }),
     OBR.popover.open({ ...base, id: POPOVER_ACOES,
-      url: `/Degraus-de-Dados/editor.html?v=${VERSAO}&parte=acoes`,
+      url: urlEditor("acoes"),
       width: LARGURA_BARRA_ACOES, height: ALTURA_BARRA_ACOES,
       anchorPosition: { left: pos.acoes.x, top: pos.acoes.y } }),
   ]);
+  if (aberturas.some((a) => a.status === "rejected")) {
+    await fecharEditorInterno();
+    throw new Error("barrinhas não abriram");
+  }
   camada = editorAbriu(camada);
   // Painel aberto fica atrás das barrinhas recém-abertas: levantar
   // assim que o editor avisar que carregou (editor-pronto, 80 ms de
@@ -892,9 +981,11 @@ async function aoMudarSelecaoInterno(selecao: string[] | undefined) {
   await sincronizarFocoIniciativa(selecao);
   const chave = (selecao ?? []).join(",");
   if (chave === ultimaSelecao) return;
-  ultimaSelecao = chave;
+  // Dedup só APÓS o sucesso (revisão P1 23): falha no meio não
+  // faz a mesma seleção nunca mais tentar abrir as barrinhas.
   if (!selecao?.length || !(await OBR.scene.isReady())) {
     await fecharEditorInterno();
+    ultimaSelecao = chave;
     return;
   }
   const selecionados = await OBR.scene.items.getItems<Item>(selecao);
@@ -903,14 +994,33 @@ async function aoMudarSelecaoInterno(selecao: string[] | undefined) {
   const token = comRecursos.length === 1 ? comRecursos[0] : undefined;
   if (!token) {
     await fecharEditorInterno();
+    ultimaSelecao = chave;
     return;
   }
   await abrirEditorInterno(token);
+  ultimaSelecao = chave;
+}
+
+/** Coalescência da fila de UI para seleção (revisão P2 26):
+ *  arrastar/shift-clicar não gera backlog de aberturas — só a
+ *  seleção mais recente pendente é processada. */
+let selecaoPendenteUI: string[] | undefined;
+let selecaoEnfileiradaUI = false;
+function enfileirarSelecao(selecao: string[] | undefined) {
+  selecaoPendenteUI = selecao;
+  if (selecaoEnfileiradaUI) return;
+  selecaoEnfileiradaUI = true;
+  enfileirarUI(async () => {
+    selecaoEnfileiradaUI = false;
+    const atual = selecaoPendenteUI;
+    selecaoPendenteUI = undefined;
+    await aoMudarSelecaoInterno(atual);
+  }).catch(() => undefined);
 }
 
 async function concluirPeloMenu(token: Item) {
   const quem = await quemAtual();
-  if (!podeComandar(donoIdDoToken(token), quem)) {
+  if (!podeComandarToken(token, quem)) {
     await OBR.notification.show("Só o dono do token ou o mestre comanda este turno.", "WARNING");
     return;
   }
@@ -926,6 +1036,19 @@ async function concluirPeloMenu(token: Item) {
  * (painel e barrinhas do token); cancelar reabre o painel,
  * rolar deixa os dados na mesa. O resultado registra o teste
  * do turno e o log; o destino da iniciativa sai dos testes. */
+/** Timer da confirmação de Riqueza (revisão P1 25): com handle
+ *  e geração — popup novo/cancelar/cena nova cancelam a
+ *  reabertura, que não sobrescreve modal novo. */
+let temporizadorRiqueza: ReturnType<typeof setTimeout> | null = null;
+let geracaoRiqueza = 0;
+function cancelarConfirmacaoRiqueza() {
+  geracaoRiqueza += 1;
+  if (temporizadorRiqueza !== null) {
+    clearTimeout(temporizadorRiqueza);
+    temporizadorRiqueza = null;
+  }
+}
+
 interface PedidoPopup {
   tokenId?: unknown; nome?: unknown; atributo?: unknown;
   atributos?: unknown; soMestre?: unknown; tipoRolagem?: unknown;
@@ -934,62 +1057,106 @@ interface PedidoPopup {
   selecao?: unknown; modificador?: unknown;
   danoModo?: unknown; macroContexto?: unknown;
 }
+/**
+ * Abre o popup REVALIDANDO o estado fresco (revisão P0 6):
+ * nome/atributos/saldos/soMestre vêm do token relido agora, não
+ * da foto do pedido — esconder o token ou virar Ameaça com o
+ * pedido em trânsito não abre rolagem pública. Sem token é a
+ * rolagem livre da guia Dados: só Comum (livre=1), sem fabricar
+ * Teste/Riqueza. Teste de macro abre travado (P1 18).
+ */
 async function abrirPopupRolagem(pedido: PedidoPopup) {
-  // Rolagem livre da guia Dados (0.0.13) pode vir sem token:
-  // popup abre igual; Teste sem token não tem saldo e não rola.
   const tokenIdPopup = typeof pedido.tokenId === "string"
     ? pedido.tokenId : "";
-  const atributos = (pedido.atributos && typeof pedido.atributos === "object"
-    ? pedido.atributos : {}) as Record<string, unknown>;
-  const params = new URLSearchParams({
-    token: tokenIdPopup,
-    nome: typeof pedido.nome === "string" ? pedido.nome : "Token",
-    mestre: pedido.soMestre === true ? "1" : "0",
-    for: String(Number(atributos.FOR) || 0),
-    des: String(Number(atributos.DES) || 0),
-    int: String(Number(atributos.INT) || 0),
-    von: String(Number(atributos.VON) || 0),
-  });
-  if (typeof pedido.atributo === "string" && pedido.atributo) {
-    params.set("atributo", pedido.atributo);
-  }
-  if (typeof pedido.tipoRolagem === "string" && pedido.tipoRolagem) {
-    params.set("tipo", pedido.tipoRolagem);
-  }
-  if (Number(pedido.dadoRiqueza) > 0) {
-    params.set("dado-riqueza", String(Number(pedido.dadoRiqueza)));
-  }
-  if (typeof pedido.categoriaRiqueza === "string"
-      && pedido.categoriaRiqueza) {
-    params.set("categoria-riqueza", pedido.categoriaRiqueza);
-  }
-  // Custo do Teste (0.0.12) decidido aqui, com o combate fresco:
-  // próprio turno = 1 PA; fora dele = PAr primeiro, depois PA.
-  const combatePopup = await lerCombate().catch(() => null);
-  const saldos = {
-    pa: Math.max(0, Number(pedido.pa) || 0),
-    par: Math.max(0, Number(pedido.par) || 0),
-  };
-  const custo = combatePopup
-    ? recursoCustoTeste(combatePopup, tokenIdPopup, saldos)
-    : (saldos.par > 0 ? "par" : saldos.pa > 0 ? "pa" : null);
-  params.set("custo", custo ?? "nenhum");
-  params.set("saldo", String(custo ? saldos[custo] : 0));
-  if (typeof pedido.riquezas === "string" && pedido.riquezas) {
-    params.set("riquezas", pedido.riquezas);
+  const tipoPedido = typeof pedido.tipoRolagem === "string"
+    && ["comum", "teste", "dano", "riqueza"].includes(pedido.tipoRolagem)
+    ? pedido.tipoRolagem : "teste";
+  const macroContexto = typeof pedido.macroContexto === "string"
+    ? pedido.macroContexto : "";
+  const ehTesteMacro = !!macroContexto && filaMacro?.id === macroContexto
+    && filaMacro.alvos[filaMacro.atual] === tokenIdPopup;
+  const params = new URLSearchParams();
+  if (!tokenIdPopup) {
+    params.set("token", "");
+    params.set("nome", typeof pedido.nome === "string"
+      ? pedido.nome.slice(0, 200) : "Jogador");
+    params.set("mestre", "0");
+    params.set("livre", "1");
+    params.set("tipo", "comum");
+    params.set("custo", "nenhum");
+    params.set("saldo", "0");
+  } else {
+    const [token] = await OBR.scene.items.getItems<Item>([tokenIdPopup])
+      .catch(() => [] as Item[]);
+    if (!token) return;
+    const quem = await quemAtual();
+    const ficha = fichaDoToken(token);
+    // Acesso: dono/mestre, ou o alvo do teste de macro em curso
+    // (quem ataca rola pelo alvo, travado). Ameaça/oculto de
+    // jogador nunca abre popup (nem com dono herdado).
+    const autorizado = ehTesteMacro
+      || podeAcessarFicha(token, donoIdDoToken(token), quem,
+        ficha?.tipo ?? null);
+    if (!autorizado) {
+      await OBR.notification.show(
+        "Você não acessa a ficha deste token.", "WARNING")
+        .catch(() => undefined);
+      return;
+    }
+    const recursos = recursosDoToken(token);
+    params.set("token", tokenIdPopup);
+    params.set("nome", token.name || "Token");
+    params.set("mestre", soMestreDoToken(token) ? "1" : "0");
+    for (const a of ["FOR", "DES", "INT", "VON"] as const) {
+      params.set(a.toLowerCase(), String(ficha?.atributos[a] ?? 0));
+    }
+    if (typeof pedido.atributo === "string"
+        && ["FOR", "DES", "INT", "VON"].includes(pedido.atributo)) {
+      params.set("atributo", pedido.atributo);
+    }
+    params.set("tipo", tipoPedido);
+    if (ehTesteMacro) params.set("trava", "1");
+    // Riqueza: dado/categoria conferidos contra a ficha fresca.
+    const categoriaRiqueza = Math.min(5, Math.max(1,
+      Math.round(Number(pedido.categoriaRiqueza)) || 2));
+    if (tipoPedido === "riqueza") {
+      params.set("categoria-riqueza", String(categoriaRiqueza));
+      const dadoFicha = ficha?.riquezas[categoriaRiqueza];
+      const dadoPedido = Number(pedido.dadoRiqueza);
+      const dado = dadoFicha && dadoFicha !== "—"
+        ? Number(dadoFicha.slice(1))
+        : [4, 6, 8, 10].includes(dadoPedido) ? dadoPedido : 0;
+      if (dado) params.set("dado-riqueza", String(dado));
+    }
+    if (ficha) {
+      const riquezas = Object.entries(ficha.riquezas)
+        .filter(([, d]) => d !== "—")
+        .map(([c, d]) => `${c}:${d.slice(1)}`).join(",");
+      if (riquezas) params.set("riquezas", riquezas);
+    }
+    // Custo do Teste com saldos frescos: próprio turno = 1 PA;
+    // fora dele = PAr primeiro, depois PA.
+    const combatePopup = await lerCombate().catch(() => null);
+    const saldos = { pa: recursos?.pa ?? 0, par: recursos?.par ?? 0 };
+    const custo = combatePopup
+      ? recursoCustoTeste(combatePopup, tokenIdPopup, saldos)
+      : (saldos.par > 0 ? "par" : saldos.pa > 0 ? "pa" : null);
+    params.set("custo", custo ?? "nenhum");
+    params.set("saldo", String(custo ? saldos[custo] : 0));
   }
   if (typeof pedido.selecao === "string" && pedido.selecao) {
-    params.set("selecao", pedido.selecao);
+    params.set("selecao", pedido.selecao.slice(0, 100));
   }
   if (Number(pedido.modificador)) {
-    params.set("modificador", String(Number(pedido.modificador)));
+    params.set("modificador",
+      String(Math.max(-99, Math.min(99, Number(pedido.modificador)))));
   }
   if (pedido.danoModo === "area" || pedido.danoModo === "alvo") {
     params.set("dano-modo", pedido.danoModo);
   }
-  if (typeof pedido.macroContexto === "string" && pedido.macroContexto) {
-    params.set("macro-contexto", pedido.macroContexto);
-  }
+  if (macroContexto) params.set("macro-contexto", macroContexto);
+  // Confirmação de Riqueza pendente não reabre sobre este popup.
+  cancelarConfirmacaoRiqueza();
   await fecharPainelInterno().catch(() => undefined);
   await fecharEditorInterno().catch(() => undefined);
   await OBR.modal.open({
@@ -1017,13 +1184,14 @@ interface FilaMacro {
   id: string; origemNome: string; talentoNome: string;
   atributo: string; ligados: Macro[]; alvos: string[]; atual: number;
   grauAtual: GrauMacro | null;
+  /** Travas síncronas de reentrância (revisão P0 7). */
+  resolvendoTeste: boolean;
+  resolvendoCritico: boolean;
 }
 let selecionandoAlvos: SelecaoAlvosMacro | null = null;
 let filaMacro: FilaMacro | null = null;
-
-const soMestreDoToken = (token: Item) =>
-  !token.visible
-  || normalizarFicha(token.metadata[CHAVE_FICHA])?.tipo === "ameaca";
+/** Macro PM em execução por token: clique duplo não desconta 2x. */
+const macrosPmExecutando = new Set<string>();
 
 async function abrirBarraMacro(modo: "alvos" | "critico",
   params: Record<string, string>) {
@@ -1033,7 +1201,8 @@ async function abrirBarraMacro(modo: "alvos" | "critico",
   ]);
   const busca = new URLSearchParams({ modo, ...params });
   await OBR.popover.open({
-    id: POPOVER_BALAO,
+    // Ids separados do balão (revisão P0 11): um não apaga o outro.
+    id: modo === "alvos" ? POPOVER_MACRO_ALVOS : POPOVER_MACRO_CRITICO,
     url: `/Degraus-de-Dados/balao.html?v=${VERSAO}&${busca}`,
     width: 320, height: modo === "alvos" ? 150 : 120,
     anchorReference: "POSITION",
@@ -1060,8 +1229,8 @@ async function executarMacro(dados: {
   macros?: unknown; talentoNome?: unknown;
 } | null) {
   if (!dados || typeof dados.tokenId !== "string") return;
-  const macro = dados.macro as Macro | null;
-  if (!macro || typeof macro !== "object") return;
+  const macro = macroValido(dados.macro);
+  if (!macro) return;
   const [token] = await OBR.scene.items.getItems<Item>([dados.tokenId])
     .catch(() => [] as Item[]);
   if (!token) return;
@@ -1069,7 +1238,7 @@ async function executarMacro(dados: {
   const recursos = token.metadata[CHAVE_RECURSOS]
     ? normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>) : null;
   if (!ficha || !recursos) return;
-  if (!podeComandar(donoIdDoToken(token), await quemAtual())) {
+  if (!podeComandarToken(token, await quemAtual())) {
     await OBR.notification.show(
       "Só o dono do token ou o mestre executa os macros dele.", "WARNING")
       .catch(() => undefined);
@@ -1079,25 +1248,38 @@ async function executarMacro(dados: {
   const talentoNome = typeof dados.talentoNome === "string"
     ? dados.talentoNome : "";
   if (macro.tipo === "pm") {
-    const quantidade = Math.max(1, macro.quantidade ?? 1);
-    if (recursos.pm < quantidade) {
-      await OBR.notification.show(
-        `${nome} não tem ${quantidade} PM (restam ${recursos.pm}).`, "WARNING")
-        .catch(() => undefined);
-      return;
-    }
-    await OBR.scene.items.updateItems([token.id], (rascunhos) => {
-      for (const rascunho of rascunhos) {
-        const atuais = normalizar(
-          rascunho.metadata[CHAVE_RECURSOS] as Partial<Recursos>);
-        rascunho.metadata[CHAVE_RECURSOS] =
-          { ...atuais, pm: Math.max(0, atuais.pm - quantidade) };
+    const quantidade = macro.quantidade ?? 1;
+    // Trava síncrona por token (revisão P0 7): clique duplo
+    // não desconta nem loga duas vezes.
+    if (macrosPmExecutando.has(token.id)) return;
+    macrosPmExecutando.add(token.id);
+    try {
+      // Saldo conferido e descontado sobre o estado relido na
+      // escrita; log só se descontou, com o resto real.
+      let restam: number | null = null;
+      await OBR.scene.items.updateItems([token.id], (rascunhos) => {
+        for (const rascunho of rascunhos) {
+          const atuais = normalizar(
+            rascunho.metadata[CHAVE_RECURSOS] as Partial<Recursos>);
+          if (atuais.pm < quantidade) return;
+          restam = atuais.pm - quantidade;
+          rascunho.metadata[CHAVE_RECURSOS] =
+            { ...atuais, pm: restam };
+        }
+      }).catch(() => undefined);
+      if (restam === null) {
+        await OBR.notification.show(
+          `${nome} não tem ${quantidade} PM (restam ${recursos.pm}).`,
+          "WARNING").catch(() => undefined);
+        return;
       }
-    }).catch(() => undefined);
-    await atualizarCombate((c) => registrarLog(c,
-      `${nome} gastou ${quantidade} PM${talentoNome
-        ? ` (${talentoNome})` : ""} — restam ${recursos.pm - quantidade} PM`,
-      soMestreDoToken(token))).catch(() => null);
+      await atualizarCombate((c) => registrarLog(c,
+        `${nome} gastou ${quantidade} PM${talentoNome
+          ? ` (${talentoNome})` : ""} — restam ${restam} PM`,
+        soMestreDoToken(token))).catch(() => null);
+    } finally {
+      macrosPmExecutando.delete(token.id);
+    }
     return;
   }
   if (macro.tipo === "comum" || macro.tipo === "dano") {
@@ -1113,8 +1295,16 @@ async function executarMacro(dados: {
     return;
   }
   // Teste: pergunta o alvo clicando nos tokens da mesa.
-  const macros = Array.isArray(dados.macros)
-    ? dados.macros as Macro[] : [macro];
+  if (selecionandoAlvos || filaMacro) {
+    await OBR.notification.show(
+      "Resolva o teste de macro atual antes de começar outro.",
+      "WARNING").catch(() => undefined);
+    return;
+  }
+  const macros = (Array.isArray(dados.macros) ? dados.macros : [macro])
+    .map((m) => macroValido(m))
+    .filter((m): m is Macro => m !== null);
+  if (!macros.length) return;
   selecionandoAlvos = {
     origemId: token.id, macro, indice: Number(dados.indice) || 0,
     macros, talentoNome, alvos: [],
@@ -1129,42 +1319,53 @@ async function executarMacro(dados: {
 async function proximoAlvoMacro() {
   const fila = filaMacro;
   if (!fila) return;
-  if (fila.atual >= fila.alvos.length) { filaMacro = null; return; }
-  const alvoId = fila.alvos[fila.atual];
-  const [alvo] = await OBR.scene.items.getItems<Item>([alvoId])
-    .catch(() => [] as Item[]);
-  const fichaAlvo = alvo
-    ? normalizarFicha(alvo.metadata[CHAVE_FICHA]) : null;
-  const recursosAlvo = alvo?.metadata[CHAVE_RECURSOS]
-    ? normalizar(alvo.metadata[CHAVE_RECURSOS] as Partial<Recursos>) : null;
-  if (!alvo || !fichaAlvo || !recursosAlvo) {
-    fila.atual += 1;
-    await proximoAlvoMacro();
+  // Laço, não recursão: alvo apagado/sem ficha é pulado sem
+  // empilhar chamadas nem travar a fila (revisão P0 11).
+  while (fila.atual < fila.alvos.length) {
+    if (filaMacro !== fila) return; // cena trocou/cancelou
+    const alvoId = fila.alvos[fila.atual];
+    const [alvo] = await OBR.scene.items.getItems<Item>([alvoId])
+      .catch(() => [] as Item[]);
+    const fichaAlvo = alvo ? fichaDoToken(alvo) : null;
+    if (!alvo || !fichaAlvo || !recursosDoToken(alvo)) {
+      fila.atual += 1;
+      continue;
+    }
+    fila.grauAtual = null;
+    fila.resolvendoTeste = false;
+    fila.resolvendoCritico = false;
+    await abrirPopupRolagem({
+      tokenId: alvo.id, tipoRolagem: "teste",
+      atributo: fila.atributo, macroContexto: fila.id,
+    });
     return;
   }
-  await abrirPopupRolagem({
-    tokenId: alvo.id, nome: alvo.name || "Token",
-    atributo: fila.atributo, atributos: fichaAlvo.atributos,
-    soMestre: soMestreDoToken(alvo), tipoRolagem: "teste",
-    pa: recursosAlvo.pa, par: recursosAlvo.par,
-    macroContexto: fila.id,
-  });
+  if (filaMacro === fila) filaMacro = null;
 }
 
 async function resolverAlvosMacro() {
+  // Claim síncrono: clique duplo em Resolver não cria duas filas.
   const selecao = selecionandoAlvos;
   selecionandoAlvos = null;
-  await OBR.popover.close(POPOVER_BALAO).catch(() => undefined);
-  if (!selecao || !selecao.alvos.length) return;
+  await OBR.popover.close(POPOVER_MACRO_ALVOS).catch(() => undefined);
+  if (!selecao || !selecao.alvos.length || filaMacro) return;
   const [origem] = await OBR.scene.items.getItems<Item>([selecao.origemId])
     .catch(() => [] as Item[]);
+  if (!origem) {
+    await OBR.notification.show(
+      "O token do talento saiu da cena; teste cancelado.", "WARNING")
+      .catch(() => undefined);
+    return;
+  }
   filaMacro = {
-    id: `macro-${Date.now().toString(36)}`,
-    origemNome: origem?.name || "Token",
+    id: `macro-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    origemNome: origem.name || "Token",
     talentoNome: selecao.talentoNome,
     atributo: selecao.macro.atributo ?? "FOR",
     ligados: danosLigadosAoTeste(selecao.macros, selecao.indice),
-    alvos: selecao.alvos, atual: 0, grauAtual: null,
+    alvos: [...new Set(selecao.alvos)].slice(0, 50),
+    atual: 0, grauAtual: null,
+    resolvendoTeste: false, resolvendoCritico: false,
   };
   await proximoAlvoMacro();
 }
@@ -1179,8 +1380,10 @@ async function rolarDanoLigadoMacro(
   dano: Macro, alvo: Item, maximizado: boolean, aplicarPv: boolean,
 ) {
   const fila = filaMacro;
-  const faces = dano.faces ?? 8;
-  const quantidade = Math.max(1, dano.dados ?? 1);
+  const faces = [4, 6, 8, 10, 12].includes(dano.faces ?? 8)
+    ? dano.faces ?? 8 : 8;
+  const quantidade = Math.min(12, Math.max(1,
+    Math.round(dano.dados ?? 1) || 1));
   const dados = Array.from({ length: quantidade }, () => ({
     faces, valor: rolarDado(faces),
   }));
@@ -1210,15 +1413,12 @@ async function rolarDanoLigadoMacro(
   const rotulo = `💥 ${nomeAlvo} · dano${maximizado ? " maximizado" : ""}`
     + `${dano.area ? " em área (bruto)" : " alvo único"}`
     + `${fila?.talentoNome ? ` (${fila.talentoNome})` : ""}${pvNota}`;
-  const transmitida = {
-    rotulo, dados, total: final,
+  // Mesa + transmissão decididas em mostrarRolagemNaMesa, com
+  // privacidade revalidada no estado fresco (revisão P0 6).
+  void mostrarRolagemNaMesa({
+    tokenId: alvo.id, rotulo, dados, total: final,
     resumo: dados.map((d) => d.valor).join(", ") + notaMax,
-  };
-  void mostrarRolagemNaMesa(transmitida);
-  if (!soMestreDoToken(alvo)) {
-    void OBR.broadcast.sendMessage(CANAL_ROLAGEM, transmitida,
-      { destination: "REMOTE" }).catch(() => undefined);
-  }
+  });
   await atualizarCombate((c) => registrarLog(c,
     `${nomeAlvo} sofreu dano${maximizado ? " maximizado" : ""} `
     + `${dano.area ? "em área" : "alvo único"}: `
@@ -1230,70 +1430,104 @@ async function rolarDanoLigadoMacro(
     soMestreDoToken(alvo))).catch(() => null);
 }
 
-async function avancarFilaMacro() {
-  if (!filaMacro) return;
-  filaMacro.atual += 1;
-  filaMacro.grauAtual = null;
+/** Avança só se a fila/alvo ainda são os esperados (P0 7):
+ *  conclusão duplicada não pula o próximo alvo. */
+async function avancarFilaMacro(esperado?: { id: string; atual: number }) {
+  const fila = filaMacro;
+  if (!fila) return;
+  if (esperado && (fila.id !== esperado.id
+      || fila.atual !== esperado.atual)) return;
+  fila.atual += 1;
+  fila.grauAtual = null;
   await proximoAlvoMacro();
 }
 
 /** Resultado do teste de um alvo: crítico pergunta vantagem/
  *  desvantagem ou maximizar; falha rola o dano ligado e aplica
- *  no PV do alvo; depois, próximo alvo. */
+ *  no PV do alvo; depois, próximo alvo. Trava síncrona +
+ *  geração/alvo conferidos após cada espera (revisão P0 7). */
 async function resultadoTesteMacro(total: number, cd: number) {
   const fila = filaMacro;
-  if (!fila) return;
+  if (!fila || fila.resolvendoTeste || fila.grauAtual) return;
+  fila.resolvendoTeste = true;
+  const atualEsperado = fila.atual;
   const grau = grauMacro(total, cd);
   fila.grauAtual = grau;
   const alvoId = fila.alvos[fila.atual];
-  // Espera os dados assentarem: pergunta/dano não cobrem a rolagem.
-  await new Promise((r) => setTimeout(r, DURACAO_ANIMACAO_MS + 600));
-  if (!filaMacro || filaMacro.id !== fila.id) return;
-  const [alvo] = await OBR.scene.items.getItems<Item>([alvoId])
-    .catch(() => [] as Item[]);
-  if (ehCritico(grau) && alvo) {
-    await abrirBarraMacro("critico", {
-      grau, nome: alvo.name || "Token",
-    });
-    return;
+  const geracao = geracaoCena;
+  try {
+    // Espera os dados assentarem: pergunta/dano não cobrem a rolagem.
+    await new Promise((r) => setTimeout(r, DURACAO_ANIMACAO_MS + 600));
+    if (filaMacro !== fila || fila.atual !== atualEsperado
+        || geracao !== geracaoCena) return;
+    const [alvo] = await OBR.scene.items.getItems<Item>([alvoId])
+      .catch(() => [] as Item[]);
+    if (filaMacro !== fila || fila.atual !== atualEsperado) return;
+    if (ehCritico(grau) && alvo) {
+      await abrirBarraMacro("critico", {
+        grau, nome: alvo.name || "Token",
+      });
+      return;
+    }
+    const dano = danoParaGrau(fila.ligados, grau);
+    if (dano && alvo) await rolarDanoLigadoMacro(dano, alvo, false, true);
+    await avancarFilaMacro({ id: fila.id, atual: atualEsperado });
+  } finally {
+    fila.resolvendoTeste = false;
   }
-  const dano = danoParaGrau(fila.ligados, grau);
-  if (dano && alvo) await rolarDanoLigadoMacro(dano, alvo, false, true);
-  await avancarFilaMacro();
 }
 
 async function escolhaCriticoMacro(escolha: string) {
   const fila = filaMacro;
-  await OBR.popover.close(POPOVER_BALAO).catch(() => undefined);
-  if (!fila || !fila.grauAtual) return;
-  const alvoId = fila.alvos[fila.atual];
-  const [alvo] = await OBR.scene.items.getItems<Item>([alvoId])
-    .catch(() => [] as Item[]);
-  const estado = estadoDoCritico(fila.grauAtual);
-  if (alvo && estado && escolha === estado) {
-    const quem = await quemAtual();
-    await editarFichaToken(alvoId, (ficha) => ficha
-      ? { ficha: { ...ficha,
-          vantagem: estado === "vantagem",
-          desvantagem: estado === "desvantagem" } } : null, quem)
-      .catch(() => false);
-    await atualizarCombate((c) => registrarLog(c,
-      `${alvo.name || "Token"} marcou `
-      + `${estado === "vantagem" ? "⭐ Vantagem" : "🔻 Desvantagem"} na ficha`
-      + `${fila.talentoNome ? ` (${fila.talentoNome})` : ""}`,
-      soMestreDoToken(alvo))).catch(() => null);
-  } else if (alvo && escolha === "maximizar") {
-    const dano = danoParaMaximizar(fila.ligados, fila.grauAtual);
-    if (dano) {
-      await rolarDanoLigadoMacro(dano, alvo, true,
-        fila.grauAtual === "falha-critica");
-    } else {
-      await atualizarCombate((c) => registrarLog(c,
-        `${alvo.name || "Token"}: maximizar dano sem dano ligado ao teste`,
-        soMestreDoToken(alvo))).catch(() => null);
+  // Claim síncrono antes de qualquer await (revisão P0 7):
+  // clique duplo no crítico não aplica dano/avanço duas vezes.
+  if (!fila || !fila.grauAtual || fila.resolvendoCritico) return;
+  fila.resolvendoCritico = true;
+  const atualEsperado = fila.atual;
+  const grau = fila.grauAtual;
+  try {
+    await OBR.popover.close(POPOVER_MACRO_CRITICO).catch(() => undefined);
+    if (escolha === "cancelar") {
+      await avancarFilaMacro({ id: fila.id, atual: atualEsperado });
+      return;
     }
+    const alvoId = fila.alvos[fila.atual];
+    const [alvo] = await OBR.scene.items.getItems<Item>([alvoId])
+      .catch(() => [] as Item[]);
+    if (filaMacro !== fila || fila.atual !== atualEsperado) return;
+    const estado = estadoDoCritico(grau);
+    if (alvo && estado && escolha === estado) {
+      const quem = await quemAtual();
+      // Quem marca é o dono/GM do alvo; atacante jogador não
+      // escreve na ficha alheia — nesse caso só o GM/dono marca
+      // e o log só registra se escreveu (revisão P1 18).
+      const resultado = await editarFichaToken(alvoId, (ficha) => ficha
+        ? { ficha: { ...ficha,
+            vantagem: estado === "vantagem",
+            desvantagem: estado === "desvantagem" } } : null, quem)
+        .catch(() => ({ ok: false, truncou: false }));
+      if (resultado.ok) {
+        await atualizarCombate((c) => registrarLog(c,
+          `${alvo.name || "Token"} marcou `
+          + `${estado === "vantagem" ? "⭐ Vantagem" : "🔻 Desvantagem"} na ficha`
+          + `${fila.talentoNome ? ` (${fila.talentoNome})` : ""}`,
+          soMestreDoToken(alvo))).catch(() => null);
+      }
+    } else if (alvo && escolha === "maximizar") {
+      const dano = danoParaMaximizar(fila.ligados, grau);
+      if (dano) {
+        await rolarDanoLigadoMacro(dano, alvo, true,
+          grau === "falha-critica");
+      } else {
+        await atualizarCombate((c) => registrarLog(c,
+          `${alvo.name || "Token"}: maximizar dano sem dano ligado ao teste`,
+          soMestreDoToken(alvo))).catch(() => null);
+      }
+    }
+    await avancarFilaMacro({ id: fila.id, atual: atualEsperado });
+  } finally {
+    fila.resolvendoCritico = false;
   }
-  await avancarFilaMacro();
 }
 
 /** Desconta o custo do Teste (0.0.12) da fonte única, com o
@@ -1302,47 +1536,52 @@ async function escolhaCriticoMacro(escolha: string) {
  *  nenhum não desconta nada — o popup já avisou e não rolou. */
 async function consumirCustoDoTeste(
   tokenId: string, combateAntes: Combate | null,
-) {
-  const [token] = await OBR.scene.items.getItems<Item>([tokenId])
-    .catch(() => [] as Item[]);
-  const recursos = token?.metadata[CHAVE_RECURSOS]
-    ? normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>)
-    : null;
-  if (!token || !recursos) return;
-  const recurso = combateAntes
-    ? recursoCustoTeste(combateAntes, tokenId, recursos)
-    : (recursos.par > 0 ? "par" : recursos.pa > 0 ? "pa" : null);
-  if (!recurso) return;
-  const novo = consumirCustoTeste(recursos, recurso);
-  if (!novo) return;
-  await OBR.scene.items.updateItems([tokenId], (rascunhos) => {
+): Promise<boolean> {
+  // Recurso e saldo recalculados DENTRO da escrita, sobre o
+  // estado relido (revisão P0 6/P1 15): gastar o PA em outro
+  // lugar com o popup aberto não dá teste de graça, e edição
+  // concorrente não é sobrescrita pela foto.
+  let aplicado = false;
+  await OBR.scene.items.updateItems<Item>([tokenId], (rascunhos) => {
     for (const rascunho of rascunhos) {
+      const atuais = normalizar(
+        rascunho.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
+      const recurso = combateAntes
+        ? recursoCustoTeste(combateAntes, tokenId, atuais)
+        : (atuais.par > 0 ? "par" : atuais.pa > 0 ? "pa" : null);
+      if (!recurso) return;
+      const novo = consumirCustoTeste(atuais, recurso);
+      if (!novo) return;
       rascunho.metadata[CHAVE_RECURSOS] = novo;
+      aplicado = true;
     }
   }).catch(() => undefined);
+  return aplicado;
 }
 
 /** Passagem automática: PA e PAr esgotados encerram o turno sem
  *  esperar o botão Passar. Guarda contra reentrada: o fôlego
  *  restaura PA/PAr e o evento seguinte não passa de novo. */
-let passandoAutomatico = false;
+let passandoAutomatico: string | null = null;
+let filaDetectorPaPar: Promise<void> = Promise.resolve();
 let paParAnterior: { tokenId: string; pa: number; par: number } | null = null;
 async function passarSeEsgotou(tokenId: string, nome: string) {
+  // Trava síncrona por token ANTES dos awaits (revisão P1 13):
+  // chamadas concorrentes não passam o turno duas vezes.
   if (passandoAutomatico) return;
-  const [token] = await OBR.scene.items.getItems<Item>([tokenId])
-    .catch(() => [] as Item[]);
-  const recursos = token?.metadata[CHAVE_RECURSOS]
-    ? normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>)
-    : null;
-  if (!recursos || recursos.pa > 0 || recursos.par > 0) return;
-  const combate = await lerCombate().catch(() => null);
-  if (!combate || combate.fase !== "combate"
-      || combate.agindoId !== tokenId) return;
-  passandoAutomatico = true;
+  passandoAutomatico = tokenId;
   try {
+    const [token] = await OBR.scene.items.getItems<Item>([tokenId])
+      .catch(() => [] as Item[]);
+    const recursos = recursosDoToken(token);
+    if (!recursos || recursos.pa > 0 || recursos.par > 0) return;
+    const combate = await lerCombate().catch(() => null);
+    if (!combate || combate.fase !== "combate"
+        || combate.agindoId !== tokenId) return;
     await concluirComFolego(tokenId, undefined, nome);
+    paParAnterior = null;
   } finally {
-    passandoAutomatico = false;
+    passandoAutomatico = null;
   }
 }
 
@@ -1428,7 +1667,7 @@ async function executarAcaoBandeiras(dados: {
     const token = (await tokensDaCena()).get(tokenId);
     if (participante && participante.grupo === combate.detentor
         && !participante.agiu
-        && podeComandar(donoIdDoToken(token), quem)) {
+        && podeComandarToken(token, quem)) {
       await atualizarCombate((estado) => selecionarAgindo(estado, tokenId));
     }
     return;
@@ -1442,7 +1681,7 @@ async function executarAcaoBandeiras(dados: {
       return;
     }
     const token = (await tokensDaCena()).get(alvo);
-    if (!podeComandar(donoIdDoToken(token), quem)) {
+    if (!podeComandarToken(token, quem)) {
       await mensagemBandeiras(
         "Só o dono do token ou o mestre conclui este turno.");
       return;
@@ -1455,18 +1694,24 @@ async function executarAcaoBandeiras(dados: {
   if (acao === "mover" || acao === "remover") {
     if (!tokenId) return;
     const token = (await tokensDaCena()).get(tokenId);
-    if (!podeComandar(donoIdDoToken(token), quem)) {
+    if (!podeComandarToken(token, quem)) {
       await mensagemBandeiras(
         "Só o dono do token ou o mestre mexe neste token.");
       return;
     }
-    const combate = await lerCombate();
-    const participante = participanteDe(combate, tokenId);
-    const novo = acao === "mover" && participante
-      ? await atualizarCombate((atual) => moverParticipante(
-          atual, tokenId, outroGrupo(participante.grupo)))
-      : await atualizarCombate((atual) =>
-          removerParticipantes(atual, [tokenId]));
+    const soMestre = !!token && soMestreDoToken(token);
+    // Destino calculado dentro da mutação, do estado relido
+    // (revisão P2 29), não da foto de antes da escrita.
+    const novo = await atualizarCombate((atual) => {
+      if (acao === "remover") {
+        return removerParticipantes(atual, [tokenId], { soMestre });
+      }
+      const participante = participanteDe(atual, tokenId);
+      return participante
+        ? moverParticipante(atual, tokenId,
+            outroGrupo(participante.grupo), { soMestre })
+        : null;
+    });
     await mensagemBandeiras(novo ? "" : "Nada mudou.");
     return;
   }
@@ -1492,13 +1737,16 @@ async function executarAcaoBandeiras(dados: {
     const novo = await voltarComFolego();
     await mensagemBandeiras(novo ? "" : "Nada para voltar.");
   } else if (acao === "ativar-recursos" || acao === "remover-recursos") {
-    const selecaoAtual = await OBR.player.getSelection()
-      .catch(() => undefined);
-    if (!selecaoAtual?.length) {
+    // Alvo é o tokenId do payload (revisão P2 29), não a seleção
+    // atual, que pode ter mudado entre desenhar e clicar.
+    const alvoId = tokenId
+      || (await OBR.player.getSelection().catch(() => undefined))?.[0]
+      || "";
+    if (!alvoId) {
       await mensagemBandeiras("Selecione um token primeiro.");
       return;
     }
-    await OBR.scene.items.updateItems<Item>(selecaoAtual, (itens) => {
+    await OBR.scene.items.updateItems<Item>([alvoId], (itens) => {
       for (const item of itens) {
         if (acao === "ativar-recursos") {
           if (item.layer === "CHARACTER"
@@ -1517,60 +1765,93 @@ async function executarAcaoBandeiras(dados: {
 }
 
 let temporizadorMesa: ReturnType<typeof setTimeout> | null = null;
+let geracaoMesa = 0;
 interface RolagemMesa {
-  rotulo?: unknown; dados?: unknown; total?: unknown;
+  tokenId?: unknown; rotulo?: unknown; dados?: unknown; total?: unknown;
   resumo?: unknown; notacao?: unknown; cd?: unknown; detalhe?: unknown;
 }
 /* Notificação de resultado (0.0.7): centro superior por 5 s
  * após assentar e some; nova rolagem substitui (modal.open no
  * mesmo id) e reinicia os 5 s. O resultado persistente é o do
- * log. Ameaça/oculto nunca transmite: só quem rolou (o mestre)
- * recebe o aviso LOCAL e vê a notificação. */
-async function mostrarRolagemNaMesa(r: RolagemMesa | null) {
-  if (!r || !Array.isArray(r.dados) || !r.dados.length) return;
-  const listaDados = r.dados
-    .filter((d): d is { faces: number; valor: number } =>
-      !!d && typeof d === "object"
-      && Number.isFinite((d as { faces?: unknown }).faces)
-      && Number.isFinite((d as { valor?: unknown }).valor));
+ * log. Privacidade revalidada aqui (revisão P0 6/9/12): dado
+ * inválido/ilimitado não abre modal, Ameaça/oculto não
+ * transmite, e só a rolagem vigente arma o timer de fechar. */
+async function mostrarRolagemNaMesa(
+  r: RolagemMesa | null, transmitir = true,
+) {
+  if (!r) return;
+  const listaDados = validarDadosMesa(r.dados);
+  if (!listaDados.length) return;
   const dados = listaDados.map((d) => `${d.faces}:${d.valor}`).join(",");
-  if (!dados) return;
-  const rotulo = typeof r.rotulo === "string" ? r.rotulo : "";
-  const total = typeof r.total === "number" || typeof r.total === "string"
-    ? r.total : null;
-  // Na mesa só resultado e grau; cálculo completo fica no log.
-  // Avulsa sem CD: só o resultado, sem grau.
+  const rotulo = typeof r.rotulo === "string" ? r.rotulo.slice(0, 200) : "";
+  const total = typeof r.total === "number" && Number.isFinite(r.total)
+    ? r.total
+    : typeof r.total === "string" ? r.total.slice(0, 40) : null;
   const grau = typeof total === "number" && typeof r.cd === "number"
-    ? grauResultado(total, r.cd) : null;
-  // Detalhe completo (Riqueza, 0.0.17): sequência e desfecho
-  // na notificação, como o cálculo completo já ia ao log.
-  const detalhe = typeof r.detalhe === "string" ? r.detalhe : "";
-  if (temporizadorMesa !== null) clearTimeout(temporizadorMesa);
-  await OBR.modal.open({
-    id: MODAL_MESA,
-    url: `/Degraus-de-Dados/mesa.html?v=${VERSAO}`
-      + `&dados=${encodeURIComponent(dados)}`
-      + `&rotulo=${encodeURIComponent(rotulo)}`
-      + `&total=${encodeURIComponent(total ?? "")}`
-      + `&detalhe=${encodeURIComponent(detalhe)}`
-      + `&grau=${encodeURIComponent(grau?.rotulo ?? "")}`
-      + `&cor=${encodeURIComponent(grau?.cor ?? "")}`
-      + `&topo=${tamanhoBandeiras.altura + 4}`,
-    fullScreen: true,
-    hideBackdrop: true,
-    hidePaper: true,
-    disablePointerEvents: true,
-  }).catch(() => undefined);
-  // Fecha 5 s depois de assentar: mesma semente determinística
-  // da mesa, então a duração da trajetória é a mesma aqui.
-  const sementeBase = [...`${rotulo}|${total ?? ""}|${grau?.rotulo ?? ""}`]
-    .reduce((soma, c) => (Math.imul(soma, 31) + c.charCodeAt(0)) >>> 0, 7);
-  const duracaoRolagem = Math.max(...listaDados.map((d, i) =>
-    trajetoriaDado(d.faces, d.valor, sementeBase + i * 104729).duracaoMs));
-  temporizadorMesa = setTimeout(() => {
+    && Number.isFinite(r.cd) ? grauResultado(total, r.cd) : null;
+  const detalhe = typeof r.detalhe === "string"
+    ? r.detalhe.slice(0, 500) : "";
+  const minhaGeracao = ++geracaoMesa;
+  if (temporizadorMesa !== null) {
+    clearTimeout(temporizadorMesa);
     temporizadorMesa = null;
-    void OBR.modal.close(MODAL_MESA).catch(() => undefined);
-  }, duracaoRolagem + 250 + DURACAO_NOTIFICACAO_MS);
+  }
+  // Transmissão aos outros clientes só se público no estado
+  // fresco; sem token (rolagem livre) é pública por definição.
+  if (transmitir) {
+    const tokenId = typeof r.tokenId === "string" ? r.tokenId : "";
+    let publico = !tokenId;
+    if (tokenId) {
+      const [token] = await OBR.scene.items.getItems<Item>([tokenId])
+        .catch(() => [] as Item[]);
+      publico = !!token && !soMestreDoToken(token);
+    }
+    if (publico && minhaGeracao === geracaoMesa) {
+      void OBR.broadcast.sendMessage(CANAL_ROLAGEM, {
+        rotulo, dados: listaDados, total,
+        resumo: typeof r.resumo === "string" ? r.resumo.slice(0, 300) : "",
+        notacao: typeof r.notacao === "string" ? r.notacao.slice(0, 60) : "",
+        ...(grau && typeof r.cd === "number" ? { cd: r.cd } : {}),
+        ...(detalhe ? { detalhe } : {}),
+      }, { destination: "REMOTE" }).catch(() => undefined);
+    }
+  }
+  if (minhaGeracao !== geracaoMesa) return;
+  try {
+    await OBR.modal.open({
+      id: MODAL_MESA,
+      url: `/Degraus-de-Dados/mesa.html?v=${VERSAO}`
+        + `&dados=${encodeURIComponent(dados)}`
+        + `&rotulo=${encodeURIComponent(rotulo)}`
+        + `&total=${encodeURIComponent(total ?? "")}`
+        + `&detalhe=${encodeURIComponent(detalhe)}`
+        + `&grau=${encodeURIComponent(grau?.rotulo ?? "")}`
+        + `&cor=${encodeURIComponent(grau?.cor ?? "")}`
+        + `&topo=${tamanhoBandeiras.altura + 4}`,
+      fullScreen: true,
+      hideBackdrop: true,
+      hidePaper: true,
+      disablePointerEvents: true,
+    });
+    if (minhaGeracao !== geracaoMesa) return;
+    // Fecha 5 s depois de assentar: mesma semente determinística
+    // da mesa, então a duração da trajetória é a mesma aqui.
+    const sementeBase = [...`${rotulo}|${total ?? ""}|${grau?.rotulo ?? ""}`]
+      .reduce((soma, c) => (Math.imul(soma, 31) + c.charCodeAt(0)) >>> 0, 7);
+    const duracaoRolagem = Math.max(...listaDados.map((d, i) =>
+      trajetoriaDado(d.faces, d.valor, sementeBase + i * 104729).duracaoMs));
+    temporizadorMesa = setTimeout(() => {
+      if (minhaGeracao !== geracaoMesa) return;
+      temporizadorMesa = null;
+      void OBR.modal.close(MODAL_MESA).catch(() => undefined);
+    }, duracaoRolagem + 250 + DURACAO_NOTIFICACAO_MS);
+  } catch (erro) {
+    // Modal nunca fica preso tela-cheia (revisão P0 9).
+    console.error("Degraus: rolagem na mesa falhou", erro);
+    if (minhaGeracao === geracaoMesa) {
+      await OBR.modal.close(MODAL_MESA).catch(() => undefined);
+    }
+  }
 }
 
 let ultimaRodada: number | null = null;
@@ -1580,9 +1861,11 @@ let ultimaRevisaoCombate = -1;
 let ultimoSeloFundo: string | undefined | null = null;
 /** Última impressão de indicação/participantes (v0.11.2). */
 let ultimaImpressaoIndicacao: string | null = null;
-async function aoMudarCombate(combate: Combate) {
-  if (!revisaoAceita(combate.revisao, ultimaRevisaoCombate)) return;
-  ultimaRevisaoCombate = Math.max(ultimaRevisaoCombate, combate.revisao);
+async function aoMudarCombate(combate: Combate, doEvento = false) {
+  if (!decidirRevisao(combate.revisao, ultimaRevisaoCombate, doEvento)) return;
+  ultimaRevisaoCombate = doEvento
+    ? combate.revisao
+    : Math.max(ultimaRevisaoCombate, combate.revisao);
   const selo = textoSeloRodada(combate);
   if (selo !== ultimoSeloFundo) {
     ultimoSeloFundo = selo;
@@ -1614,12 +1897,82 @@ async function aoMudarCombate(combate: Combate) {
   }
 }
 
-OBR.onReady(async () => {
+/** Última impressão de itens (módulo, para o reset de cena). */
+let ultimaImpressaoItensFundo = "";
+/** Conexão própria: CANAL_UI é local; mensagem de outro cliente
+ *  nesse canal é ignorada (revisão P1 20). */
+let minhaConexaoId: string | null = null;
+/** Resultados de popup já processados (idempotência, P0 7). */
+const resultadosProcessados = new Set<string>();
+
+/**
+ * Reset único de cena (revisão P0 8): trocar de cena no meio de
+ * escolher alvos/macro/balão não sequestra a seleção nem deixa
+ * barrinha/foco/painel mortos — fecha popovers/modal, zera o
+ * estado transitório e sobe a geração conferida após esperas.
+ */
+function resetarEstadoCena() {
+  geracaoCena += 1;
+  selecionandoAlvos = null;
+  filaMacro = null;
+  balaoAtual = null;
+  macrosPmExecutando.clear();
+  resultadosProcessados.clear();
+  cancelarConfirmacaoRiqueza();
+  if (temporizadorMesa !== null) {
+    clearTimeout(temporizadorMesa);
+    temporizadorMesa = null;
+  }
+  geracaoMesa += 1;
+  if (temporizadorLevantar !== null) {
+    clearTimeout(temporizadorLevantar);
+    temporizadorLevantar = null;
+  }
+  camada = camadaInicial();
+  idPainelAtual = null;
+  painelTokenFicha = null;
+  tokenEditorAtual = null;
+  posicaoEditorAtual = null;
+  ultimaSelecao = "";
+  selecaoPendenteUI = undefined;
+  focoLocal = null;
+  focoRecemLimpo = null;
+  ultimaTransicaoPainelEm = null;
+  ultimaChaveSincroniaFoco = null;
+  paParAnterior = null;
+  passandoAutomatico = null;
+  ultimaRodada = null;
+  ultimaRevisaoCombate = -1;
+  ultimoSeloFundo = null;
+  ultimaImpressaoIndicacao = null;
+  ultimaImpressaoItensFundo = "";
+  cacheLimitesToken.clear();
+  cacheImpressaoFundo.limpar();
+  tentadosApagarAntigos.clear();
+  for (const id of [POPOVER_BALAO, POPOVER_MACRO_ALVOS,
+    POPOVER_MACRO_CRITICO, ...POPOVERS_EDITOR]) {
+    void OBR.popover.close(id).catch(() => undefined);
+  }
+  void OBR.modal.close(MODAL_MESA).catch(() => undefined);
+  void OBR.modal.close(MODAL_POPUP_ROLAGEM).catch(() => undefined);
+}
+
+let fundoIniciado = false;
+OBR.onReady(() => {
+  // Host redisparar onReady não duplica listeners (revisão P2 32).
+  if (fundoIniciado) return;
+  fundoIniciado = true;
   exporContadoresConsole();
-  // Log colapsável flutuante no canto inferior direito (rodada 2).
-  await abrirLogFlutuante();
-  // Roda de bandeiras da iniciativa no centro superior (0.0.20).
-  await abrirBandeiras();
+  void OBR.player.getConnectionId()
+    .then((id) => { minhaConexaoId = id; })
+    .catch(() => undefined);
+  // Listeners PRIMEIRO (revisão P0 10): nada de await sequencial
+  // antes de registrar — uma rejeição não mata o plugin em
+  // silêncio. Log/bandeiras/menus/reconciliação vão em paralelo,
+  // com allSettled e catch individual no fim.
+  const menusContexto: Promise<unknown>[] = [];
+  void abrirLogFlutuante().catch(() => undefined);
+  void abrirBandeiras().catch(() => undefined);
   // Sem evento de redimensionar janela na API: a âncora do log é
   // recalculada ao trocar de cena; redimensionar a janela no meio
   // pode deixar a pílula fora do canto até a próxima cena.
@@ -1632,19 +1985,22 @@ OBR.onReady(async () => {
     if (dados?.tipo === "balao-talento"
         && typeof dados.tokenId === "string") {
       void mostrarBalaoTalento(dados.tokenId,
-        typeof dados.titulo === "string" ? dados.titulo : "",
-        typeof dados.texto === "string" ? dados.texto : "", true);
+        typeof dados.titulo === "string" ? dados.titulo.slice(0, 200) : "",
+        typeof dados.texto === "string" ? dados.texto.slice(0, 1200) : "",
+        true);
       return;
     }
     if (dados?.tipo === "balao-fechar") {
-      void fecharBalaoTalento(true);
+      void fecharBalaoTalento(true,
+        typeof dados.tokenId === "string" ? dados.tokenId : undefined);
       return;
     }
-    void mostrarRolagemNaMesa(evento.data as RolagemMesa | null);
+    // Rolagem de outro cliente: só mostra, não retransmite.
+    void mostrarRolagemNaMesa(evento.data as RolagemMesa | null, false);
   });
   // Menu nativo do Owlbear: adicionar seleção à iniciativa (mestre),
   // passar/perder do token selecionado e ☰ opções do plugin.
-  await OBR.contextMenu.create({
+  menusContexto.push(OBR.contextMenu.create({
     id: `${ID}/iniciativa-adicionar`,
     icons: [{
       icon: "/Degraus-de-Dados/icon.svg",
@@ -1665,10 +2021,10 @@ OBR.onReady(async () => {
       }
       await abrirPainelInterno();
     }),
-  });
+  }));
   // Botão único Passar (0.0.8): o destino vem dos testes do
   // turno; passar/perder analógicos ficaram obsoletos.
-  await OBR.contextMenu.create({
+  menusContexto.push(OBR.contextMenu.create({
     id: `${ID}/iniciativa-passar`,
     icons: [{
       icon: "/Degraus-de-Dados/icon.svg",
@@ -1679,8 +2035,8 @@ OBR.onReady(async () => {
       const token = contexto.items.find((i) => i.layer === "CHARACTER");
       if (token) await concluirPeloMenu(token);
     },
-  });
-  await OBR.contextMenu.create({
+  }));
+  menusContexto.push(OBR.contextMenu.create({
     id: `${ID}/opcoes`,
     icons: [{
       icon: "/Degraus-de-Dados/icon.svg",
@@ -1688,8 +2044,8 @@ OBR.onReady(async () => {
       filter: { every: [{ key: "layer", value: "CHARACTER" }] },
     }],
     onClick: () => enfileirarUI(abrirPainelInterno),
-  });
-  await OBR.contextMenu.create({
+  }));
+  menusContexto.push(OBR.contextMenu.create({
     id: `${ID}/ficha-abrir`,
     icons: [{
       icon: "/Degraus-de-Dados/icon.svg",
@@ -1702,8 +2058,8 @@ OBR.onReady(async () => {
       const token = contexto.items.find((i) => i.layer === "CHARACTER");
       if (token) await abrirPainelInterno({ guia: "ficha", token: token.id });
     }),
-  });
-  await OBR.contextMenu.create({
+  }));
+  menusContexto.push(OBR.contextMenu.create({
     id: `${ID}/editor`,
     icons: [{
       icon: "/Degraus-de-Dados/icon.svg",
@@ -1715,7 +2071,7 @@ OBR.onReady(async () => {
       const token = contexto.items.find((i) => i.layer === "CHARACTER");
       if (token) await abrirEditorInterno(token);
     }),
-  });
+  }));
   let ultimoPapelJogador: string | null = null;
   OBR.player.onChange((jogador) => {
     // Papel mudou (GM <-> jogador): quem pode comandar muda sem
@@ -1744,10 +2100,9 @@ OBR.onReady(async () => {
       })().catch(() => undefined);
       return;
     }
-    enfileirarUI(() => aoMudarSelecaoInterno(jogador.selection)).catch(() => undefined);
+    enfileirarSelecao(jogador.selection);
   });
-  await reconciliar();
-  let ultimaImpressaoItens = "";
+  void reconciliar();
   OBR.scene.items.onChange((itens) => {
     // Token do editor moveu/escalou: reancora as pílulas nele
     // (v0.10.1). ANTES da guarda de impressão: posição não entra
@@ -1768,11 +2123,24 @@ OBR.onReady(async () => {
     // Passagem automática (0.0.8): PA e PAr do agindo esgotaram
     // agora (transição) = turno passa sem botão. Só o cliente do
     // dono/mestre conclui; os demais só observam a transição.
-    void (async () => {
+    // Balão/barra cujo token apagou não fica flutuando (P0 11).
+    if (balaoAtual && !itens.some((i) => i.id === balaoAtual!.tokenId)) {
+      void fecharBalaoTalento();
+    }
+    if (filaMacro?.grauAtual
+        && !itens.some((i) => i.id === filaMacro!.alvos[filaMacro!.atual])) {
+      void OBR.popover.close(POPOVER_MACRO_CRITICO)
+        .catch(() => undefined);
+    }
+    // Detector serializado (revisão P1 13): eventos concorrentes
+    // não mutam paParAnterior fora de ordem.
+    const itensDetector = itens;
+    filaDetectorPaPar = filaDetectorPaPar.then(async () => {
       const combate = await lerCombate().catch(() => null);
       const agindoId = combate?.fase === "combate" ? combate.agindoId : null;
       if (!agindoId) { paParAnterior = null; return; }
-      const token = itens.find((i) => i.id === agindoId) as Item | undefined;
+      const token = itensDetector.find(
+        (i) => i.id === agindoId) as Item | undefined;
       if (!token?.metadata[CHAVE_RECURSOS]) return;
       const recursos = normalizar(
         token.metadata[CHAVE_RECURSOS] as Partial<Recursos>);
@@ -1780,16 +2148,16 @@ OBR.onReady(async () => {
         ? paParAnterior : null;
       paParAnterior = { tokenId: agindoId, pa: recursos.pa, par: recursos.par };
       if (antes && esgotouPaPar(antes, recursos)
-          && podeComandar(donoIdDoToken(token), await quemAtual())) {
+          && podeComandarToken(token, await quemAtual())) {
         await passarSeEsgotou(agindoId, token.name || "Token");
       }
-    })().catch(() => undefined);
+    }).catch(() => undefined);
     contar("eventos-itens");
     const impressao = medir("impressao-itens", () =>
       cacheImpressaoFundo.impressao(
         itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR));
-    if (impressao === ultimaImpressaoItens) return;
-    ultimaImpressaoItens = impressao;
+    if (impressao === ultimaImpressaoItensFundo) return;
+    ultimaImpressaoItensFundo = impressao;
     // Dono/visibilidade/recursos mudaram: foco pode precisar
     // reavaliar mesmo com seleção e indicação iguais (v0.11.3).
     ultimaChaveSincroniaFoco = null;
@@ -1801,7 +2169,8 @@ OBR.onReady(async () => {
   // prender o selo na rodada 1 — bug do teste v0.4.0) e revisão velha
   // nunca regride selo/aviso.
   OBR.scene.onMetadataChange((metadados) => {
-    aoMudarCombate(normalizarCombate(metadados[CHAVE_INICIATIVA]));
+    void aoMudarCombate(
+      normalizarCombate(metadados[CHAVE_INICIATIVA]), true);
   });
   OBR.action.onOpenChange((aberto) => {
     if (!aberto) return;
@@ -1815,6 +2184,10 @@ OBR.onReady(async () => {
     }).catch(() => undefined);
   });
   OBR.broadcast.onMessage(CANAL_UI, (evento) => {
+    // CANAL_UI é local por desenho (revisão P1 20): aviso de
+    // outro cliente nesse canal não comanda este fundo.
+    if (minhaConexaoId && evento.connectionId
+        && evento.connectionId !== minhaConexaoId) return;
     const tipo = (evento.data as { tipo?: string } | null)?.tipo;
     // Editor carregou: abrir as barrinhas pode reempilhá-las acima
     // do painel. Avisos das três partes são coalescidos num único
@@ -1828,6 +2201,7 @@ OBR.onReady(async () => {
       return;
     }
     if (tipo === "popup-rolagem-cancelar") {
+      cancelarConfirmacaoRiqueza();
       const contexto = (evento.data as { macroContexto?: unknown } | null)
         ?.macroContexto;
       if (typeof contexto === "string" && contexto
@@ -1845,78 +2219,121 @@ OBR.onReady(async () => {
     }
     if (tipo === "popup-rolagem-resultado") {
       const dados = evento.data as {
-        tokenId?: unknown; nome?: unknown; sucesso?: unknown;
-        soMestre?: unknown; entrada?: unknown;
-        tipoRolagem?: unknown; contaIniciativa?: unknown;
-        nomeToken?: unknown;
+        resultadoId?: unknown; tokenId?: unknown; entrada?: unknown;
+        tipoRolagem?: unknown; testeTotal?: unknown; testeCd?: unknown;
+        macroContexto?: unknown;
         riquezaConfirmar?: { categoria?: unknown; dadoFinal?: unknown;
           categoriaFinal?: unknown; texto?: unknown } | null;
       } | null;
-      if (typeof dados?.tokenId === "string") {
-        const tokenId = dados.tokenId;
-        void (async () => {
-          // Só Teste de Dificuldade conta para a iniciativa;
-          // Comum/Dano/Riqueza só registram no log.
-          const conta = dados.contaIniciativa === true
-            || dados.tipoRolagem === "teste";
-          // Recurso do custo pelo combate de antes do registro
-          // (registrar pode tornar o elegível o agindo).
-          const combateAntes = conta
-            ? await lerCombate().catch(() => null) : null;
-          // Recurso escolhido na hora do desconto, pelos saldos
-          // frescos: fora do turno PAr primeiro, depois PA.
-          await atualizarCombate((c) => {
-            const comTeste = conta
-              ? registrarTesteTurno(c, tokenId, dados.sucesso === true) ?? c
-              : c;
-            return typeof dados.entrada === "string"
-              ? registrarLog(comTeste, dados.entrada, dados.soMestre === true)
-              : comTeste;
-          }).catch(() => null);
-          // Riqueza (0.0.13): popup já fechou ao rolar; depois
-          // que os dados assentam, reabre só a confirmação de
-          // aplicar na ficha — dado nunca atrás do menu.
-          const confirmar = dados.riquezaConfirmar;
-          if (confirmar && typeof confirmar.texto === "string") {
-            const params = new URLSearchParams({
-              token: tokenId,
-              nome: typeof dados.nomeToken === "string"
-                ? dados.nomeToken : "Token",
-              tipo: "riqueza", "confirmacao-riqueza": "1",
-              "categoria-riqueza": String(Number(confirmar.categoria) || 2),
-              "dado-final": String(Number(confirmar.dadoFinal) || 0),
-              "categoria-final": String(Number(confirmar.categoriaFinal) || 0),
-              "resultado-riqueza": confirmar.texto,
-              "riqueza-mudou": "1",
-            });
-            setTimeout(() => {
-              void OBR.modal.open({
-                id: MODAL_POPUP_ROLAGEM,
-                url: `/Degraus-de-Dados/rolagem.html?v=${VERSAO}&${params}`,
-                fullScreen: true, hideBackdrop: true, hidePaper: true,
-              }).catch(() => undefined);
-            }, DURACAO_ANIMACAO_MS + 600);
-          }
-          if (conta) {
-            // Custo do Teste na fonte única (PA no turno; fora
-            // dele PAr primeiro, depois PA); reflete em
-            // token/ficha/iniciativa e pode disparar a passagem
-            // automática ao zerar PA+PAr.
-            await consumirCustoDoTeste(tokenId, combateAntes);
-            await passarSeEsgotou(tokenId,
-              typeof dados.nome === "string" ? dados.nome : "Token");
-          }
-          const contexto = (dados as { macroContexto?: unknown })
-            .macroContexto;
-          const total = (dados as { testeTotal?: unknown }).testeTotal;
-          const cd = (dados as { testeCd?: unknown }).testeCd;
-          if (typeof contexto === "string" && contexto
-              && filaMacro?.id === contexto
-              && typeof total === "number" && typeof cd === "number") {
-            await resultadoTesteMacro(total, cd);
-          }
-        })();
+      // Idempotência (revisão P0 7): resultado repetido não
+      // registra teste/custo/log duas vezes.
+      const resultadoId = typeof dados?.resultadoId === "string"
+        ? dados.resultadoId.slice(0, 120) : "";
+      if (resultadoId) {
+        if (resultadosProcessados.has(resultadoId)) return;
+        resultadosProcessados.add(resultadoId);
+        if (resultadosProcessados.size > 100) {
+          const antigo = resultadosProcessados.values().next().value;
+          if (antigo) resultadosProcessados.delete(antigo);
+        }
       }
+      const tokenId = typeof dados?.tokenId === "string"
+        ? dados.tokenId : "";
+      const entradaBruta = typeof dados?.entrada === "string"
+        ? dados.entrada.slice(0, 600) : "";
+      // Prefixo [mestre] injetado não vira verdade: privacidade
+      // é derivada do token fresco, aqui no fundo (P0 6).
+      const entrada = entradaBruta.replace(/^\[mestre\]\s*/i, "");
+      void (async () => {
+        const geracao = geracaoCena;
+        // Rolagem livre (guia Dados): só log público genérico —
+        // sem teste, custo, passagem ou Riqueza fabricáveis.
+        if (!tokenId) {
+          if (entrada) {
+            await atualizarCombate((c) => registrarLog(c, entrada, false))
+              .catch(() => null);
+          }
+          return;
+        }
+        const [token] = await OBR.scene.items.getItems<Item>([tokenId])
+          .catch(() => [] as Item[]);
+        if (!token || geracao !== geracaoCena) return;
+        const contexto = typeof dados?.macroContexto === "string"
+          ? dados.macroContexto : "";
+        const ehAlvoMacro = !!contexto && filaMacro?.id === contexto
+          && filaMacro.alvos[filaMacro.atual] === tokenId;
+        const quem = await quemAtual();
+        const autorizado = ehAlvoMacro || podeAcessarFicha(
+          token, donoIdDoToken(token), quem, tipoFichaCru(token));
+        if (!autorizado) return;
+        const soMestre = soMestreDoToken(token);
+        const nome = token.name || "Token";
+        // Só Teste conta para a iniciativa; sucesso derivado de
+        // total/CD conferidos, não do claim do popup (P0 6).
+        const total = Number(dados?.testeTotal);
+        const cd = Number(dados?.testeCd);
+        const conta = dados?.tipoRolagem === "teste"
+          && Number.isFinite(total) && Number.isFinite(cd)
+          && cd >= 0 && cd <= 99;
+        let custoAplicado = true;
+        if (conta) {
+          const combateAntes = await lerCombate().catch(() => null);
+          custoAplicado = await consumirCustoDoTeste(tokenId, combateAntes)
+            .catch(() => false);
+        }
+        if (geracao !== geracaoCena) return;
+        await atualizarCombate((c) => {
+          const comTeste = conta && custoAplicado
+            ? registrarTesteTurno(c, tokenId, total >= cd) ?? c : c;
+          return entrada
+            ? registrarLog(comTeste, entrada, soMestre) : comTeste;
+        }).catch(() => null);
+        // Riqueza: confirmação só com valores válidos e ficha
+        // acessível; timer com geração (revisão P1 18/25).
+        const confirmar = dados?.riquezaConfirmar;
+        const categoria = Number(confirmar?.categoria);
+        const dadoFinal = Number(confirmar?.dadoFinal);
+        const categoriaFinal = Number(confirmar?.categoriaFinal);
+        if (confirmar && typeof confirmar.texto === "string"
+            && !ehAlvoMacro
+            && Number.isInteger(categoria) && categoria >= 1
+            && categoria <= 5
+            && [0, 4, 6, 8, 10].includes(dadoFinal)
+            && (categoriaFinal === categoria
+              || categoriaFinal === categoria - 1)) {
+          cancelarConfirmacaoRiqueza();
+          const minhaGeracao = ++geracaoRiqueza;
+          const params = new URLSearchParams({
+            token: tokenId, nome, tipo: "riqueza",
+            "confirmacao-riqueza": "1",
+            "categoria-riqueza": String(categoria),
+            "dado-final": String(dadoFinal),
+            "categoria-final": String(categoriaFinal),
+            "resultado-riqueza": confirmar.texto.slice(0, 300),
+            "riqueza-mudou": "1",
+          });
+          temporizadorRiqueza = setTimeout(() => {
+            temporizadorRiqueza = null;
+            if (minhaGeracao !== geracaoRiqueza
+                || geracao !== geracaoCena) return;
+            void OBR.modal.open({
+              id: MODAL_POPUP_ROLAGEM,
+              url: `/Degraus-de-Dados/rolagem.html?v=${VERSAO}&${params}`,
+              fullScreen: true, hideBackdrop: true, hidePaper: true,
+            }).catch(() => undefined);
+          }, DURACAO_ANIMACAO_MS + 600);
+        }
+        if (conta && custoAplicado) {
+          await passarSeEsgotou(tokenId, nome).catch(() => undefined);
+        }
+        // Fila de macro avança mesmo se log/custo falharam (P1 25).
+        if (ehAlvoMacro && conta) {
+          await resultadoTesteMacro(total, cd)
+            .catch((erro) => console.error(
+              "Degraus: teste de macro não resolveu", erro));
+        }
+      })().catch((erro) => console.error(
+        "Degraus: resultado de rolagem falhou", erro));
       return;
     }
     if (tipo === "riqueza-aplicar") {
@@ -1929,12 +2346,19 @@ OBR.onReady(async () => {
       if (typeof dados?.tokenId === "string") {
         const tokenId = dados.tokenId;
         const categoria = Number(dados.categoria);
-        const dadoFinal = Number(dados.dadoFinal) || 0;
+        const dadoFinal = Number(dados.dadoFinal);
         const categoriaFinal = Number(dados.categoriaFinal);
+        // Valores validados contra a ficha (revisão P1 21):
+        // categoria 1–5, dado final válido, queda de no máximo 1.
+        if (!Number.isInteger(categoria) || categoria < 1
+            || categoria > 5
+            || ![0, 4, 6, 8, 10].includes(dadoFinal)
+            || (categoriaFinal !== categoria
+              && categoriaFinal !== categoria - 1)) return;
         void (async () => {
           const quem = await quemAtual();
           await editarFichaToken(tokenId, (ficha) => {
-            if (!ficha) return null;
+            if (!ficha || ficha.riquezas[categoria] === "—") return null;
             const riquezas = { ...ficha.riquezas };
             if (categoriaFinal === categoria && dadoFinal) {
               riquezas[categoria] =
@@ -2003,7 +2427,7 @@ OBR.onReady(async () => {
     }
     if (tipo === "macro-alvos-cancelar") {
       selecionandoAlvos = null;
-      void OBR.popover.close(POPOVER_BALAO).catch(() => undefined);
+      void OBR.popover.close(POPOVER_MACRO_ALVOS).catch(() => undefined);
       return;
     }
     if (tipo === "macro-critico-escolha") {
@@ -2021,11 +2445,13 @@ OBR.onReady(async () => {
     if (tipo === "talento-balao") {
       const dados = evento.data as {
         tokenId?: unknown; titulo?: unknown; texto?: unknown;
+        registrarLog?: unknown;
       } | null;
       if (typeof dados?.tokenId === "string") {
         mostrarBalaoTalento(dados.tokenId,
-          typeof dados.titulo === "string" ? dados.titulo : "",
-          typeof dados.texto === "string" ? dados.texto : "")
+          typeof dados.titulo === "string" ? dados.titulo.slice(0, 200) : "",
+          typeof dados.texto === "string" ? dados.texto.slice(0, 4000) : "",
+          false, dados.registrarLog === true)
           .catch((erro) => console.error("Degraus: balão não abriu", erro));
       }
       return;
@@ -2039,7 +2465,12 @@ OBR.onReady(async () => {
       if (tipo === "painel-altura") {
         const dados = evento.data as {
           altura?: unknown; guia?: unknown; token?: unknown;
+          instancia?: unknown;
         } | null;
+        // Aviso de iframe antigo não redimensiona o painel novo
+        // (revisão P2 26).
+        if (dados?.instancia !== undefined
+            && Number(dados.instancia) !== sequenciaPainel) return;
         if (dados?.guia === "ficha"
             || dados?.guia === "bastidores" || dados?.guia === "dados") {
           painelGuiaAtual = dados.guia;
@@ -2078,21 +2509,21 @@ OBR.onReady(async () => {
       else if (tipo === "painel-fechar") await fecharPainelInterno();
     }).catch(() => undefined);
   });
-  lerCombate().then(aoMudarCombate).catch(() => undefined);
   OBR.scene.onReadyChange((pronta) => {
     if (!pronta) return;
-    ultimaRodada = null;
-    ultimaRevisaoCombate = -1;
-    ultimoSeloFundo = null;
-    ultimaImpressaoIndicacao = null;
-    focoLocal = null;
-    focoRecemLimpo = null;
-    ultimaChaveSincroniaFoco = null;
-    cacheLimitesToken.clear();
-    cacheImpressaoFundo.limpar();
-    lerCombate().then(aoMudarCombate).catch(() => undefined);
+    resetarEstadoCena();
+    lerCombate().then((c) => aoMudarCombate(c)).catch(() => undefined);
     void abrirLogFlutuante();
     void abrirBandeiras();
     reconciliar();
   });
+  // Inicialização em paralelo, sem bloquear os listeners acima.
+  void Promise.allSettled(menusContexto).then((resultados) => {
+    for (const r of resultados) {
+      if (r.status === "rejected") {
+        console.error("Degraus: item de menu não criou", r.reason);
+      }
+    }
+  });
+  lerCombate().then((c) => aoMudarCombate(c)).catch(() => undefined);
 });

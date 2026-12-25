@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ESTILO_ARCO_RECURSO, PADRAO, ajustar, aplicarDanoPv, aplicarEntrada, clicarPip, consumirCustoTeste, fracao, normalizar, podeEditar } from "./recursos";
+import { ESTILO_ARCO_RECURSO, PADRAO, ajustar, aplicarDanoPv, aplicarEntrada, clicarPip, consumirCustoTeste, fracao, normalizar, podeEditar, recursosDosMetadados } from "./recursos";
 
 describe("cálculo ao digitar no número", () => {
   it("padrão é 15 PV, 8 PM, 2 PA, 1 PAr", () => {
@@ -235,5 +235,23 @@ describe("dano aplicado no PV (0.0.19)", () => {
     const zerou = aplicarDanoPv({ ...PADRAO, pv: 3 }, 8);
     expect(zerou.recursos.pv).toBe(0);
     expect(zerou.aplicado).toBe(3);
+  });
+});
+
+describe("v0.13.1: números sem explosão (P2 33)", () => {
+  it("entrada com dígitos demais é recusada", () => {
+    expect(aplicarEntrada(PADRAO, "pv", "9".repeat(400))).toBeNull();
+    expect(aplicarEntrada(PADRAO, "pv", "-3")?.pv).toBe(12);
+  });
+  it("Infinity vira teto, não zera o recurso", () => {
+    const r = normalizar({ pv: Infinity, pm: -Infinity, pa: NaN });
+    expect(r.pv).toBe(r.pvMax);
+    expect(r.pm).toBe(0);
+    expect(r.pa).toBe(0);
+  });
+  it("recursosDosMetadados lê só com a chave presente", () => {
+    expect(recursosDosMetadados({}, "k")).toBeNull();
+    expect(recursosDosMetadados({ k: { pv: 3 } }, "k")?.pv).toBe(3);
+    expect(recursosDosMetadados(null, "k")).toBeNull();
   });
 });

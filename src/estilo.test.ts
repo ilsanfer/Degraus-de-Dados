@@ -217,7 +217,7 @@ describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () 
     }
     expect(painel).not.toContain("data-dado-seletor");
     for (const trecho of ["selecaoPadrao", "ajustarSelecao",
-      "previaSelecao", "rolarConjunto", "rolagem-mesa", "CANAL_ROLAGEM"]) {
+      "previaSelecao", "rolarConjunto", "rolagem-mesa", "resultadoId"]) {
       expect(popup).toContain(trecho);
     }
   });
@@ -323,10 +323,11 @@ describe("v0.11.2: rolagem sem esperas em fila", () => {
   it("popup rola local e resultado registra teste/log no fundo", () => {
     expect(painel).not.toContain("await OBR.player.getName()");
     expect(popup).toContain("rolarConjunto(conjuntoDaSelecao(selecao), bonus)");
-    // Ameaça/oculto nunca transmite a rolagem.
-    expect(popup).toContain("if (!soMestre) {");
+    // Popup nunca transmite direto (v0.13.1): o fundo revalida a
+    // privacidade no estado fresco antes de transmitir.
+    expect(popup).not.toContain("CANAL_ROLAGEM");
     expect(fundo).toContain("registrarTesteTurno(");
-    expect(fundo).toContain("registrarLog(comTeste, dados.entrada");
+    expect(fundo).toContain("registrarLog(comTeste, entrada, soMestre)");
   });
 
   it("Passar único; destino automático e passagem ao esgotar", () => {
@@ -520,9 +521,9 @@ describe("0.0.8: tipos no popup, só Teste alimenta a iniciativa", () => {
     expect(css).toMatch(/\.riqueza-linha \{[^}]*grid-template-columns:1fr auto auto/);
   });
   it("fundo só registra teste/passagem para Teste de Dificuldade", () => {
-    expect(fundo).toContain('dados.tipoRolagem === "teste"');
-    expect(fundo).toContain("const comTeste = conta");
-    expect(fundo).toContain("if (conta) {");
+    expect(fundo).toContain('dados?.tipoRolagem === "teste"');
+    expect(fundo).toContain("const comTeste = conta && custoAplicado");
+    expect(fundo).toContain("if (conta && custoAplicado) {");
     expect(popup).toContain("contaIniciativa: tipoContaIniciativa(tipo)");
   });
 });
@@ -573,7 +574,7 @@ describe("0.0.10: log afastado, sem botão Teste, teste consome PA", () => {
     expect(popup).toContain("Sem PAr e sem PA: o teste não pode rolar");
     expect(popup).toContain("!recursoCusto || saldoCusto <= 0");
     expect(fundo).toContain("consumirCustoDoTeste(tokenId, combateAntes)");
-    expect(fundo).toContain("consumirCustoTeste(recursos, recurso)");
+    expect(fundo).toContain("consumirCustoTeste(atuais, recurso)");
   });
 });
 
@@ -586,7 +587,7 @@ describe("0.0.12: ficha segue seleção; fora do turno PAr depois PA", () => {
     expect(fundo).toContain(
       "recursoCustoTeste(combatePopup, tokenIdPopup, saldos)");
     expect(fundo).toContain(
-      "recursoCustoTeste(combateAntes, tokenId, recursos)");
+      "recursoCustoTeste(combateAntes, tokenId, atuais)");
     expect(popup).toContain('custoParam === "par" ? "PAr"');
   });
 });
@@ -725,13 +726,13 @@ describe("0.0.19: crítico e dano aplicado", () => {
   it("falha crítica pergunta desvantagem, sucesso vantagem", () => {
     expect(balao).toContain('data-escolha="desvantagem"');
     expect(balao).toContain("🔻 Desvantagem");
-    expect(fundo).toContain("estadoDoCritico(fila.grauAtual)");
+    expect(fundo).toContain("estadoDoCritico(grau)");
     expect(painel).toContain("chip-desvantagem");
   });
   it("dano ligado aplica no PV do alvo que falhou", () => {
     expect(fundo).toContain("aplicarDanoPv(atuais, final)");
     expect(fundo).toContain("rolarDanoLigadoMacro(dano, alvo, false, true)");
-    expect(fundo).toContain('fila.grauAtual === "falha-critica"');
+    expect(fundo).toContain('grau === "falha-critica"');
     expect(fundo).toContain("maximizarDano(dados, emArea)");
   });
 });
@@ -827,5 +828,55 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
     expect(css).not.toMatch(/\.linha-pips \{[^}]*flex-direction:column/);
     // Bandeiras: pips PA/PAr já numa linha só.
     expect(bandeiras).toContain('class="pips"');
+  });
+});
+
+describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
+  const fundo = readFileSync(new URL("./fundo.ts", import.meta.url), "utf8");
+  const painel = readFileSync(new URL("./painel.ts", import.meta.url), "utf8");
+  const editor = readFileSync(new URL("./editor.ts", import.meta.url), "utf8");
+  const bandeiras = readFileSync(
+    new URL("./bandeiras.ts", import.meta.url), "utf8");
+  const popup = readFileSync(
+    new URL("./popup-rolagem.ts", import.meta.url), "utf8");
+  const balao = readFileSync(new URL("./balao.ts", import.meta.url), "utf8");
+  it("barrinhas: gate de privacidade e token fixo da URL (P0 1/14)", () => {
+    expect(editor).toContain("podeVerIndicadores(");
+    expect(editor).toContain('get("token")');
+    expect(fundo).toContain("const podeVer = podeVerIndicadores({");
+    expect(fundo).toContain("&token=${encodeURIComponent(token.id)}");
+  });
+  it("bandeiras: Mover só com participante visível (P0 2)", () => {
+    expect(bandeiras).toContain(
+      "const participanteSel = selecionadoId && visivelParaMim(selecionadoId)");
+    expect(bandeiras).toContain("podePassar");
+  });
+  it("popup revalidado no fundo; guia Dados sem token (P0 6)", () => {
+    expect(fundo).toContain("podeAcessarFicha(");
+    expect(fundo).toContain("soMestreDoToken(token)");
+    expect(fundo).toContain("resultadosProcessados");
+    expect(painel).toContain('tokenId: ""');
+    expect(popup).toContain('get("trava")');
+    expect(popup).toContain('get("livre")');
+  });
+  it("macros: travas, popovers próprios e cancelar (P0 7/11)", () => {
+    expect(fundo).toContain("resolvendoTeste");
+    expect(fundo).toContain("resolvendoCritico");
+    expect(fundo).toContain("POPOVER_MACRO_ALVOS");
+    expect(fundo).toContain("POPOVER_MACRO_CRITICO");
+    expect(balao).toContain('data-escolha="cancelar"');
+    expect(fundo).toContain('escolha === "cancelar"');
+  });
+  it("reset de cena e listeners primeiro (P0 8/10)", () => {
+    expect(fundo).toContain("function resetarEstadoCena()");
+    expect(fundo).toContain("resetarEstadoCena();");
+    expect(fundo).toContain("Promise.allSettled(menusContexto)");
+    expect(fundo).toContain("if (fundoIniciado) return;");
+  });
+  it("mesa validada com geração; ficha com teto na UI (P0 9/12, P1 19)", () => {
+    expect(fundo).toContain("validarDadosMesa(r.dados)");
+    expect(fundo).toContain("minhaGeracao !== geracaoMesa");
+    expect(painel).toContain("maxlength=");
+    expect(painel).toContain("MAX_TALENTOS");
   });
 });

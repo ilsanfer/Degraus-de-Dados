@@ -1,6 +1,6 @@
 /**
- * Rolador nativo do Degraus de Dados (adotado na v0.13.0,
- * substituindo o Dice+ só aqui). Lógica pura, sem SDK e sem
+ * Rolador nativo do Degraus de Dados (adotado na v0.13.0).
+ * Lógica pura, sem SDK e sem
  * biblioteca: conjunto escolhido por botões (padrão 2d8, menu que
  * só abre no clique de rolagem), degraus do sistema
  * d4/d6/d8/d10/d12, bônus de atributo somado à parte, dados
@@ -124,6 +124,28 @@ export function simularCustoRiqueza(
 }
 
 export interface DadoRolado { faces: number; valor: number }
+
+/**
+ * Valida dados vindos de broadcast/URL para a mesa (revisão
+ * P0 9): só degraus do sistema, valor inteiro em 1..faces e no
+ * máximo MAX_DADOS — dado inválido/ilimitado congelava todos os
+ * clientes ou prendia o modal tela-cheia para sempre.
+ */
+export function validarDadosMesa(bruto: unknown): DadoRolado[] {
+  if (!Array.isArray(bruto)) return [];
+  const validos: DadoRolado[] = [];
+  for (const d of bruto) {
+    if (!d || typeof d !== "object") continue;
+    const faces = (d as { faces?: unknown }).faces;
+    const valor = (d as { valor?: unknown }).valor;
+    if (typeof faces !== "number" || typeof valor !== "number") continue;
+    if (!(DEGRAUS as readonly number[]).includes(faces)) continue;
+    if (!Number.isInteger(valor) || valor < 1 || valor > faces) continue;
+    validos.push({ faces, valor });
+    if (validos.length >= MAX_DADOS) break;
+  }
+  return validos;
+}
 export interface ResultadoNativo {
   dados: DadoRolado[];
   somaDados: number;

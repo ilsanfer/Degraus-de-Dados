@@ -7,6 +7,7 @@ import {
   conjuntoDaSelecao, ErroRolador, grauResultado,
   MAX_DADOS, montarNotacao, previaSelecao, rolarConjunto, rolarDado,
   AREA_DADOS, lugaresDados, selecaoPadrao, totalSelecao,
+  validarDadosMesa,
 } from "./rolador";
 
 /** Aleatório determinístico: devolve os valores dados em fila. */
@@ -369,5 +370,23 @@ describe("0.0.13: dados contidos na área direita da tela", () => {
           .toBeLessThanOrEqual(768 * AREA_DADOS.y1 + 1);
       }
     }
+  });
+});
+
+describe("v0.13.1: dado da mesa validado (P0 9)", () => {
+  it("recusa d20, valor 0, acima das faces e não inteiro", () => {
+    expect(validarDadosMesa([{ faces: 20, valor: 20 }])).toEqual([]);
+    expect(validarDadosMesa([{ faces: 8, valor: 0 }])).toEqual([]);
+    expect(validarDadosMesa([{ faces: 8, valor: 9 }])).toEqual([]);
+    expect(validarDadosMesa([{ faces: 8, valor: 2.5 }])).toEqual([]);
+    expect(validarDadosMesa("lixo")).toEqual([]);
+    expect(validarDadosMesa(null)).toEqual([]);
+  });
+  it("limita a 12 dados e mantém os válidos", () => {
+    const muitos = Array.from({ length: 500 },
+      () => ({ faces: 8, valor: 5 }));
+    expect(validarDadosMesa(muitos)).toHaveLength(12);
+    expect(validarDadosMesa([{ faces: 4, valor: 4 }]))
+      .toEqual([{ faces: 4, valor: 4 }]);
   });
 });

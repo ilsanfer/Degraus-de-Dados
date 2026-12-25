@@ -4,14 +4,15 @@ import {
   adicionarParticipantes, concluirTurno, contadores,
   chaveSincroniaFoco, devePreservarFocoPainel, encerrarCombate,
   filtrarLogParaPapel,
-  esgotouPaPar, historicoRodadaAtual, historicoSessao, iconeLog,
+  esgotouPaPar, historicoSessao, iconeLog,
   modoConcluirAutomatico, noProprioTurno, recursoCustoTeste,
   registrarLog, registrarTesteTurno,
   estadoParticipante, focoRecenteValido, geometriaChevronIniciativa,
   grupoBandeiras, participantesBandeiras, tamanhoBarraBandeiras, TOPO_BANDEIRAS,
   iniciarCombate, indicacaoVisivel, moverParticipante, normalizarCombate,
   podeComandar, reiniciarCombate, removerParticipantes, revisaoAceita,
-  selecionarAgindo, serializarCombate, textoSeloRodada, voltarTurno,
+  decidirRevisao, selecionarAgindo, serializarCombate,
+  textoSeloRodada, voltarTurno,
   type Combate,
 } from "./iniciativa";
 
@@ -323,10 +324,17 @@ describe("correções v0.4.1: painel, selo e luz contida", () => {
 });
 
 import {
-  historicoRodadaAtual, podeVerParticipante, podeVerRecursos,
-  prepararParticipantes,
+  podeVerParticipante, podeVerRecursos, prepararParticipantes,
 } from "./iniciativa";
 import { PADRAO, restaurarFolego } from "./recursos";
+
+/** Entradas da rodada atual sem o selo "R<n> ·" (v0.13.1: a
+ *  função morta historicoRodadaAtual saiu; o log é o da sessão). */
+function historicoRodadaAtual(c: Combate, mesa?: string): string[] {
+  return historicoSessao(c, mesa)
+    .filter((h) => h.startsWith(`R${c.rodada} ·`))
+    .map((h) => h.replace(/^R\d+ · /, ""));
+}
 
 describe("v0.5.0: preparar, fôlego, log e visibilidade", () => {
   it("preparar puxa todos: mestre Ameaças, jogadores Aliados, re-preparar reclassifica", () => {
@@ -736,5 +744,55 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
       // Altura acompanha a bandeira encolhida, sem sobra.
       expect(t.altura).toBe(t.alturaBandeira + 71);
     }
+  });
+});
+
+describe("v0.13.1: log marca [mestre] na origem (P0 3)", () => {
+  it("concluir Ameaça/oculto não expõe o nome ao jogador", () => {
+    const c = concluirTurno(emCombate(), "a1", "passar",
+      "Lobo Oculto", undefined, { soMestre: true })!;
+    const entradas = historicoSessao(c);
+    const jogador = filtrarLogParaPapel(entradas, "PLAYER").join("\n");
+    const mestre = filtrarLogParaPapel(entradas, "GM").join("\n");
+    expect(jogador).not.toContain("Lobo Oculto");
+    expect(mestre).toContain("Lobo Oculto passou");
+  });
+  it("preparar não expõe contagem de Ameaças ao jogador", () => {
+    const c = prepararParticipantes(COMBATE_VAZIO, [
+      { tokenId: "pj1", grupo: "aliados" },
+      { tokenId: "npc1", grupo: "ameacas" },
+      { tokenId: "npc2", grupo: "ameacas" },
+    ])!;
+    const entradas = historicoSessao(c);
+    const jogador = filtrarLogParaPapel(entradas, "PLAYER").join("\n");
+    const mestre = filtrarLogParaPapel(entradas, "GM").join("\n");
+    expect(jogador).toContain("Preparado: 1 Aliado(s)");
+    expect(jogador).not.toContain("Ameaça");
+    expect(mestre).toContain("2 Ameaça(s)");
+  });
+  it("adicionar como Ameaças só o mestre vê no log", () => {
+    const c = adicionarParticipantes(COMBATE_VAZIO, ["m1", "m2"])!;
+    const entradas = historicoSessao(c);
+    expect(filtrarLogParaPapel(entradas, "PLAYER").join("\n"))
+      .not.toContain("Ameaças");
+    expect(filtrarLogParaPapel(entradas, "GM").join("\n"))
+      .toContain("2 token(s) entraram como Ameaças");
+  });
+  it("mover/remover com soMestre some para o jogador", () => {
+    let c = adicionarParticipantes(COMBATE_VAZIO, ["m1"])!;
+    c = moverParticipante(c, "m1", "aliados", { soMestre: true })!;
+    c = removerParticipantes(c, ["m1"], { soMestre: true })!;
+    const entradas = historicoSessao(c);
+    const jogador = filtrarLogParaPapel(entradas, "PLAYER").join("\n");
+    expect(jogador).not.toContain("movido");
+    expect(jogador).not.toContain("removido");
+    expect(filtrarLogParaPapel(entradas, "GM").join("\n"))
+      .toContain("movido para Aliados");
+  });
+  it("revisão: regressão só do evento de metadados (P2 30)", () => {
+    expect(decidirRevisao(5, 10, false)).toBe(false);
+    expect(decidirRevisao(5, 10, true)).toBe(true);
+    expect(decidirRevisao(11, 10, false)).toBe(true);
+    expect(decidirRevisao(10, 10, false)).toBe(true);
   });
 });

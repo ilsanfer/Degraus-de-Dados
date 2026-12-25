@@ -4,6 +4,7 @@ import { CANAL_UI, CHAVE_INICIATIVA } from "./constantes";
 import {
   filtrarLogParaPapel, historicoSessao, iconeLog, normalizarCombate,
 } from "./iniciativa";
+import { escaparHtml } from "./texto";
 
 /**
  * Log colapsável flutuante: popover próprio no canto inferior
@@ -24,9 +25,7 @@ const app = document.getElementById("app")!;
 let aberto = new URLSearchParams(location.search).get("aberto") !== "0";
 let entradas: string[] = [];
 
-const escapar = (s: string) => s.replace(/[&<>"']/g, (c) => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-}[c]!));
+const escapar = escaparHtml;
 
 function desenhar() {
   // Limite do log (0.0.8): a pílula fica embaixo e as linhas
@@ -61,11 +60,14 @@ function desenhar() {
   }
 }
 
+let geracaoAtualizacao = 0;
 async function atualizar(metadados?: Record<string, unknown>) {
+  const minhaGeracao = ++geracaoAtualizacao;
   const fonte: Record<string, unknown> = metadados
     ?? await OBR.scene.getMetadata().catch(() => ({}));
   const combate = normalizarCombate(fonte[CHAVE_INICIATIVA]);
   const quem = await OBR.player.getRole().catch(() => "PLAYER" as const);
+  if (minhaGeracao !== geracaoAtualizacao) return;
   let visiveis = filtrarLogParaPapel(
     historicoSessao(combate, OBR.room.id), quem);
   if (quem !== "GM") {
@@ -73,14 +75,21 @@ async function atualizar(metadados?: Record<string, unknown>) {
     const itens = await OBR.scene.items.getItems().catch(() => []);
     const ocultos = itens.filter((i) => !i.visible).map((i) => i.name)
       .filter(Boolean);
+    // Rede de segurança apenas (revisão P0 3): a marca [mestre]
+    // na origem é a defesa; aqui só nome de oculto com 3+
+    // caracteres, para nome curto não apagar entrada alheia.
     visiveis = visiveis.filter(
-      (h) => !ocultos.some((nome) => h.includes(nome)));
+      (h) => !ocultos.some((nome) => nome.length >= 3 && h.includes(nome)));
   }
+  if (minhaGeracao !== geracaoAtualizacao) return;
   entradas = visiveis;
   desenhar();
 }
 
+let logIniciado = false;
 OBR.onReady(() => {
+  if (logIniciado) return;
+  logIniciado = true;
   desenhar();
   void atualizar();
   OBR.scene.onMetadataChange((metadados) => { void atualizar(metadados); });

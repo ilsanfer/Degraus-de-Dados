@@ -1,6 +1,7 @@
 import OBR from "@owlbear-rodeo/sdk";
 import "./estilo-mesa.css";
-import { CANAL_ROLAGEM, CANAL_UI } from "./constantes";
+import { CANAL_UI } from "./constantes";
+import { escaparHtml } from "./texto";
 import {
   CD_PADRAO_POPUP, CORES_DEGRAU, DEGRAUS, TIPOS_ROLAGEM, ajustarCd,
   ajustarSelecao, aplicarPisoDano, conjuntoDaSelecao, grauResultado,
@@ -31,7 +32,9 @@ type Atributo = typeof ATRIBUTOS[number];
 const valores = Object.fromEntries(ATRIBUTOS.map((a) =>
   [a, Number(parametros.get(a.toLowerCase())) || 0])) as Record<Atributo, number>;
 
-let tipo: TipoRolagem = tipoRolagemValido(parametros.get("tipo"));
+const livre = parametros.get("livre") === "1";
+let tipo: TipoRolagem = livre ? "comum"
+  : tipoRolagemValido(parametros.get("tipo"));
 let area = parametros.get("area") ?? "";
 /** Dano pergunta explicitamente (0.0.9): alvo único (com Piso)
  *  ou área (bruto, sem piso) — null = ainda não escolheu, e o
@@ -42,6 +45,12 @@ let danoEmArea: boolean | null =
 /** Contexto de macro (0.0.18): volta no resultado para o fundo
  *  resolver o próximo alvo / dano ligado / crítico. */
 const macroContexto = parametros.get("macro-contexto") ?? "";
+/** Teste de macro (revisão P1 18): quem ataca NÃO controla CD,
+ *  dados nem tipo do teste do alvo — travados no padrão
+ *  (2d8 contra CD 9, atributo do macro). */
+const travado = parametros.get("trava") === "1";
+// `livre` (guia Dados, sem token): só Comum, sem Teste/Riqueza
+// fabricado com CD/dados editáveis (revisão P0 6).
 /** Riquezas da ficha por categoria (ex.: "1:4,2:6"), se vieram. */
 const riquezasFicha = new Map<number, number>(
   (parametros.get("riquezas") ?? "").split(",").filter(Boolean)
@@ -64,10 +73,14 @@ let selecao: SelecaoDados = (() => {
   const param = parametros.get("selecao");
   if (!param) return base;
   const escolhida: Record<number, number> = {};
+  let total = 0;
   for (const par of param.split(",")) {
     const [faces, qtd] = par.split(":").map(Number);
     if (DEGRAUS.includes(faces as typeof DEGRAUS[number]) && qtd > 0) {
-      escolhida[faces] = Math.min(12, Math.floor(qtd));
+      // Teto TOTAL de dados (revisão P2 31): 12 por degrau
+      // somava 60 e rolarConjunto lançava acima de 12.
+      const aceitos = Math.min(12 - total, Math.floor(qtd));
+      if (aceitos > 0) { escolhida[faces] = aceitos; total += aceitos; }
     }
   }
   return totalSelecao(escolhida) ? escolhida : base;
@@ -100,9 +113,7 @@ const recursoCusto = custoParam === "par" ? "PAr"
 const saldoCusto = Math.max(0, Number(parametros.get("saldo")) || 0);
 
 const app = document.getElementById("app")!;
-const escapar = (s: string) => s.replace(/[&<>"']/g, (c) => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-}[c]!));
+const escapar = escaparHtml;
 const sinal = (v: number) => `${v > 0 ? "+" : ""}${v}`;
 
 function textoResultadoRiqueza(r: ResultadoCustoRiqueza): string {
@@ -144,12 +155,12 @@ function desenhar() {
     const qtd = selecao[faces] ?? 0;
     return `<span class="seletor-dado">
       <button class="seletor-forma forma-d${faces}" data-dado="${faces}"
-        style="background:${CORES_DEGRAU[faces]}" ${rolando ? "disabled" : ""}
+        style="background:${CORES_DEGRAU[faces]}" ${rolando || travado ? "disabled" : ""}
         title="d${faces}: clique adiciona, clique direito tira"
         aria-label="Adicionar um d${faces} ao conjunto">${faces}</button>
       ${qtd > 0 ? `<span class="seletor-selo">${qtd}</span>
       <button class="seletor-tirar" data-tirar="${faces}"
-        ${rolando ? "disabled" : ""}
+        ${rolando || travado ? "disabled" : ""}
         aria-label="Tirar um d${faces} do conjunto">−</button>` : ""}
     </span>`;
   }).join("");
@@ -158,10 +169,10 @@ function desenhar() {
       <div class="popup-titulo">Rolagem · ${escapar(nome)}${
         pedeTeste && atributoDefinido && atributo
           ? ` · ${atributo} ${sinal(valores[atributo])}` : ""}</div>
-      <div class="popup-tipos">${TIPOS_ROLAGEM.map((t) => `
+      ${travado || livre ? "" : `<div class="popup-tipos">${TIPOS_ROLAGEM.map((t) => `
         <button data-tipo="${t.id}" class="${tipo === t.id ? "sel" : ""}"
           ${rolando ? "disabled" : ""}>${t.icone} ${t.rotulo}</button>`).join("")}
-      </div>
+      </div>`}
       ${tipo === "dano" ? `
       <div class="popup-pergunta">Alvo ou área?</div>
       <div class="popup-tipos">
@@ -199,7 +210,9 @@ function desenhar() {
       ${resultadoRiqueza ? `<div class="popup-nota">${escapar(
         textoResultadoRiqueza(resultadoRiqueza))}</div>` : ""}` : `
       <div class="seletor-dados">${dados}</div>
-      <div class="seletor-dica">clique adiciona · clique direito tira</div>`}
+      <div class="seletor-dica">${travado
+        ? "Teste do macro: conjunto e CD fixos"
+        : "clique adiciona · clique direito tira"}</div>`}
       ${pedeTeste && precisaPerguntarAtributo(atributoDefinido) ? `
       <div class="popup-linha"><span class="popup-rotulo">Atributo</span>
         <span class="popup-atributos">${ATRIBUTOS.map((a) => `
@@ -211,9 +224,9 @@ function desenhar() {
         : "Sem PAr e sem PA: o teste não pode rolar (decisão manual do mestre fora do popup)"}</div>` : ""}
       ${pedeTeste ? `<div class="popup-linha"><span class="popup-rotulo">CD</span>
         <span class="popup-cd">
-          <button data-cd="-1" ${rolando ? "disabled" : ""} aria-label="Diminuir CD">−</button>
+          <button data-cd="-1" ${rolando || travado ? "disabled" : ""} aria-label="Diminuir CD">−</button>
           <b>${cd}</b>
-          <button data-cd="1" ${rolando ? "disabled" : ""} aria-label="Aumentar CD">+</button>
+          <button data-cd="1" ${rolando || travado ? "disabled" : ""} aria-label="Aumentar CD">+</button>
         </span></div>` : ""}
       <div class="popup-previa">${tipo === "riqueza"
         ? `Custo Riqueza ${categoriaCusto}x${quantidadeCusto}${dadoRiqueza() ? ` · d${dadoRiqueza()}` : ""}`
@@ -337,6 +350,16 @@ async function rolar() {
   if (tipoPedeAtributoCd(tipo) && (!atributo || saldoCusto <= 0)) return;
   rolando = true;
   desenhar();
+  try {
+    await rolarInterno();
+  } finally {
+    // Nunca preso em "Rolando…" (revisão P2 31).
+    rolando = false;
+    desenhar();
+  }
+}
+
+async function rolarInterno() {
   const pedeTeste = tipoPedeAtributoCd(tipo);
   const bonus = pedeTeste && atributo ? valores[atributo]
     : tipo === "comum" ? modificadorComum : 0;
@@ -385,6 +408,15 @@ async function rolarRiqueza() {
   if (!dadoInicial || resultadoRiqueza) return;
   rolando = true;
   desenhar();
+  try {
+    await rolarRiquezaInterno(dadoInicial);
+  } finally {
+    rolando = false;
+    desenhar();
+  }
+}
+
+async function rolarRiquezaInterno(dadoInicial: number) {
   // Sequência do custo (§4.1): o dado desce a cada 1 rolado.
   resultadoRiqueza = simularCustoRiqueza(
     categoriaCusto, dadoInicial, quantidadeCusto,
@@ -434,16 +466,17 @@ async function enviarResultado(
     tipoRolagem: tipo, contaIniciativa: tipoContaIniciativa(tipo),
     sucesso, soMestre, entrada, nomeToken: nome, riquezaConfirmar,
     macroContexto, testeTotal: teste?.total, testeCd: teste?.cd,
+    // Id de idempotência (revisão P0 7): broadcast duplicado
+    // não registra teste/log/custo duas vezes no fundo.
+    resultadoId: transmitida.id,
   }, { destination: "LOCAL" }).catch(() => undefined);
-  // Dados sobre a mesa, na camada acima de tudo; ameaça/oculto
-  // nunca transmite para os outros clientes.
+  // Dados sobre a mesa: SÓ aviso local ao fundo, que revalida
+  // dono/visibilidade no estado fresco e transmite aos outros
+  // clientes se for público (revisão P0 6) — o popup não decide
+  // privacidade com a foto da abertura.
   void OBR.broadcast.sendMessage(CANAL_UI,
-    { tipo: "rolagem-mesa", ...transmitida },
+    { tipo: "rolagem-mesa", tokenId, ...transmitida },
     { destination: "LOCAL" }).catch(() => undefined);
-  if (!soMestre) {
-    void OBR.broadcast.sendMessage(CANAL_ROLAGEM, transmitida,
-      { destination: "REMOTE" }).catch(() => undefined);
-  }
   if (fechar) {
     void OBR.broadcast.sendMessage(CANAL_UI,
       { tipo: "popup-rolagem-fechar" }, { destination: "LOCAL" })
@@ -452,10 +485,11 @@ async function enviarResultado(
 }
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !rolando) {
+  // Escape SEMPRE fecha (revisão P2 31), mesmo rolando.
+  if (e.key === "Escape") {
     void OBR.broadcast.sendMessage(CANAL_UI,
-      { tipo: "popup-rolagem-cancelar" }, { destination: "LOCAL" })
-      .catch(() => undefined);
+      { tipo: "popup-rolagem-cancelar", macroContexto },
+      { destination: "LOCAL" }).catch(() => undefined);
   }
   if (e.key === "Enter" && !rolando) void rolar();
 });

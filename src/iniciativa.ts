@@ -101,7 +101,8 @@ function normalizarParticipantes(bruto: unknown): Participante[] {
   for (const item of bruto) {
     if (!item || typeof item !== "object") continue;
     const p = item as Partial<Participante>;
-    if (typeof p.tokenId !== "string" || !p.tokenId || vistos.has(p.tokenId)) continue;
+    if (typeof p.tokenId !== "string" || !p.tokenId
+        || p.tokenId.length > 200 || vistos.has(p.tokenId)) continue;
     if (!grupoValido(p.grupo)) continue;
     vistos.add(p.tokenId);
     saida.push({ tokenId: p.tokenId, grupo: p.grupo, agiu: p.agiu === true });
@@ -196,23 +197,6 @@ const prefixoLog = (mesaId: string, sessaoId: string, rodada: number) =>
   `${mesaId}|${sessaoId}|R${rodada} · `;
 
 /**
- * Log só da rodada atual, desta mesa e desta sessão/combate.
- * Entradas legadas (só "R2 · ..."), de outra mesa (estado copiado
- * para mesa nova) ou de sessão anterior ficam fora — era isso que
- * fazia o log mostrar sessões anteriores no reteste da v0.7.0.
- */
-export function historicoRodadaAtual(c: Combate, mesaAtualId = c.logMesaId): string[] {
-  if (!c.logSessaoId) return [];
-  if (c.logMesaId && mesaAtualId !== c.logMesaId) return [];
-  const prefixo = prefixoLog(c.logMesaId, c.logSessaoId, c.rodada);
-  const entradas = c.historico.filter((h) => h.startsWith(prefixo))
-    .map((h) => h.slice(prefixo.length));
-  // Entrada idêntica repetida em seguida é eco de escrita/evento, não
-  // dois fatos: o log mostra uma vez (limpa também histórico já gravado).
-  return entradas.filter((h, i) => h !== entradas[i - 1]);
-}
-
-/**
  * Log da sessão/combate inteiro (todas as rodadas), para o log
  * colapsável flutuante: barra de rolagem alcança as mensagens
  * mais antigas, mostrando no mínimo as últimas 3 ações. Cada
@@ -273,11 +257,16 @@ export function registrarLog(c: Combate, texto: string, soMestre = false): Comba
 export function filtrarLogParaPapel(
   entradas: string[], papel: "GM" | "PLAYER",
 ): string[] {
+  // A marca vem depois do selo de rodada ("R1 · [mestre] ...")
+  // ou no início (entrada avulsa antiga): reconhecer as duas,
+  // senão a entrada só-do-mestre vaza para o jogador (P0 3).
+  const soMestre = (h: string) => h.startsWith(PREFIXO_LOG_MESTRE)
+    || /^R\d+ · \[mestre\] /.test(h);
   if (papel === "GM") {
-    return entradas.map((h) => h.startsWith(PREFIXO_LOG_MESTRE)
-      ? h.slice(PREFIXO_LOG_MESTRE.length) : h);
+    return entradas.map((h) => h.replace(
+      /^(R\d+ · )?\[mestre\] /, "$1"));
   }
-  return entradas.filter((h) => !h.startsWith(PREFIXO_LOG_MESTRE));
+  return entradas.filter((h) => !soMestre(h));
 }
 
 /**
@@ -286,9 +275,15 @@ export function filtrarLogParaPapel(
  * limpa o histórico: log é só do combate atual. Estado legado sem
  * sessão também recomeça limpo na primeira transição.
  */
+interface OpcoesLogTransicao {
+  /** Motivo inteiro só do mestre (nome/contagem de Ameaça/oculto). */
+  soMestre?: boolean;
+  /** Entrada extra só do mestre, além do motivo público genérico. */
+  entradaMestre?: string;
+}
 function transitar(
   c: Combate, foto: FotoCombate, motivo: string, folegoAntes?: FolegoAntes | null,
-  novaSessaoLog = false,
+  novaSessaoLog = false, opcoesLog: OpcoesLogTransicao = {},
 ): Combate {
   const anterior = fotoDe(c);
   anterior.folegoAntes = folegoAntes ?? null;
@@ -302,8 +297,14 @@ function transitar(
     ...novaFoto,
     revisao: c.revisao,
     historico: [...historicoBase,
-      `${prefixoLog(novaFoto.logMesaId, sessaoId, foto.rodada)}${motivo}`
-        .slice(0, MAX_TEXTO_HISTORICO)]
+      `${prefixoLog(novaFoto.logMesaId, sessaoId, foto.rodada)}`
+        + `${opcoesLog.soMestre ? PREFIXO_LOG_MESTRE : ""}${motivo}`
+          .slice(0, MAX_TEXTO_HISTORICO),
+      ...(opcoesLog.entradaMestre
+        ? [`${prefixoLog(novaFoto.logMesaId, sessaoId, foto.rodada)}`
+            + `${PREFIXO_LOG_MESTRE}${opcoesLog.entradaMestre}`
+              .slice(0, MAX_TEXTO_HISTORICO)]
+        : [])]
       .slice(-MAX_HISTORICO),
     pilha: [...c.pilha, anterior].slice(-MAX_PILHA),
   };
@@ -521,6 +522,19 @@ export function revisaoAceita(revisao: number, ultimaRevisao: number): boolean {
   return revisao >= ultimaRevisao;
 }
 
+/**
+ * Revisão que REGRIDE (desfazer/importar estado, revisão P2 30):
+ * leitura avulsa velha continua recusada, mas o payload do evento
+ * de metadados é o estado vigente da cena — se ele traz revisão
+ * menor, é regressão de verdade e deve ser aceita, senão
+ * selo/chevrons congelam até a revisão ultrapassar o máximo antigo.
+ */
+export function decidirRevisao(
+  revisao: number, ultimaRevisao: number, doEvento: boolean,
+): boolean {
+  return revisaoAceita(revisao, ultimaRevisao) || doEvento;
+}
+
 /** Janela em que abrir/fechar o painel não pode desfazer o agindo. */
 export const JANELA_PRESERVAR_FOCO_MS = 2500;
 
@@ -613,8 +627,10 @@ export function adicionarParticipantes(c: Combate, tokenIds: string[]): Combate 
     ...foto.participantes,
     ...novos.map((tokenId) => ({ tokenId, grupo: "ameacas" as Grupo, agiu: false })),
   ].slice(0, MAX_PARTICIPANTES);
+  // Contagem de Ameaças é só do mestre (revisão P0 3): entrada
+  // pública com o número vazava quantas ameaças entraram.
   return transitar(c, foto, `${novos.length} token(s) entraram como Ameaças`,
-    undefined, recomecando);
+    undefined, recomecando, { soMestre: true });
 }
 
 /**
@@ -633,7 +649,10 @@ function corrigirDetentor(foto: FotoCombate): string {
 }
 
 /** Mover de grupo mantém o "já agiu" da rodada (decisão do usuário). */
-export function moverParticipante(c: Combate, tokenId: string, grupo: Grupo): Combate | null {
+export function moverParticipante(
+  c: Combate, tokenId: string, grupo: Grupo,
+  opcoesLog: OpcoesLogTransicao = {},
+): Combate | null {
   const atual = participanteDe(c, tokenId);
   if (!atual || atual.grupo === grupo) return null;
   const foto = fotoDe(c);
@@ -641,17 +660,21 @@ export function moverParticipante(c: Combate, tokenId: string, grupo: Grupo): Co
     p.tokenId === tokenId ? { ...p, grupo } : p);
   if (foto.agindoId === tokenId && grupo !== foto.detentor) foto.agindoId = null;
   const nota = corrigirDetentor(foto);
-  return transitar(c, foto, `Token movido para ${rotuloGrupo(grupo)}${nota}`);
+  return transitar(c, foto, `Token movido para ${rotuloGrupo(grupo)}${nota}`,
+    undefined, false, opcoesLog);
 }
 
-export function removerParticipantes(c: Combate, tokenIds: string[]): Combate | null {
+export function removerParticipantes(
+  c: Combate, tokenIds: string[], opcoesLog: OpcoesLogTransicao = {},
+): Combate | null {
   const ids = new Set(tokenIds);
   if (!c.participantes.some((p) => ids.has(p.tokenId))) return null;
   const foto = fotoDe(c);
   foto.participantes = foto.participantes.filter((p) => !ids.has(p.tokenId));
   if (foto.agindoId && ids.has(foto.agindoId)) foto.agindoId = null;
   const nota = corrigirDetentor(foto);
-  return transitar(c, foto, `Participante removido da iniciativa${nota}`);
+  return transitar(c, foto, `Participante removido da iniciativa${nota}`,
+    undefined, false, opcoesLog);
 }
 
 /** Preparar ≠ iniciar: luzes só nascem aqui, com detentor explícito. */
@@ -828,6 +851,7 @@ export function concluirTurno(
   modo?: ModoConcluir,
   nome = "Token",
   folegoAntes?: FolegoAntes | null,
+  opcoesLog: OpcoesLogTransicao = {},
 ): Combate | null {
   if (c.fase !== "combate" || !c.detentor) return null;
   const atual = participanteDe(c, tokenId);
@@ -849,20 +873,34 @@ export function concluirTurno(
     foto.detentor = foto.participantes.some((p) => p.grupo === desejado)
       ? desejado
       : outroGrupo(desejado);
+    // Ameaça/oculto (revisão P0 3): público sem o nome, detalhe
+    // com nome só na entrada [mestre] — marcar na ORIGEM, sem
+    // depender de filtro por substring do nome atual.
+    const detalheRodada =
+      `Rodada ${foto.rodada} — ${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor)}`;
     return transitar(c, foto,
-      `Rodada ${foto.rodada} — ${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor)}`,
-      folegoAntes);
+      opcoesLog.soMestre
+        ? `Rodada ${foto.rodada} — turno concluído; iniciativa com ${rotuloGrupo(foto.detentor)}`
+        : detalheRodada,
+      folegoAntes, false,
+      opcoesLog.soMestre ? { entradaMestre: detalheRodada } : {});
   }
 
   foto.detentor = desejado;
   const nota = corrigirDetentor(foto);
   // Com nota, ela já diz com quem ficou a iniciativa ("sem elegíveis,
   // iniciativa com X"): repetir a frase aqui duplicava no log.
+  const detalhe = nota
+    ? `${nome} ${verbo}${nota}`
+    : `${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor ?? desejado)}`;
   return transitar(c, foto,
-    nota
-      ? `${nome} ${verbo}${nota}`
-      : `${nome} ${verbo}; iniciativa com ${rotuloGrupo(foto.detentor ?? desejado)}`,
-    folegoAntes);
+    opcoesLog.soMestre
+      ? (nota
+          ? `Turno concluído${nota}`
+          : `Turno concluído; iniciativa com ${rotuloGrupo(foto.detentor ?? desejado)}`)
+      : detalhe,
+    folegoAntes, false,
+    opcoesLog.soMestre ? { entradaMestre: detalhe } : {});
 }
 
 /** Voltar turno desfaz a última transição, inclusive a virada de rodada. */
@@ -929,17 +967,29 @@ export function prepararParticipantes(
     foto.participantes = [...foto.participantes, ...faltantes]
       .slice(0, MAX_PARTICIPANTES);
     const nota = corrigirDetentor(foto);
+    const aliadosFaltantes =
+      faltantes.filter((p) => p.grupo === "aliados").length;
+    // Público só conta Aliados; total/Ameaças vão na [mestre].
     return transitar(c, foto,
-      `${faltantes.length} token(s) readicionado(s) à iniciativa${nota}`);
+      aliadosFaltantes
+        ? `${aliadosFaltantes} Aliado(s) readicionado(s) à iniciativa${nota}`
+        : `Tokens readicionados à iniciativa${nota}`,
+      undefined, false,
+      { entradaMestre:
+          `${faltantes.length} token(s) readicionado(s) à iniciativa${nota}` });
   }
   const aliados = participantes.filter((p) => p.grupo === "aliados").length;
   const foto: FotoCombate = {
     fase: "preparando", rodada: 1, detentor: null, agindoId: null, testesTurno: null, participantes,
     logMesaId: c.logMesaId, logSessaoId: c.logSessaoId,
   };
+  // Contagem de Ameaças (inclusive ocultas) só na entrada
+  // [mestre] (revisão P0 3); público vê só os Aliados.
   return transitar(c, foto,
-    `Preparado: ${aliados} Aliado(s), ${participantes.length - aliados} Ameaça(s)`,
-    undefined, true);
+    `Preparado: ${aliados} Aliado(s)`,
+    undefined, true,
+    { entradaMestre:
+        `Preparado: ${aliados} Aliado(s), ${participantes.length - aliados} Ameaça(s)` });
 }
 
 /**

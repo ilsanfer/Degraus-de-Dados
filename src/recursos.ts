@@ -19,7 +19,9 @@ export type Recurso = "pv" | "pm" | "pa" | "par";
 const MAX: Record<Recurso, keyof Recursos> = { pv: "pvMax", pm: "pmMax", pa: "paMax", par: "parMax" };
 
 const clamp = (v: number, max: number) =>
-  Number.isFinite(v) ? Math.max(0, Math.min(max, Math.round(v))) : 0;
+  v === Infinity ? max
+    : v === -Infinity || Number.isNaN(v) ? 0
+    : Math.max(0, Math.min(max, Math.round(v)));
 
 /** Teto defensivo: metadado corrompido/ficha futura não pode gerar
  *  milhares de pips/itens na reconciliação. Bem acima de qualquer uso real. */
@@ -38,7 +40,21 @@ export function normalizar(r: Partial<Recursos> | undefined): Recursos {
     base[k] = clamp(Number(base[k]) || 0, base[maxKey] as number);
   }
   if (typeof base.donoId !== "string" || !base.donoId) base.donoId = null;
+  else base.donoId = base.donoId.slice(0, 200);
   return base;
+}
+
+/**
+ * Recursos a partir dos metadados crus do token (antes duplicado
+ * em combate.ts e bandeiras.ts — revisão, sujeira 4). Fica aqui,
+ * sem SDK, para as bandeiras não importarem combate/ficha.
+ */
+export function recursosDosMetadados(
+  metadados: Record<string, unknown> | undefined,
+  chaveRecursos: string,
+): Recursos | null {
+  const bruto = metadados?.[chaveRecursos] as Partial<Recursos> | undefined;
+  return bruto ? normalizar(bruto) : null;
 }
 
 /**
@@ -50,7 +66,9 @@ export function normalizar(r: Partial<Recursos> | undefined): Recursos {
  */
 export function aplicarEntrada(r: Recursos, recurso: Recurso, entrada: string): Recursos | null {
   const texto = entrada.trim().replace(/\s+/g, "");
-  if (!texto) return null;
+  // Dígitos demais virariam Infinity e o clamp zerava o recurso
+  // em vez de recusar a entrada (revisão P2 33).
+  if (!texto || texto.length > 12) return null;
   const maxKey = MAX[recurso];
   const fracao = texto.match(/^(-?\d+)\/(\d+)$/);
   if (fracao) {

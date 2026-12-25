@@ -203,6 +203,40 @@ export function maximizarDano(dados: DadoRolado[], emArea: boolean) {
     jaMaximo: finalAntes >= maximo };
 }
 
+/**
+ * Valida macro vindo de broadcast (revisão P0 7/P2 33): forma e
+ * números conferidos — quantidade NaN virava log "restam NaN",
+ * dado fora dos degraus ou quantidade gigante travava a mesa.
+ * Devolve macro limpo ou null.
+ */
+export function macroValido(bruto: unknown): Macro | null {
+  if (!bruto || typeof bruto !== "object") return null;
+  const m = bruto as Partial<Macro>;
+  if (m.tipo === "pm") {
+    const quantidade = Number(m.quantidade ?? 1);
+    if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 99) {
+      return null;
+    }
+    return { tipo: "pm", quantidade };
+  }
+  if (m.tipo === "teste") {
+    return m.atributo && ATRIBUTOS.includes(m.atributo)
+      ? { tipo: "teste", atributo: m.atributo } : null;
+  }
+  if (m.tipo === "dano" || m.tipo === "comum") {
+    const faces = facesValida(Number(m.faces));
+    const dados = Number(m.dados ?? 1);
+    if (!faces || !Number.isInteger(dados) || dados < 1 || dados > 12) {
+      return null;
+    }
+    if (m.tipo === "comum") return { tipo: "comum", faces, dados };
+    const ligacao = m.ligacao === "falha" || m.ligacao === "falha-critica"
+      ? m.ligacao : undefined;
+    return { tipo: "dano", faces, dados, area: m.area === true, ligacao };
+  }
+  return null;
+}
+
 /** Seleção de dados do macro para o popup (ex.: "8:2"). */
 export const selecaoMacro = (macro: Macro): string =>
   macro.faces ? `${macro.faces}:${macro.dados ?? 1}` : "";

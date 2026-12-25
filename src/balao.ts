@@ -2,14 +2,15 @@ import OBR from "@owlbear-rodeo/sdk";
 import "./estilo-mesa.css";
 import { CANAL_UI } from "./constantes";
 import { macrosDoTexto, rotuloMacro, segmentosTalento } from "./macros";
+import { escaparHtml } from "./texto";
 
 /**
  * Balão de talento estilizado (0.0.18): popover HTML ancorado
  * sobre o token (o fundo calcula a posição de tela), persiste
  * até fechar no × — não some sozinho. Chips de macro no corpo
- * do texto são clicáveis aqui e na ficha. O mesmo popover
- * serve à barra de seleção de alvos do teste e à pergunta do
- * crítico (vantagem/desvantagem ou maximizar dano), um modo por vez.
+ * do texto são clicáveis aqui e na ficha. A barra de alvos e a
+ * pergunta do crítico reusam este HTML em popovers próprios
+ * (ids separados no fundo, revisão P0 11), um modo por vez.
  */
 const parametros = new URLSearchParams(location.search);
 const modo = parametros.get("modo") ?? "balao";
@@ -18,9 +19,7 @@ const titulo = parametros.get("titulo") ?? "Talento";
 const texto = parametros.get("texto") ?? "";
 const app = document.getElementById("app")!;
 
-const escapar = (s: string) => s.replace(/[&<>\"']/g, (c) => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-}[c]!));
+const escapar = escaparHtml;
 
 const enviar = (dados: Record<string, unknown>) =>
   OBR.broadcast.sendMessage(CANAL_UI, dados, { destination: "LOCAL" })
@@ -43,6 +42,7 @@ function desenharBalao() {
     void enviar({ tipo: "balao-fechar", tokenId }));
   app.querySelectorAll<HTMLButtonElement>("[data-macro]").forEach((b) =>
     b.addEventListener("click", () => {
+      b.disabled = true; // clique duplo não executa 2x (P0 7)
       const indice = Number(b.dataset.macro);
       void enviar({
         tipo: "macro-executar", tokenId, macro: macros[indice],
@@ -69,8 +69,11 @@ function desenharAlvos() {
   </div>`;
   app.querySelector("[data-cancelar]")?.addEventListener("click", () =>
     void enviar({ tipo: "macro-alvos-cancelar" }));
-  app.querySelector("[data-resolver]")?.addEventListener("click", () =>
-    void enviar({ tipo: "macro-alvos-resolver" }));
+  app.querySelector<HTMLButtonElement>("[data-resolver]")
+    ?.addEventListener("click", (e) => {
+      (e.currentTarget as HTMLButtonElement).disabled = true;
+      void enviar({ tipo: "macro-alvos-resolver" });
+    });
 }
 
 function desenharCritico() {
@@ -86,12 +89,17 @@ function desenharCritico() {
         ? `<button data-escolha="vantagem">⭐ Vantagem</button>`
         : `<button data-escolha="desvantagem">🔻 Desvantagem</button>`}
       <button data-escolha="maximizar">💥 Maximizar dano</button>
+      <button data-escolha="cancelar">Cancelar</button>
     </div>
   </div>`;
   app.querySelectorAll<HTMLButtonElement>("[data-escolha]").forEach((b) =>
-    b.addEventListener("click", () =>
+    b.addEventListener("click", () => {
+      // Desabilita todos ao clicar: crítico não resolve 2x (P0 7).
+      app.querySelectorAll<HTMLButtonElement>("[data-escolha]")
+        .forEach((outro) => { outro.disabled = true; });
       void enviar({ tipo: "macro-critico-escolha",
-        escolha: b.dataset.escolha })));
+        escolha: b.dataset.escolha });
+    }));
 }
 
 function desenhar() {

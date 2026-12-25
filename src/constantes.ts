@@ -1,10 +1,11 @@
 /**
- * Degraus de Dados — versão principal. A v0.13.0 adotou o conteúdo
- * do protótipo do rolador (0.0.25-proto): rolador 3D nativo no
- * lugar do Dice+, macros no texto do talento, roda de bandeiras
- * de iniciativa, log flutuante e popup condensado de rolagem.
- * Identidade principal única (sem "(proto rolador)"); as chaves
- * de dados são as mesmas de sempre, então a mesa não perde nada.
+ * Degraus de Dados — versão principal. A v0.13.0 adotou o rolador
+ * 3D nativo, macros no texto do talento, roda de bandeiras de
+ * iniciativa, log flutuante e popup condensado de rolagem.
+ * A v0.13.1 corrige os achados da revisão da v0.13.0 (vazamentos
+ * de Ameaça/oculto, revalidação do popup, reentrância de macros,
+ * reset de cena, teto da ficha e robustez) sem mudar o desenho.
+ * As chaves de dados são as mesmas de sempre: a mesa não perde nada.
  */
 export const ID = "com.degraus-de-dados.recursos";
 export const CHAVE_RECURSOS = `${ID}/recursos`;
@@ -30,7 +31,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.13.0";
+export const VERSAO = "0.13.1";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
@@ -57,9 +58,7 @@ export const ALTURA_BARRA_ACOES = 52;
  * empilhamento, e reabrir o painel no mesmo id depois das barrinhas
  * não bastou. O painel é aberto por último como popover novo, com id
  * rotativo a partir desta base, deixando as barrinhas ATRÁS dele, sem
- * recolhê-las (decisão do usuário; ver src/camada.ts). O log voltou
- * para dentro do painel, colapsado nas opções do plugin (v0.7.0):
- * popup externo poluía a visibilidade.
+ * recolhê-las (decisão do usuário; ver src/camada.ts).
  */
 export const POPOVER_PAINEL = `${ID}/painel`;
 /** Log colapsável flutuante (v0.13.0): popover no
@@ -98,15 +97,16 @@ export const MODAL_MESA = `${ID}/mesa-rolagem`;
  *  todos os menus; abrir fecha painel e editores de quem rola. */
 export const MODAL_POPUP_ROLAGEM = `${ID}/popup-rolagem`;
 /** Balão de talento HTML (0.0.18): persiste até o ×, chips de
- *  macro clicáveis; mesmo popover para alvos do teste e para a
- *  pergunta do crítico. */
+ *  macro clicáveis. Alvos do teste e pergunta do crítico têm
+ *  popovers PRÓPRIOS (v0.13.1): dividir o mesmo id fazia um
+ *  fechar/apagar o outro no meio do fluxo (revisão P0 11). */
 export const POPOVER_BALAO = `${ID}/balao-talento`;
+export const POPOVER_MACRO_ALVOS = `${ID}/macro-alvos`;
+export const POPOVER_MACRO_CRITICO = `${ID}/macro-critico`;
 export const LARGURA_BALAO = 282;
 export const ALTURA_BALAO = 190;
-/** Largura das guias Iniciativa/Dados. Era 213 px (v0.7.0),
- *  mas com a quarta guia os nomes inteiros não cabiam e o Mestre
- *  recusou ícones/reticências (0.0.17): 260 px cabem
- *  Ficha/Iniciativa/Bastidores/Dados com fonte legível. */
+/** Largura da guia Dados (260 px): Ficha/Bastidores expandem
+ *  para LARGURA_PAINEL_FICHA; a iniciativa vive nas bandeiras. */
 export const LARGURA_PAINEL = 260;
 /** Guias Ficha/Bastidores expandem o painel (desenho v9 aprovado). */
 export const LARGURA_PAINEL_FICHA = 400;

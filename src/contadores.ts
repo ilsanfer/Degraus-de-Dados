@@ -7,8 +7,8 @@
  * PC do Mestre em vez de chute. Custo: um incremento e duas somas
  * por chamada, sem temporizador, sem escrita, sem rede.
  *
- * Como ler: no painel, ☰ Opções do plugin mostra a linha de
- * contadores do painel; no console do navegador (F12), chamar
+ * Como ler: nas bandeiras da iniciativa, ☰ Opções mostra os
+ * contadores; no console do navegador (F12), chamar
  * `degrausContadores()` em qualquer contexto do plugin devolve o
  * texto do contexto. Cada contexto (fundo/painel/editor) tem os
  * seus — são iframes separados.

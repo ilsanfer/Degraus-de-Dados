@@ -1,12 +1,18 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { CHAVE_FICHA, CHAVE_INICIATIVA, CHAVE_RECURSOS } from "./constantes";
-import { compactarFicha, normalizarFicha, novoId, podeAcessarFicha, type Ficha } from "./ficha";
+import {
+  compactarFicha, normalizarFicha, novoId, podeAcessarFicha,
+  prepararFichaParaGravar, tipoFichaCru, type Ficha,
+} from "./ficha";
 import {
   concluirTurno, normalizarCombate, novoIdLog, prepararParticipantes, serializarCombate,
   voltarTurno, type Combate, type FolegoAntes, type Grupo, type ModoConcluir,
   type QuemComanda,
 } from "./iniciativa";
-import { PADRAO, normalizar, podeEditar, restaurarFolego, type Recursos } from "./recursos";
+import {
+  PADRAO, normalizar, podeEditar, recursosDosMetadados, restaurarFolego,
+  type Recursos,
+} from "./recursos";
 
 /**
  * Armazenamento da iniciativa: metadados da CENA, como string JSON
@@ -85,15 +91,14 @@ export async function tokensDaCena(): Promise<Map<string, Item>> {
 }
 
 export function recursosDoToken(token: Item | undefined): Recursos | null {
-  const bruto = token?.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined;
-  return bruto ? normalizar(bruto) : null;
+  return recursosDosMetadados(token?.metadata, CHAVE_RECURSOS);
 }
 
 /**
- * Edição de recursos pela iniciativa (v0.7.0): mesma fonte do token/
- * ficha, mutação sobre o estado relido na escrita e permissão
- * revalidada sobre ele (mestre todos; jogador só o próprio token).
- * Retorna false se a escrita foi recusada.
+ * Edição de recursos do token: mesma fonte da ficha/barrinhas,
+ * mutação sobre o estado relido na escrita e permissão revalidada
+ * sobre ele (mestre todos; jogador só o próprio token visível e
+ * que não seja Ameaça — revisão P0 1/5). Retorna false se recusada.
  */
 export async function editarRecursosToken(
   tokenId: string,
@@ -106,6 +111,9 @@ export async function editarRecursosToken(
       const atual = normalizar(
         item.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
       if (!podeEditar(atual, quem)) return;
+      if (quem.papel !== "GM"
+          && (!item.visible
+            || tipoFichaCru(item.metadata[CHAVE_FICHA]) === "ameaca")) return;
       item.metadata[CHAVE_RECURSOS] = normalizar(mutacao(atual));
       aplicado = true;
     }
@@ -128,34 +136,41 @@ export async function editarFichaToken(
   mutacao: (ficha: Ficha | null, recursos: Recursos) =>
     { ficha: Ficha; recursos?: Recursos; nome?: string } | null,
   quem: QuemComanda,
-): Promise<boolean> {
+): Promise<{ ok: boolean; truncou: boolean }> {
   let aplicado = false;
+  let truncou = false;
   await OBR.scene.items.updateItems<Item>([tokenId], (itens) => {
     for (const item of itens) {
       const recursos = normalizar(
         item.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
-      if (!podeAcessarFicha(item, recursos.donoId, quem)) return;
-      const resultado = mutacao(normalizarFicha(item.metadata[CHAVE_FICHA]), recursos);
+      const fichaAtual = normalizarFicha(item.metadata[CHAVE_FICHA]);
+      if (!podeAcessarFicha(item, recursos.donoId, quem,
+        fichaAtual?.tipo ?? null)) return;
+      const resultado = mutacao(fichaAtual, recursos);
       if (!resultado) return;
       // Identidade da ficha (v0.10.0): nasce com id e o token onde
       // nasceu gravados — é o que permite detectar a cópia feita
       // pelo duplicar nativo e distinguir original de duplicata.
       if (!resultado.ficha.id) resultado.ficha.id = novoId("ficha");
       if (!resultado.ficha.tokenId) resultado.ficha.tokenId = item.id;
-      // Compacta ao gravar (P9): leitura normaliza e repõe padrões.
-      item.metadata[CHAVE_FICHA] = compactarFicha(resultado.ficha);
+      // Teto na escrita (P1 19): normaliza/trunca antes de gravar;
+      // compacta (P9): leitura normaliza e repõe padrões.
+      const preparada = prepararFichaParaGravar(resultado.ficha);
+      if (!preparada) return;
+      truncou = preparada.truncou;
+      item.metadata[CHAVE_FICHA] = compactarFicha(preparada.ficha);
       if (resultado.recursos) {
         item.metadata[CHAVE_RECURSOS] = normalizar(resultado.recursos);
       } else if (!item.metadata[CHAVE_RECURSOS]) {
         item.metadata[CHAVE_RECURSOS] = recursos;
       }
       if (resultado.nome !== undefined && resultado.nome.trim()) {
-        item.name = resultado.nome.trim();
+        item.name = resultado.nome.trim().slice(0, 200);
       }
       aplicado = true;
     }
   });
-  return aplicado;
+  return { ok: aplicado, truncou };
 }
 
 async function gravarRecursos(tokenId: string, mutacao: (r: Recursos) => Recursos) {
@@ -180,8 +195,13 @@ export async function concluirComFolego(
 ): Promise<Combate | null> {
   const [token] = await OBR.scene.items.getItems<Item>([tokenId]);
   const antes = recursosDoToken(token) ?? { ...PADRAO };
+  // Nome e privacidade do estado FRESCO (revisão P0 3): Ameaça/
+  // oculto conclui sem o nome na entrada pública do log.
+  const soMestre = !!token && (!token.visible
+    || tipoFichaCru(token.metadata[CHAVE_FICHA]) === "ameaca");
   const novo = await atualizarCombate((atual) => concluirTurno(
-    atual, tokenId, modo, nome, { tokenId, pa: antes.pa, par: antes.par }));
+    atual, tokenId, modo, token?.name || nome,
+    { tokenId, pa: antes.pa, par: antes.par }, { soMestre }));
   if (!novo) return null;
   await gravarRecursos(tokenId, restaurarFolego).catch((erro) => {
     // Turno e recursos são escritas separadas no SDK: se esta falhar,
@@ -224,8 +244,10 @@ export async function prepararCena(): Promise<Combate | null> {
   // Em combate, Preparar também funciona: readiciona quem voltou a
   // ser Character e ficou fora, sem reiniciar/reclassificar quem já
   // estava (máquina de estados preserva o combate em andamento).
+  // Sem catch virando [] (revisão P2 27): lista de jogadores que
+  // falha classificaria Aliados como Ameaças; melhor abortar.
   const [todosTokens, jogadores, quem] = await Promise.all([
-    tokensDaCena(), OBR.party.getPlayers().catch(() => []), quemAtual(),
+    tokensDaCena(), OBR.party.getPlayers(), quemAtual(),
   ]);
   const tokens = new Map([...todosTokens]
     .filter(([, token]) => token.layer === "CHARACTER"));
@@ -259,8 +281,15 @@ export async function prepararCena(): Promise<Combate | null> {
     entradas.map((e) => e.tokenId), (itens) => {
       for (const item of itens) {
         const atual = recursosDoToken(item);
+        // Ameaça não tem dono jogador (revisão P0 5): limpa dono
+        // herdado de quando o token era do jogador.
+        const ehAmeaca =
+          tipoFichaCru(item.metadata[CHAVE_FICHA]) === "ameaca";
         if (!atual) {
-          item.metadata[CHAVE_RECURSOS] = { ...PADRAO, donoId: donos.get(item.id) ?? null };
+          item.metadata[CHAVE_RECURSOS] = { ...PADRAO,
+            donoId: ehAmeaca ? null : donos.get(item.id) ?? null };
+        } else if (ehAmeaca && atual.donoId && !mestres.has(atual.donoId)) {
+          item.metadata[CHAVE_RECURSOS] = { ...atual, donoId: null };
         } else if (!atual.donoId && donos.has(item.id)) {
           item.metadata[CHAVE_RECURSOS] = { ...atual, donoId: donos.get(item.id)! };
         }

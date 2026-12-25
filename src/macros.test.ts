@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   danoParaGrau, danoParaMaximizar, danosLigadosAoTeste, ehCritico,
+  macroValido,
   estadoDoCritico, grauMacro, macrosDoTexto, maximizarDano,
   rotuloMacro, segmentosTalento, textoMacro,
 } from "./macros";
@@ -93,5 +94,26 @@ describe("macros no texto do talento (0.0.18)", () => {
       [{ faces: 8, valor: 2 }, { faces: 8, valor: 5 }], true);
     expect(dois.finalAntes).toBe(7);
     expect(dois.final).toBe(16);
+  });
+});
+
+describe("v0.13.1: macro validado na origem (P2 33)", () => {
+  it("recusa PM NaN/0/100, atributo e faces inválidos", () => {
+    expect(macroValido({ tipo: "pm", quantidade: NaN })).toBeNull();
+    expect(macroValido({ tipo: "pm", quantidade: 0 })).toBeNull();
+    expect(macroValido({ tipo: "pm", quantidade: 100 })).toBeNull();
+    expect(macroValido({ tipo: "teste", atributo: "XXX" })).toBeNull();
+    expect(macroValido({ tipo: "dano", faces: 20, dados: 1 })).toBeNull();
+    expect(macroValido({ tipo: "dano", faces: 8, dados: 13 })).toBeNull();
+    expect(macroValido({ tipo: "dano", faces: 8, dados: 0 })).toBeNull();
+    expect(macroValido(null)).toBeNull();
+  });
+  it("aceita válidos e limpa ligação desconhecida", () => {
+    expect(macroValido({ tipo: "pm", quantidade: 2 }))
+      .toEqual({ tipo: "pm", quantidade: 2 });
+    expect(macroValido({ tipo: "teste", atributo: "DES" }))
+      .toEqual({ tipo: "teste", atributo: "DES" });
+    expect(macroValido({ tipo: "dano", faces: 8, dados: 2,
+      ligacao: "qualquer" })?.ligacao).toBeUndefined();
   });
 });

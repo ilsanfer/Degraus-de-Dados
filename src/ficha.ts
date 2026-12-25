@@ -102,8 +102,24 @@ const inteiro = (v: unknown, padrao: number, min: number, max: number) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : padrao;
 };
-const texto = (v: unknown, padrao = "") =>
-  typeof v === "string" ? v.slice(0, 4000) : padrao;
+const texto = (v: unknown, padrao = "", teto = MAX_TEXTO_LONGO) =>
+  typeof v === "string" ? v.slice(0, teto) : padrao;
+
+/**
+ * Tetos da ficha gravada (revisão P1 19): a ficha viaja inteira
+ * em metadata para todos os clientes; sem teto na ESCRITA, colar
+ * megabytes num talento gravava megabytes para todos. Os tetos
+ * valem na leitura (normalizarFicha) E na escrita
+ * (prepararFichaParaGravar, em combate.ts), os campos têm
+ * maxlength na interface e o "+" bloqueia no limite da lista.
+ */
+export const MAX_TALENTOS = 60;
+export const MAX_EQUIPAMENTOS = 120;
+export const MAX_NOTAS = 120;
+export const MAX_TEXTO_CURTO = 200;
+export const MAX_TEXTO_LONGO = 4000;
+/** Teto total do JSON compactado gravado (bytes aprox.). */
+export const MAX_BYTES_FICHA = 512 * 1024;
 
 /**
  * Notas: lista atual ou texto único antigo (pré-v0.10.0). Texto
@@ -117,9 +133,9 @@ export function normalizarNotas(bruto: unknown): Nota[] {
       : [];
   }
   if (!Array.isArray(bruto)) return [];
-  return bruto.slice(0, 120).map((n) => ({
-    id: texto(n?.id) || novoId("nota"),
-    titulo: texto(n?.titulo), texto: texto(n?.texto),
+  return bruto.slice(0, MAX_NOTAS).map((n) => ({
+    id: texto(n?.id, "", MAX_TEXTO_CURTO) || novoId("nota"),
+    titulo: texto(n?.titulo, "", MAX_TEXTO_CURTO), texto: texto(n?.texto),
   }));
 }
 
@@ -201,6 +217,65 @@ export function compactarFicha(f: Ficha): Record<string, unknown> {
   return saida;
 }
 
+/**
+ * Prepara a ficha para GRAVAR (revisão P1 19): normaliza (tetos
+ * por campo/lista) e, se o JSON compactado ainda passar do teto
+ * total, trunca os textos longos maiores até caber — devolvendo
+ * `truncou` para a interface avisar, nunca cortar em silêncio.
+ * Ficha inválida devolve null (nada é gravado).
+ */
+export function prepararFichaParaGravar(
+  f: Ficha,
+): { ficha: Ficha; truncou: boolean } | null {
+  const normalizada = normalizarFicha(f);
+  if (!normalizada) return null;
+  // Truncou = alguma lista/texto encolheu na normalização
+  // (comparar JSON inteiro acusaria campo ausente/padrão).
+  let truncou = normalizada.talentos.length < f.talentos.length
+    || normalizada.equipamentos.length < f.equipamentos.length
+    || normalizada.notas.length < f.notas.length
+    || normalizada.ancestralidade.length < f.ancestralidade.length
+    || normalizada.origem.length < f.origem.length
+    || normalizada.profissao.length < f.profissao.length
+    || normalizada.talentos.some((t, i) =>
+      t.nome.length < f.talentos[i].nome.length
+      || t.texto.length < f.talentos[i].texto.length)
+    || normalizada.equipamentos.some((e, i) =>
+      e.nome.length < f.equipamentos[i].nome.length
+      || e.descricao.length < f.equipamentos[i].descricao.length)
+    || normalizada.notas.some((n, i) =>
+      n.titulo.length < f.notas[i].titulo.length
+      || n.texto.length < f.notas[i].texto.length)
+    || (["ancestralidade", "origem", "profissao"] as const).some((k) =>
+      normalizada.rp[k].length < f.rp[k].length);
+  const tamanho = () =>
+    new TextEncoder().encode(JSON.stringify(compactarFicha(normalizada))).length;
+  // Corta sempre o texto longo maior, pela metade do excesso
+  // (no mínimo 1 caractere), até caber — determinístico e rápido.
+  while (tamanho() > MAX_BYTES_FICHA) {
+    const campos: { ler: () => string; gravar: (v: string) => void }[] = [
+      ...normalizada.talentos.map((t) => ({
+        ler: () => t.texto, gravar: (v: string) => { t.texto = v; } })),
+      ...normalizada.equipamentos.map((e) => ({
+        ler: () => e.descricao, gravar: (v: string) => { e.descricao = v; } })),
+      ...normalizada.notas.map((n) => ({
+        ler: () => n.texto, gravar: (v: string) => { n.texto = v; } })),
+      ...(["ancestralidade", "origem", "profissao"] as const).map((k) => ({
+        ler: () => normalizada.rp[k],
+        gravar: (v: string) => { normalizada.rp[k] = v; } })),
+    ];
+    const maior = campos.reduce((a, b) =>
+      b.ler().length > a.ler().length ? b : a, campos[0]);
+    if (!maior || maior.ler().length === 0) break;
+    const excesso = tamanho() - MAX_BYTES_FICHA;
+    const corte = Math.max(1, Math.min(maior.ler().length,
+      Math.ceil(excesso / 2)));
+    maior.gravar(maior.ler().slice(0, maior.ler().length - corte));
+    truncou = true;
+  }
+  return { ficha: normalizada, truncou };
+}
+
 /** Normaliza ficha lida dos metadados; null se não há ficha válida. */
 export function normalizarFicha(bruto: unknown): Ficha | null {
   if (!bruto || typeof bruto !== "object") return null;
@@ -216,28 +291,30 @@ export function normalizarFicha(bruto: unknown): Ficha | null {
   }
   return {
     versao: 1,
-    id: texto(f.id),
-    tokenId: texto(f.tokenId),
+    id: texto(f.id, "", MAX_TEXTO_CURTO),
+    tokenId: texto(f.tokenId, "", MAX_TEXTO_CURTO),
     tipo: f.tipo,
     categoria: f.tipo === "ameaca"
       && ["lacaio", "comum", "elite", "chefe"].includes(f.categoria ?? "")
       ? f.categoria! : f.tipo === "ameaca" ? "comum" : null,
     nivel: inteiro(f.nivel, 1, 1, 12),
     xp: inteiro(f.xp, 0, 0, 999),
-    ancestralidade: texto(f.ancestralidade),
-    origem: texto(f.origem),
-    profissao: texto(f.profissao),
+    ancestralidade: texto(f.ancestralidade, "", MAX_TEXTO_CURTO),
+    origem: texto(f.origem, "", MAX_TEXTO_CURTO),
+    profissao: texto(f.profissao, "", MAX_TEXTO_CURTO),
     atributos,
     exaustao: inteiro(f.exaustao, 0, 0, 99),
     vantagem: f.vantagem === true && f.desvantagem !== true,
     desvantagem: f.desvantagem === true,
-    talentos: Array.isArray(f.talentos) ? f.talentos.slice(0, 60).map((t) => ({
-      id: texto(t?.id) || novoId("talento"),
-      nome: texto(t?.nome), texto: texto(t?.texto),
-    })) : [],
+    talentos: Array.isArray(f.talentos)
+      ? f.talentos.slice(0, MAX_TALENTOS).map((t) => ({
+        id: texto(t?.id, "", MAX_TEXTO_CURTO) || novoId("talento"),
+        nome: texto(t?.nome, "", MAX_TEXTO_CURTO), texto: texto(t?.texto),
+      })) : [],
     equipamentos: Array.isArray(f.equipamentos)
-      ? f.equipamentos.slice(0, 120).map((e) => ({
-        id: texto(e?.id) || novoId("equipamento"), nome: texto(e?.nome),
+      ? f.equipamentos.slice(0, MAX_EQUIPAMENTOS).map((e) => ({
+        id: texto(e?.id, "", MAX_TEXTO_CURTO) || novoId("equipamento"),
+        nome: texto(e?.nome, "", MAX_TEXTO_CURTO),
         descricao: texto(e?.descricao),
       })) : [],
     riquezas,
@@ -457,16 +534,34 @@ export interface QuemAcessa { id: string; papel: "GM" | "PLAYER" }
  * dele (dono nos recursos ou criador do token sem dono definido).
  * Token oculto nunca aparece para jogador, nem o próprio — oculto é
  * ferramenta do mestre, como já vale na iniciativa.
+ * Ficha de AMEAÇA é só do mestre (revisão P0 5): dono/criador
+ * jogador NÃO acessa, mesmo que o token já tenha sido dele —
+ * recursos/talentos de ameaça não vazam por essa porta.
  */
 export function podeAcessarFicha(
   token: { visible: boolean; createdUserId: string },
   donoId: string | null,
   quem: QuemAcessa,
+  tipoFicha?: TipoFicha | null,
 ): boolean {
   if (quem.papel === "GM") return true;
   if (!token.visible) return false;
+  if (tipoFicha === "ameaca") return false;
   if (donoId !== null) return donoId === quem.id;
   return token.createdUserId === quem.id;
+}
+
+/**
+ * Quem pode CRIAR cada ficha (revisão P0 4): jogador cria só
+ * Jogador N1 no próprio token; tipo Ameaça, categoria e N>1 são
+ * só do mestre. Revalidado no handler de criar, não só na tela.
+ */
+export function criacaoPermitidaParaPapel(
+  escolhas: Pick<EscolhasCriacao, "tipo" | "nivel">,
+  papel: "GM" | "PLAYER",
+): boolean {
+  if (papel === "GM") return true;
+  return escolhas.tipo === "jogador" && escolhas.nivel === 1;
 }
 
 /** Ficha segue a seleção (0.0.11): selecionar UM token acessível

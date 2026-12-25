@@ -9,21 +9,23 @@ import {
 } from "./reconciliacao";
 import {
   PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
-  podeEditar, type Recursos, type Recurso,
+  type Recursos, type Recurso,
 } from "./recursos";
 import {
-  participanteDe, registrarLog, rotuloGrupo, type Combate,
+  participanteDe, rotuloGrupo, type Combate,
 } from "./iniciativa";
 import {
-  atualizarCombate, donoIdDoToken, editarFichaToken,
+  donoIdDoToken, editarFichaToken,
   editarRecursosToken, fichaDoToken, lerCombate,
   quemAtual, recursosDoToken, tokensDaCena,
 } from "./combate";
 import {
   ANCESTRALIDADES, ATRIBUTOS, ATRIBUTO_RESTRITO, CATEGORIAS_RIQUEZA,
   DADOS_RIQUEZA, KITS_INICIAIS, ORIGENS, PROFISSOES, ROTULO_CATEGORIA,
-  atributosCriacaoValidos, atributosParesAte,
-  cdAtributo, fichaDaCriacao, nivelParAoSubir, novoId, podeAcessarFicha,
+  MAX_EQUIPAMENTOS, MAX_NOTAS, MAX_TALENTOS, MAX_TEXTO_CURTO,
+  MAX_TEXTO_LONGO, atributosCriacaoValidos, atributosParesAte,
+  cdAtributo, criacaoPermitidaParaPapel, fichaDaCriacao,
+  nivelParAoSubir, novoId, podeAcessarFicha,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   tokenFichaSeguindoSelecao,
   pontosEvolucaoCriacao, recursosDaCriacao, somaAtributos, subirNivel,
@@ -44,6 +46,7 @@ import {
   macrosDoTexto, rotuloMacro, segmentosTalento, textoMacro,
   type Macro,
 } from "./macros";
+import { escaparHtml } from "./texto";
 
 /**
  * Painel do plugin (popover customizado hidePaper aberto pelo fundo
@@ -74,6 +77,9 @@ let guiaAtual: Guia = (["ficha", "bastidores", "dados"] as Guia[])
   .includes(parametrosPainel.get("guia") as Guia)
   ? parametrosPainel.get("guia") as Guia : "ficha";
 let tokenFichaId: string | null = parametrosPainel.get("token") || null;
+/** Instância deste iframe (revisão P2 26): aviso de altura de
+ *  painel antigo não aplica no painel novo. */
+const instanciaPainel = parametrosPainel.get("instancia") || "";
 
 // Casca fixa: barra de guias + um container por guia. Render inicial
 // imediato para o popover não nascer vazio (bug do teste v0.5.0).
@@ -145,24 +151,20 @@ function pedirAlturaDoConteudo(rolarListaAoFim = false) {
     ultimaAlturaPedida = altura;
     OBR.broadcast.sendMessage(CANAL_UI,
       { tipo: "painel-altura", altura, guia: guiaAtual, token: tokenFichaId,
-        },
+        instancia: instanciaPainel },
       { destination: "LOCAL" })
       .catch(() => undefined);
   });
 }
 let geracaoDesenho = 0;
-function escapar(texto: string) {
-  return texto.replace(/[&<>\"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '\"': "&quot;", "'": "&#39;",
-  }[c]!));
-}
+const escapar = escaparHtml;
 
 function retrato(token: Item | undefined, nome: string) {
   const url = token && token.type === "IMAGE"
     ? (token as Item & { image?: { url?: string } }).image?.url
     : undefined;
   // decoding async (v0.11.2): decodificar retrato na thread
-  // principal disputava com a rolagem/animação do Dice+.
+  // principal disputava com a rolagem/animação.
   if (url) return `<img class="retrato" src="${escapar(url)}" alt="" loading="eager" decoding="async" />`;
   return `<span class="retrato retrato-letra">${escapar((nome || "?").slice(0, 1).toUpperCase())}</span>`;
 }
@@ -179,7 +181,7 @@ let buscaBastidores = "";
  * leve própria). Rolagem pública é transmitida e os outros
  * clientes assistem na mesa mesmo com o painel fechado.
  * Ameaça/oculto nunca transmite — só quem rolou vê, log
- * só-do-mestre. Sem Dice+, sem espera de rede.
+ * só-do-mestre, sem espera de rede.
  */
 /** Guia Dados (rolagens avulsas, sem macro): aqui o seletor fica
  *  aparente — é a função da guia. Sem bônus de atributo nem CD;
@@ -209,9 +211,11 @@ let quemCache: Quem | null = null;
 async function jogadoresAtuais(): Promise<JogadorPainel[]> {
   if (jogadoresCache) return jogadoresCache;
   const jogadores = await OBR.party.getPlayers().catch(() => []);
-  jogadoresCache = jogadores.map(
+  const lista = jogadores.map(
     (j) => ({ id: j.id, name: j.name, role: j.role }));
-  return jogadoresCache;
+  // Falha/vazio não vira cache (revisão P2 27): próxima leitura tenta.
+  if (lista.length) jogadoresCache = lista;
+  return lista;
 }
 async function quemCacheado(): Promise<Quem> {
   if (quemCache) return quemCache;
@@ -274,7 +278,8 @@ const identidadeCriacaoOk = (c: Criacao) =>
 function tokensAcessiveis(tokens: Map<string, Item>, quem: Quem): Item[] {
   return [...tokens.values()]
     .filter((t) => t.layer === "CHARACTER")
-    .filter((t) => podeAcessarFicha(t, donoIdDoToken(t), quem))
+    .filter((t) => podeAcessarFicha(
+      t, donoIdDoToken(t), quem, fichaDoToken(t)?.tipo ?? null))
     .sort((a, b) => (a.name || "").localeCompare(b.name || "", "pt-BR"));
 }
 
@@ -297,12 +302,18 @@ function seletorIdentidade(
   </select>
   ${valor === "Personalizada…"
     ? `<input class="ficha-campo" data-identidade-custom="${id}"
+        maxlength="${MAX_TEXTO_CURTO}"
         placeholder="Escreva a sua opção" value="${escapar(custom)}" />` : ""}`;
 }
 
-function desenharCriacao(token: Item) {
+function desenharCriacao(token: Item, quem: Quem) {
   if (!criacao || criacao.tokenId !== token.id) criacao = novaCriacao(token.id);
   const c = criacao;
+  // Jogador só cria Jogador N1 (revisão P0 4): sem botão Ameaça,
+  // e o estado é forçado mesmo se veio de uma abertura do mestre.
+  if (quem.papel !== "GM" && (c.tipo !== "jogador" || c.nivel !== 1)) {
+    c.tipo = "jogador"; c.nivel = 1; c.passo = Math.min(c.passo, 4);
+  }
   const passos = c.tipo === "ameaca" && c.nivel > 1 ? 5 : 4;
   const barraPassos = `<div class="criacao-passos">${Array.from(
     { length: passos }, (_, i) =>
@@ -313,8 +324,12 @@ function desenharCriacao(token: Item) {
     <p class="ficha-dica">Primeira pergunta da criação de ${escapar(token.name || "token")}.</p>
     <div class="escolha-2">
       <button data-criacao-tipo="jogador" class="${c.tipo === "jogador" ? "sel" : ""}">Jogador</button>
-      <button data-criacao-tipo="ameaca" class="${c.tipo === "ameaca" ? "sel" : ""}">Ameaça</button>
+      ${quem.papel === "GM"
+        ? `<button data-criacao-tipo="ameaca" class="${c.tipo === "ameaca" ? "sel" : ""}">Ameaça</button>`
+        : ""}
     </div>
+    ${quem.papel !== "GM"
+      ? `<p class="ficha-dica">Ameaças são criadas pelo mestre.</p>` : ""}
     ${c.tipo === "ameaca" ? `
     <label class="ficha-rotulo">Categoria</label>
     <div class="escolha-4">${(["lacaio", "comum", "elite", "chefe"] as CategoriaAmeaca[])
@@ -459,48 +474,53 @@ function recursosFichaHtml(tokenId: string, r: Recursos, editavel: boolean) {
 
 /** Chips de macro no corpo do texto (0.0.18): clicáveis na ficha
  *  e no balão; o marcador legível continua no texto editável. */
-function chipsTalentoHtml(texto: string, talentoIndice: number) {
+function chipsTalentoHtml(texto: string, talentoId: string) {
   const segmentos = segmentosTalento(texto);
   if (!segmentos.some((seg) => seg.tipo === "macro")) return "";
   return `<div class="talento-texto-macros">${segmentos.map((seg) =>
     seg.tipo === "texto" ? escapar(seg.texto)
       : `<button class="macro-chip macro-${seg.macro.tipo}"
-          data-macro-executar="${talentoIndice}:${seg.indice}"
+          data-macro-executar="${talentoId}:${seg.indice}"
           title="Executar macro">${escapar(rotuloMacro(seg.macro))}</button>`
   ).join("")}</div>`;
 }
 
 function talentosHtml(ficha: Ficha, editavel: boolean) {
   const dis = editavel ? "" : "disabled";
+  const noLimite = ficha.talentos.length >= MAX_TALENTOS;
   return `<div class="linha-espaco ficha-secao"><strong>Talentos</strong>
-    <button class="iconbtn" data-talento-mais ${dis} aria-label="Acrescentar talento">+</button></div>` +
+    <button class="iconbtn" data-talento-mais ${editavel && !noLimite ? "" : "disabled"}
+      title="${noLimite ? `Limite de ${MAX_TALENTOS} talentos` : "Acrescentar talento"}"
+      aria-label="Acrescentar talento">+</button></div>` +
   ficha.talentos.map((t, i) => `<div class="ficha-cartao">
     <div class="linha-espaco">
-      <input class="ficha-campo" data-talento-nome="${i}" value="${escapar(t.nome)}"
+      <input class="ficha-campo" data-talento-nome="${t.id}" value="${escapar(t.nome)}"
+        maxlength="${MAX_TEXTO_CURTO}"
         placeholder="Nome do talento" ${dis} />
       <span class="tal-tools">
-        <button class="iconbtn" data-talento-mostrar="${i}"
+        <button class="iconbtn" data-talento-mostrar="${t.id}"
           ${t.nome.trim() || t.texto.trim() ? "" : "disabled"}
           title="Mostrar no token (balão de texto) e registrar no log"
           aria-label="Mostrar talento no token">💬</button>
-        <button class="iconbtn" data-talento-cima="${i}" ${i === 0 || !editavel ? "disabled" : ""} aria-label="Mover para cima">↑</button>
-        <button class="iconbtn" data-talento-baixo="${i}" ${i === ficha.talentos.length - 1 || !editavel ? "disabled" : ""} aria-label="Mover para baixo">↓</button>
-        <button class="iconbtn" data-talento-excluir="${i}" ${dis} aria-label="Excluir talento">×</button>
+        <button class="iconbtn" data-talento-cima="${t.id}" ${i === 0 || !editavel ? "disabled" : ""} aria-label="Mover para cima">↑</button>
+        <button class="iconbtn" data-talento-baixo="${t.id}" ${i === ficha.talentos.length - 1 || !editavel ? "disabled" : ""} aria-label="Mover para baixo">↓</button>
+        <button class="iconbtn" data-talento-excluir="${t.id}" ${dis} aria-label="Excluir talento">×</button>
       </span></div>
-    <textarea class="ficha-campo" data-talento-texto="${i}"
+    <textarea class="ficha-campo" data-talento-texto="${t.id}"
+      maxlength="${MAX_TEXTO_LONGO}"
       placeholder="Texto editável do talento" ${dis}>${escapar(t.texto)}</textarea>
-    ${chipsTalentoHtml(t.texto, i)}
+    ${chipsTalentoHtml(t.texto, t.id)}
     <div class="macro-menu">
       <button class="macro-mais" data-macro-menu="${i}" ${dis}>+ Macro</button>
       <span class="macro-opcoes" data-macro-opcoes="${i}" hidden>
         <select data-macro-pm-qtd="${i}" aria-label="Quantidade de PM">
           ${[1, 2, 3, 4, 5].map((q) => `<option value="${q}">${q} PM</option>`).join("")}
         </select>
-        <button data-macro-inserir="${i}:pm" ${dis}>Gastar PM</button>
+        <button data-macro-inserir="${t.id}:${i}:pm" ${dis}>Gastar PM</button>
         <select data-macro-atributo="${i}" aria-label="Atributo do teste">
           ${ATRIBUTOS.map((a) => `<option value="${a}">${a}</option>`).join("")}
         </select>
-        <button data-macro-inserir="${i}:teste" ${dis}>🎯 Teste</button>
+        <button data-macro-inserir="${t.id}:${i}:teste" ${dis}>🎯 Teste</button>
         <select data-macro-dado="${i}" aria-label="Dado do dano/comum">
           ${DEGRAUS.map((d) => `<option value="${d}" ${d === 8 ? "selected" : ""}>d${d}</option>`).join("")}
         </select>
@@ -512,8 +532,8 @@ function talentosHtml(ficha: Ficha, editavel: boolean) {
           <option value="falha">se falhar</option>
           <option value="falha-critica">se falha crítica</option>
         </select>
-        <button data-macro-inserir="${i}:dano" ${dis}>💥 Dano</button>
-        <button data-macro-inserir="${i}:comum" ${dis}>🎲 Comum</button>
+        <button data-macro-inserir="${t.id}:${i}:dano" ${dis}>💥 Dano</button>
+        <button data-macro-inserir="${t.id}:${i}:comum" ${dis}>🎲 Comum</button>
       </span>
     </div>
   </div>`).join("");
@@ -521,13 +541,18 @@ function talentosHtml(ficha: Ficha, editavel: boolean) {
 
 function itensHtml(ficha: Ficha, editavel: boolean) {
   const dis = editavel ? "" : "disabled";
+  const noLimite = ficha.equipamentos.length >= MAX_EQUIPAMENTOS;
   return `<div class="linha-espaco ficha-secao"><strong>Equipamentos</strong>
-    <button class="iconbtn" data-equip-mais ${dis} aria-label="Acrescentar equipamento">+</button></div>` +
-  ficha.equipamentos.map((e, i) => `<div class="ficha-cartao"><div class="linha-espaco">
-    <input class="ficha-campo" data-equip-nome="${i}" value="${escapar(e.nome)}" ${dis} />
-    <button class="iconbtn" data-equip-excluir="${i}" ${dis} aria-label="Excluir equipamento">×</button>
+    <button class="iconbtn" data-equip-mais ${editavel && !noLimite ? "" : "disabled"}
+      title="${noLimite ? `Limite de ${MAX_EQUIPAMENTOS} equipamentos` : "Acrescentar equipamento"}"
+      aria-label="Acrescentar equipamento">+</button></div>` +
+  ficha.equipamentos.map((e) => `<div class="ficha-cartao"><div class="linha-espaco">
+    <input class="ficha-campo" data-equip-nome="${e.id}" value="${escapar(e.nome)}"
+      maxlength="${MAX_TEXTO_CURTO}" ${dis} />
+    <button class="iconbtn" data-equip-excluir="${e.id}" ${dis} aria-label="Excluir equipamento">×</button>
   </div>
-  <textarea class="ficha-campo" data-equip-descricao="${i}"
+  <textarea class="ficha-campo" data-equip-descricao="${e.id}"
+    maxlength="${MAX_TEXTO_LONGO}"
     placeholder="Descrição do equipamento" ${dis}>${escapar(e.descricao)}</textarea>
   </div>`).join("") +
   `<div class="ficha-secao"><strong>Riquezas</strong></div>` +
@@ -544,18 +569,23 @@ function itensHtml(ficha: Ficha, editavel: boolean) {
 
 function notasHtml(ficha: Ficha, editavel: boolean) {
   const dis = editavel ? "" : "disabled";
+  const noLimite = ficha.notas.length >= MAX_NOTAS;
   return `<div class="linha-espaco ficha-secao"><strong>Notas</strong>
-    <button class="iconbtn" data-nota-mais ${dis} aria-label="Acrescentar nota">+</button></div>` +
+    <button class="iconbtn" data-nota-mais ${editavel && !noLimite ? "" : "disabled"}
+      title="${noLimite ? `Limite de ${MAX_NOTAS} notas` : "Acrescentar nota"}"
+      aria-label="Acrescentar nota">+</button></div>` +
   (ficha.notas.length ? ficha.notas.map((n, i) => `<div class="ficha-cartao">
     <div class="linha-espaco">
-      <input class="ficha-campo" data-nota-titulo="${i}" value="${escapar(n.titulo)}"
+      <input class="ficha-campo" data-nota-titulo="${n.id}" value="${escapar(n.titulo)}"
+        maxlength="${MAX_TEXTO_CURTO}"
         placeholder="Título da nota" ${dis} />
       <span class="tal-tools">
-        <button class="iconbtn" data-nota-cima="${i}" ${i === 0 || !editavel ? "disabled" : ""} aria-label="Mover para cima">↑</button>
-        <button class="iconbtn" data-nota-baixo="${i}" ${i === ficha.notas.length - 1 || !editavel ? "disabled" : ""} aria-label="Mover para baixo">↓</button>
-        <button class="iconbtn" data-nota-excluir="${i}" ${dis} aria-label="Excluir nota">×</button>
+        <button class="iconbtn" data-nota-cima="${n.id}" ${i === 0 || !editavel ? "disabled" : ""} aria-label="Mover para cima">↑</button>
+        <button class="iconbtn" data-nota-baixo="${n.id}" ${i === ficha.notas.length - 1 || !editavel ? "disabled" : ""} aria-label="Mover para baixo">↓</button>
+        <button class="iconbtn" data-nota-excluir="${n.id}" ${dis} aria-label="Excluir nota">×</button>
       </span></div>
-    <textarea class="ficha-campo notas" data-nota-texto="${i}"
+    <textarea class="ficha-campo notas" data-nota-texto="${n.id}"
+      maxlength="${MAX_TEXTO_LONGO}"
       placeholder="Texto da nota" ${dis}>${escapar(n.texto)}</textarea>
   </div>`).join("")
   : `<p class="ficha-dica">Nenhuma nota ainda — o + cria a primeira.</p>`);
@@ -590,8 +620,10 @@ function subidaHtml(token: Item, ficha: Ficha) {
     <p class="ficha-dica">FOR/DES rende +1 PV máximo; INT/VON, +1 PM máximo. Teto +4.</p>` : ""}
     <label class="ficha-rotulo">Novo talento</label>
     <input class="ficha-campo" id="subida-talento-nome" placeholder="Nome do talento"
+      maxlength="${MAX_TEXTO_CURTO}"
       value="${escapar(s.talentoNome)}" />
     <textarea class="ficha-campo" id="subida-talento-texto"
+      maxlength="${MAX_TEXTO_LONGO}"
       placeholder="Texto editável">${escapar(s.talentoTexto)}</textarea>
     <div class="ficha-acoes"><button class="controle" data-subida-depois>Depois</button>
     <button class="controle principal" data-subida-aplicar ${pronto ? "" : "disabled"}>Aplicar N ${novo}</button></div>
@@ -625,11 +657,12 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
   } else {
     const ficha = fichaDoToken(token);
     if (!ficha) {
-      corpo = desenharCriacao(token);
+      corpo = desenharCriacao(token, quem);
     } else {
       const recursos = recursosDoToken(token) ?? { ...PADRAO };
-      const editavel = podeEditar(recursos, quem)
-        || podeAcessarFicha(token, recursos.donoId, quem);
+      // Acesso manda (revisão P0 5): dono de Ameaça não edita.
+      const editavel = podeAcessarFicha(
+        token, recursos.donoId, quem, ficha.tipo);
       // Só a subguia visível é montada (leveza v0.10.0): montar as
       // quatro e esconder três era DOM e HTML jogados fora a cada
       // redesenho — colapsar/esconder não economiza se já montou.
@@ -644,7 +677,9 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
             }</span>` : ""}</div></div>
           ${talentosHtml(ficha, editavel)}`
         : subguiaFicha === "personagem"
-        ? (quem.papel === "GM" ? `
+        ? (quem.papel === "GM" && ficha.tipo === "ameaca"
+          ? `<p class="ficha-dica">Ameaça: só o mestre acessa (sem dono).</p>`
+          : quem.papel === "GM" ? `
           <label class="ficha-rotulo">Dono da ficha (quem detém e edita)</label>
           <select class="ficha-campo" id="ficha-dono">
             <option value="" ${!recursos.donoId ? "selected" : ""}>Mestre</option>
@@ -663,6 +698,7 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
           return seletorIdentidade(`ficha-${id}`, rotulo,
             opcoes, ehCustom ? "Personalizada…" : valor, ehCustom ? valor : "")
             + `<textarea class="ficha-campo rp" data-rp="${id}"
+              maxlength="${MAX_TEXTO_LONGO}"
               placeholder="RP — como ${rotulo.toLowerCase()} aparece no personagem"
               ${editavel ? "" : "disabled"}>${escapar(ficha.rp[id])}</textarea>`;
         }).join("")
@@ -674,6 +710,7 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
         ${retratoGrande(token, token.name || "Token")}
         <div class="ficha-identidade">
           <input class="ficha-nome" id="ficha-nome" value="${escapar(token.name || "")}"
+            maxlength="${MAX_TEXTO_CURTO}"
             ${editavel ? "" : "disabled"} aria-label="Nome" />
           <span class="sub">${escapar(ficha.ancestralidade)} · ${escapar(ficha.origem)} · ${escapar(ficha.profissao)}</span>
           <span class="sub">${ficha.tipo === "jogador" ? "Jogador"
@@ -754,9 +791,13 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
       { ficha: Ficha; recursos?: Recursos; nome?: string } | null,
     falha = "Só o dono do token ou o mestre edita esta ficha.",
   ) => {
-    const ok = await editarFichaToken(tokenId,
-      (f, r) => (f ? mutacao(f, r) : null), quem).catch(() => false);
-    mensagemFicha = ok ? "" : falha;
+    const resultado = await editarFichaToken(tokenId,
+      (f, r) => (f ? mutacao(f, r) : null), quem)
+      .catch(() => ({ ok: false, truncou: false }));
+    mensagemFicha = !resultado.ok ? falha
+      : resultado.truncou
+        ? "Texto longo demais: foi truncado no limite da ficha."
+        : "";
     redesenharFichaForcado();
   };
   const salvarRecurso = async (mutacao: (r: Recursos) => Recursos) => {
@@ -874,17 +915,31 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     if (!criacao) return;
     const c = criacao;
     const escolhas = escolhasDaCriacao(c);
-    const ok = await editarFichaToken(tokenId, (existente, recursos) => {
+    // Revalida o papel no handler (revisão P0 4), não só na tela.
+    if (!criacaoPermitidaParaPapel(escolhas, quem.papel)) {
+      mensagemFicha = "Só o mestre cria Ameaça ou ficha acima do N1.";
+      redesenharFichaForcado();
+      return;
+    }
+    let donoRemovido = false;
+    const resultado = await editarFichaToken(tokenId, (existente, recursos) => {
       if (existente) return null;
-      const donoId = recursos.donoId
-        ?? (quem.papel === "PLAYER" ? quem.id : null);
+      // Ameaça nasce sem dono (revisão P0 5): dono jogador
+      // herdado não ganha acesso à ficha dela.
+      donoRemovido = escolhas.tipo === "ameaca" && !!recursos.donoId;
+      const donoId = escolhas.tipo === "ameaca" ? null
+        : recursos.donoId ?? (quem.papel === "PLAYER" ? quem.id : null);
       return {
         ficha: fichaDaCriacao(escolhas),
         recursos: recursosDaCriacao(escolhas, bonusParDaCriacao(c), donoId),
       };
-    }, quem).catch(() => false);
-    mensagemFicha = ok ? "" : "Não deu para criar: a ficha já existe ou sem permissão.";
-    if (ok) criacao = null;
+    }, quem).catch(() => ({ ok: false, truncou: false }));
+    mensagemFicha = !resultado.ok
+      ? "Não deu para criar: a ficha já existe ou sem permissão."
+      : donoRemovido
+        ? "Ameaça criada sem dono: só o mestre acessa a ficha dela."
+        : "";
+    if (resultado.ok) criacao = null;
     redesenharFichaForcado();
   });
 
@@ -942,13 +997,14 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
    * nome/texto não vazarem para jogadores. Editar continua nos
    * campos; mostrar é botão próprio e não rouba o clique da edição. */
   on("[data-talento-mostrar]", async (el) => {
-    const i = Number(el.dataset.talentoMostrar);
+    const talentoId = el.dataset.talentoMostrar!;
     const tokensAgora = await tokensDaCena();
     const tokenAgora = tokensAgora.get(tokenId);
     const fichaAgora = fichaDoToken(tokenAgora);
-    const talento = fichaAgora?.talentos[i];
+    const talento = fichaAgora?.talentos.find((t) => t.id === talentoId);
     if (!tokenAgora || !fichaAgora || !talento) return;
-    if (!podeAcessarFicha(tokenAgora, donoIdDoToken(tokenAgora), quem)) {
+    if (!podeAcessarFicha(tokenAgora, donoIdDoToken(tokenAgora), quem,
+      fichaAgora.tipo)) {
       mensagemFicha = "Você não acessa esta ficha.";
       redesenharFichaForcado();
       return;
@@ -957,37 +1013,37 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     // 💬 sem sair do campo mostra o texto novo, sem esperar o
     // salvar do blur (v0.10.1).
     const nomeCampo = secao.querySelector<HTMLInputElement>(
-      `[data-talento-nome="${i}"]`)?.value;
+      `[data-talento-nome="${talentoId}"]`)?.value;
     const textoCampo = secao.querySelector<HTMLTextAreaElement>(
-      `[data-talento-texto="${i}"]`)?.value;
+      `[data-talento-texto="${talentoId}"]`)?.value;
     const nome = (nomeCampo ?? talento.nome).trim();
     const texto = textoCampo ?? talento.texto;
     const titulo = nome || "Talento";
+    // Balão + log pelo FUNDO (escritor único do combate, revisão
+    // P1 16): ele revalida acesso/privacidade no estado fresco e
+    // monta a entrada; painel não grava log direto.
     await OBR.broadcast.sendMessage(CANAL_UI, {
-      tipo: "talento-balao", tokenId, titulo, texto,
+      tipo: "talento-balao", tokenId, titulo, texto, registrarLog: true,
     }, { destination: "LOCAL" }).catch(() => undefined);
-    const soMestre = !tokenAgora.visible || fichaAgora.tipo === "ameaca";
-    const entrada = `${tokenAgora.name || "Token"} mostrou o talento `
-      + `“${titulo}”${texto.trim() ? `: ${texto.trim()}` : ""}`;
-    await atualizarCombate((atual) => registrarLog(atual, entrada, soMestre))
-      .catch(() => null);
   });
+  // Edição por ID, não por índice (revisão P2 28): reordenar/
+  // excluir em outro cliente não faz salvar no item errado.
   const mutarTalentos = (fn: (t: Ficha["talentos"]) => Ficha["talentos"]) =>
     salvarFicha((f) => ({ ficha: { ...f, talentos: fn([...f.talentos]) } }));
   on("[data-talento-mais]", () =>
-    mutarTalentos((t) => [...t, { id: novoId("talento"), nome: "", texto: "" }]));
+    mutarTalentos((t) => t.length >= MAX_TALENTOS ? t
+      : [...t, { id: novoId("talento"), nome: "", texto: "" }]));
   on("[data-talento-excluir]", (el) =>
-    mutarTalentos((t) => t.filter((_, i) => i !== Number(el.dataset.talentoExcluir))));
-  on("[data-talento-cima]", (el) => mutarTalentos((t) => {
-    const i = Number(el.dataset.talentoCima);
-    [t[i - 1], t[i]] = [t[i], t[i - 1]];
+    mutarTalentos((t) => t.filter((x) => x.id !== el.dataset.talentoExcluir)));
+  const moverTalento = (id: string, delta: number) => mutarTalentos((t) => {
+    const i = t.findIndex((x) => x.id === id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= t.length) return t;
+    [t[j], t[i]] = [t[i], t[j]];
     return t;
-  }));
-  on("[data-talento-baixo]", (el) => mutarTalentos((t) => {
-    const i = Number(el.dataset.talentoBaixo);
-    [t[i + 1], t[i]] = [t[i], t[i + 1]];
-    return t;
-  }));
+  });
+  on("[data-talento-cima]", (el) => moverTalento(el.dataset.talentoCima!, -1));
+  on("[data-talento-baixo]", (el) => moverTalento(el.dataset.talentoBaixo!, 1));
   /* Macros no texto do talento (0.0.18): + Macro insere o
    * marcador legível no cursor; chip clicável executa pelo fundo
    * (gastar PM, teste com alvo, dano, comum). */
@@ -1001,10 +1057,10 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     if (opcoes) opcoes.hidden = !opcoes.hidden;
   });
   on("[data-macro-inserir]", (el) => {
-    const [iTexto, tipo] = el.dataset.macroInserir!.split(":");
-    const i = Number(iTexto);
+    const [talentoId, iTexto, tipo] = el.dataset.macroInserir!.split(":");
+    const i = Number(iTexto); // índice só dos seletores do menu (DOM)
     const area = secao.querySelector<HTMLTextAreaElement>(
-      `[data-talento-texto="${i}"]`);
+      `[data-talento-texto="${talentoId}"]`);
     if (!area) return;
     const valor = (seletor: string) =>
       secao.querySelector<HTMLSelectElement>(seletor)?.value ?? "";
@@ -1029,54 +1085,48 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     area.focus();
     area.setSelectionRange(inicio + marcador.length,
       inicio + marcador.length);
-    mutarTalentos((t) => {
-      t[i] = { ...t[i], texto: area.value };
-      return t;
-    });
+    mutarTalentos((t) => t.map((x) =>
+      x.id === talentoId ? { ...x, texto: area.value } : x));
   });
   on("[data-macro-executar]", async (el) => {
-    const [iTexto, indiceTexto] = el.dataset.macroExecutar!.split(":");
-    const i = Number(iTexto);
+    (el as HTMLButtonElement).disabled = true; // sem clique duplo
+    const [talentoId, indiceTexto] = el.dataset.macroExecutar!.split(":");
     const texto = secao.querySelector<HTMLTextAreaElement>(
-      `[data-talento-texto="${i}"]`)?.value ?? "";
+      `[data-talento-texto="${talentoId}"]`)?.value ?? "";
     const macros = macrosDoTexto(texto);
     const macro = macros[Number(indiceTexto)];
     if (!macro) return;
     await OBR.broadcast.sendMessage(CANAL_UI, {
       tipo: "macro-executar", tokenId, macro, indice: Number(indiceTexto),
       macros, talentoNome: secao.querySelector<HTMLInputElement>(
-        `[data-talento-nome="${i}"]`)?.value ?? "",
+        `[data-talento-nome="${talentoId}"]`)?.value ?? "",
     }, { destination: "LOCAL" }).catch(() => undefined);
   });
   // 💬 acende assim que houver nome ou texto digitado (evento
   // input), sem exigir clicar fora para salvar primeiro.
-  const atualizarBotaoMostrar = (i: number) => {
+  const atualizarBotaoMostrar = (id: string) => {
     const botao = secao.querySelector<HTMLButtonElement>(
-      `[data-talento-mostrar="${i}"]`);
+      `[data-talento-mostrar="${id}"]`);
     if (!botao) return;
     const nome = secao.querySelector<HTMLInputElement>(
-      `[data-talento-nome="${i}"]`)?.value ?? "";
+      `[data-talento-nome="${id}"]`)?.value ?? "";
     const texto = secao.querySelector<HTMLTextAreaElement>(
-      `[data-talento-texto="${i}"]`)?.value ?? "";
+      `[data-talento-texto="${id}"]`)?.value ?? "";
     botao.disabled = !(nome.trim() || texto.trim());
   };
   secao.querySelectorAll<HTMLInputElement>("[data-talento-nome]").forEach((input) => {
     input.addEventListener("input",
-      () => atualizarBotaoMostrar(Number(input.dataset.talentoNome)));
-    input.addEventListener("change", () => mutarTalentos((t) => {
-      const i = Number(input.dataset.talentoNome);
-      t[i] = { ...t[i], nome: input.value };
-      return t;
-    }));
+      () => atualizarBotaoMostrar(input.dataset.talentoNome!));
+    input.addEventListener("change", () => mutarTalentos((t) =>
+      t.map((x) => x.id === input.dataset.talentoNome
+        ? { ...x, nome: input.value } : x)));
   });
   secao.querySelectorAll<HTMLTextAreaElement>("[data-talento-texto]").forEach((area) => {
     area.addEventListener("input",
-      () => atualizarBotaoMostrar(Number(area.dataset.talentoTexto)));
-    area.addEventListener("change", () => mutarTalentos((t) => {
-      const i = Number(area.dataset.talentoTexto);
-      t[i] = { ...t[i], texto: area.value };
-      return t;
-    }));
+      () => atualizarBotaoMostrar(area.dataset.talentoTexto!));
+    area.addEventListener("change", () => mutarTalentos((t) =>
+      t.map((x) => x.id === area.dataset.talentoTexto
+        ? { ...x, texto: area.value } : x)));
   });
 
   /* RP abaixo de cada característica (Personagem) */
@@ -1088,27 +1138,26 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
 
   /* Itens */
   on("[data-equip-mais]", () => salvarFicha((f) => ({
-    ficha: { ...f, equipamentos: [...f.equipamentos,
-      { id: novoId("equipamento"), nome: "Novo equipamento", descricao: "" }] },
+    ficha: { ...f, equipamentos: f.equipamentos.length >= MAX_EQUIPAMENTOS
+      ? f.equipamentos
+      : [...f.equipamentos,
+        { id: novoId("equipamento"), nome: "Novo equipamento", descricao: "" }] },
   })));
   on("[data-equip-excluir]", (el) => salvarFicha((f) => ({
     ficha: { ...f, equipamentos: f.equipamentos
-      .filter((_, i) => i !== Number(el.dataset.equipExcluir)) },
+      .filter((x) => x.id !== el.dataset.equipExcluir) },
   })));
   secao.querySelectorAll<HTMLInputElement>("[data-equip-nome]").forEach((input) =>
-    input.addEventListener("change", () => salvarFicha((f) => {
-      const equipamentos = [...f.equipamentos];
-      const i = Number(input.dataset.equipNome);
-      equipamentos[i] = { ...equipamentos[i], nome: input.value };
-      return { ficha: { ...f, equipamentos } };
-    })));
+    input.addEventListener("change", () => salvarFicha((f) => ({
+      ficha: { ...f, equipamentos: f.equipamentos.map((x) =>
+        x.id === input.dataset.equipNome ? { ...x, nome: input.value } : x) },
+    }))));
   secao.querySelectorAll<HTMLTextAreaElement>("[data-equip-descricao]").forEach((area) =>
-    area.addEventListener("change", () => salvarFicha((f) => {
-      const equipamentos = [...f.equipamentos];
-      const i = Number(area.dataset.equipDescricao);
-      equipamentos[i] = { ...equipamentos[i], descricao: area.value };
-      return { ficha: { ...f, equipamentos } };
-    })));
+    area.addEventListener("change", () => salvarFicha((f) => ({
+      ficha: { ...f, equipamentos: f.equipamentos.map((x) =>
+        x.id === area.dataset.equipDescricao
+          ? { ...x, descricao: area.value } : x) },
+    }))));
   secao.querySelectorAll<HTMLSelectElement>("[data-riqueza]").forEach((sel) =>
     sel.addEventListener("change", () => {
       // O redesenho comum é bloqueado com o seletor focado; sem forçar,
@@ -1122,31 +1171,27 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
   const mutarNotas = (fn: (n: Ficha["notas"]) => Ficha["notas"]) =>
     salvarFicha((f) => ({ ficha: { ...f, notas: fn([...f.notas]) } }));
   on("[data-nota-mais]", () =>
-    mutarNotas((n) => [...n, { id: novoId("nota"), titulo: "", texto: "" }]));
+    mutarNotas((n) => n.length >= MAX_NOTAS ? n
+      : [...n, { id: novoId("nota"), titulo: "", texto: "" }]));
   on("[data-nota-excluir]", (el) =>
-    mutarNotas((n) => n.filter((_, i) => i !== Number(el.dataset.notaExcluir))));
-  on("[data-nota-cima]", (el) => mutarNotas((n) => {
-    const i = Number(el.dataset.notaCima);
-    [n[i - 1], n[i]] = [n[i], n[i - 1]];
+    mutarNotas((n) => n.filter((x) => x.id !== el.dataset.notaExcluir)));
+  const moverNota = (id: string, delta: number) => mutarNotas((n) => {
+    const i = n.findIndex((x) => x.id === id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= n.length) return n;
+    [n[j], n[i]] = [n[i], n[j]];
     return n;
-  }));
-  on("[data-nota-baixo]", (el) => mutarNotas((n) => {
-    const i = Number(el.dataset.notaBaixo);
-    [n[i + 1], n[i]] = [n[i], n[i + 1]];
-    return n;
-  }));
+  });
+  on("[data-nota-cima]", (el) => moverNota(el.dataset.notaCima!, -1));
+  on("[data-nota-baixo]", (el) => moverNota(el.dataset.notaBaixo!, 1));
   secao.querySelectorAll<HTMLInputElement>("[data-nota-titulo]").forEach((input) =>
-    input.addEventListener("change", () => mutarNotas((n) => {
-      const i = Number(input.dataset.notaTitulo);
-      n[i] = { ...n[i], titulo: input.value };
-      return n;
-    })));
+    input.addEventListener("change", () => mutarNotas((n) =>
+      n.map((x) => x.id === input.dataset.notaTitulo
+        ? { ...x, titulo: input.value } : x))));
   secao.querySelectorAll<HTMLTextAreaElement>("[data-nota-texto]").forEach((area) =>
-    area.addEventListener("change", () => mutarNotas((n) => {
-      const i = Number(area.dataset.notaTexto);
-      n[i] = { ...n[i], texto: area.value };
-      return n;
-    })));
+    area.addEventListener("change", () => mutarNotas((n) =>
+      n.map((x) => x.id === area.dataset.notaTexto
+        ? { ...x, texto: area.value } : x))));
 
   /* Popup condensado de rolagem (0.0.8): clicar num atributo
    * (macro que já definiu o atributo) abre o modal
@@ -1161,7 +1206,8 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
   ) => {
     const fichaAgora = fichaDoToken(tokenDesenhado);
     if (!fichaAgora) return;
-    if (!podeAcessarFicha(tokenDesenhado, donoIdDoToken(tokenDesenhado), quem)) {
+    if (!podeAcessarFicha(tokenDesenhado, donoIdDoToken(tokenDesenhado),
+      quem, fichaAgora.tipo)) {
       mensagemFicha = "Você não acessa esta ficha.";
       redesenharFichaForcado(true);
       return;
@@ -1220,10 +1266,12 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     const s = subida;
     s.talentoNome = secao.querySelector<HTMLInputElement>("#subida-talento-nome")?.value ?? "";
     s.talentoTexto = secao.querySelector<HTMLTextAreaElement>("#subida-talento-texto")?.value ?? "";
-    const ok = await editarFichaToken(tokenId, (f, r) =>
-      f ? subirNivel(f, r, s) : null, quem).catch(() => false);
-    mensagemFicha = ok ? "" : "Subida recusada: confira pontos e atributo.";
-    if (ok) subida = null;
+    const resultado = await editarFichaToken(tokenId, (f, r) =>
+      f ? subirNivel(f, r, s) : null, quem)
+      .catch(() => ({ ok: false, truncou: false }));
+    mensagemFicha = resultado.ok ? ""
+      : "Subida recusada: confira pontos e atributo.";
+    if (resultado.ok) subida = null;
     redesenharFichaForcado();
   });
 }
@@ -1259,6 +1307,7 @@ function desenharBastidores(
     }).join("");
   const html = `<div class="bastidores">
     <input class="ficha-campo" id="busca-bastidores" placeholder="Buscar token…"
+      maxlength="${MAX_TEXTO_CURTO}"
       value="${escapar(buscaBastidores)}" autocomplete="off" />
     <p class="ficha-dica">${quem.papel === "GM"
       ? `${acessiveis.length} token(s) na cena. Clique para abrir a ficha.`
@@ -1284,11 +1333,10 @@ function desenharBastidores(
     ?.addEventListener("input", (e) => {
       buscaBastidores = (e.target as HTMLInputElement).value;
       ultimoHtmlBastidores = "";
-      // Redesenha só a lista, sem roubar o foco da busca.
-      const listaEl = secao.querySelector("#lista-bastidores");
-      if (listaEl) {
-        desenharBastidores(tokens, quem, combate, jogadores);
-      }
+      // Estado FRESCO (revisão P1 22): a closure velha
+      // ressuscitava token apagado; desenhar relê a cena e o
+      // ramo com foco na busca só troca a lista, sem roubá-lo.
+      desenhar();
     });
   ligarBastidores(secao);
 }
@@ -1307,7 +1355,7 @@ function ligarBastidores(secao: HTMLElement) {
 
 /**
  * Guia Dados: seletor aparente para rolagem avulsa, estreita
- * como a Iniciativa (260 px) e minimalista. Mesmo gesto do menu
+ * (260 px) e minimalista. Mesmo gesto do menu
  * do atributo (clique adiciona, direito tira, − no selo para o
  * toque), modificador +/−, prévia e Rolar. Rolagem pública:
  * visível na mesa para todos e registrada no log, sem bônus de
@@ -1382,7 +1430,9 @@ function desenharDados() {
       if (totalSelecao(selecaoGuiaDados) === 0) return;
       void OBR.broadcast.sendMessage(CANAL_UI, {
         tipo: "abrir-popup-rolagem",
-        tokenId: tokenFichaId ?? "",
+        // Sem tokenId (revisão P0 6): rolagem livre não fabrica
+        // teste de iniciativa a partir do token da ficha.
+        tokenId: "",
         nome: nomeJogadorAtual(),
         atributo: null, atributos: {},
         tipoRolagem: "comum",
@@ -1476,7 +1526,10 @@ function desenhar(imediato = true) {
   pedirDesenhoCoalescido(imediato);
 }
 
+let painelIniciado = false;
 OBR.onReady(() => {
+  if (painelIniciado) return;
+  painelIniciado = true;
   exporContadoresConsole();
   // Guardas de impressão digital em todos os ouvintes (leveza
   // v0.11.0): antes player/party/metadados redesenhavam direto,
@@ -1524,7 +1577,13 @@ OBR.onReady(() => {
     desenhar(false);
   });
   OBR.scene.onReadyChange((pronta) => {
-    if (pronta) { cacheImpressaoPainel.limpar(); desenhar(); }
+    if (pronta) {
+      cacheImpressaoPainel.limpar();
+      // Cena nova: estado da cena anterior não vaza (P0 8/P1 22).
+      criacao = null; subida = null; mensagemFicha = "";
+      ultimoHtmlFicha = ""; ultimoHtmlBastidores = "";
+      desenhar();
+    }
   });
   desenhar();
 });

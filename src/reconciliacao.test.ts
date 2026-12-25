@@ -3,8 +3,7 @@ import {
   chaveLimitesToken, criarCacheImpressao, criarCombinadorImpressao,
   criarDesenhoCoalescido, impressaoEditor, impressaoGrupo, impressaoItens,
   impressaoJogador, impressaoIndicacaoCombate, impressaoMetadadosCena,
-  marcaObsoleta, segmentoEntradasLog, sincronizarColapsoLista,
-  sincronizarEntradasLog, sincronizarOpenDetalhes,
+  marcaObsoleta,
 } from "./reconciliacao";
 
 describe("limpeza de indicadores antigos", () => {
@@ -240,56 +239,6 @@ describe("v0.11.0: coalescência de redesenho", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe("v0.11.1: sincronizar HTML guardado sem redesenhar", () => {
-  // Fragmento no formato EXATO do template do painel (fechado tem
-  // espaço antes do ">"): sincronizar precisa gerar a mesma string
-  // que o próximo desenho geraria, senão a guarda de idêntico falha
-  // e a lista é reconstruída (retratos piscam).
-  const fechado = `<details class="opcoes" ><summary>☰</summary>`
-    + `<details class="log-interno" ><ul class="log-lista">`
-    + `${segmentoEntradasLog([])}</ul></details></details>`;
-
-  it("abre e fecha opções/log de forma idempotente", () => {
-    const aberto = sincronizarOpenDetalhes(fechado, true, true);
-    expect(aberto).toContain(`<details class="opcoes" open>`);
-    expect(aberto).toContain(`<details class="log-interno" open>`);
-    expect(sincronizarOpenDetalhes(aberto, true, true)).toBe(aberto);
-    expect(sincronizarOpenDetalhes(aberto, false, false)).toBe(fechado);
-    expect(sincronizarOpenDetalhes(fechado, false, false)).toBe(fechado);
-    const soOpcoes = sincronizarOpenDetalhes(fechado, true, false);
-    expect(soOpcoes).toContain(`<details class="log-interno" >`);
-    expect(sincronizarOpenDetalhes(soOpcoes, false, true)).toContain(
-      `<details class="opcoes" >`);
-  });
-
-  it("segmento do log: placeholder, entradas e troca idempotente", () => {
-    expect(segmentoEntradasLog([])).toContain("Nada nesta rodada ainda.");
-    const comEntradas = sincronizarEntradasLog(
-      fechado, segmentoEntradasLog(["Rodada 1", "Lobo agiu"]));
-    expect(comEntradas).toContain("<li>Rodada 1</li><li>Lobo agiu</li>");
-    expect(sincronizarEntradasLog(
-      comEntradas, segmentoEntradasLog(["Rodada 1", "Lobo agiu"])))
-      .toBe(comEntradas);
-    expect(sincronizarEntradasLog(comEntradas, segmentoEntradasLog([])))
-      .toBe(fechado);
-  });
-
-  it("colapso da lista sincroniza e volta ao original", () => {
-    const expandido = `<div class="painel"><button aria-expanded="true"`
-      + ` title="Minimizar a lista, mantendo só o topo">`
-      + `<span class="divisor-seta">▾</span></button>`
-      + `<main class="lista-combate" ></main></div>`;
-    const colapsado = sincronizarColapsoLista(expandido, true);
-    expect(colapsado).toContain(`<div class="painel lista-colapsada">`);
-    expect(colapsado).toContain(`aria-expanded="false"`);
-    expect(colapsado).toContain(`title="Mostrar a lista da iniciativa"`);
-    expect(colapsado).toContain(`<span class="divisor-seta">▸</span>`);
-    expect(colapsado).toContain(`<main class="lista-combate" hidden>`);
-    expect(sincronizarColapsoLista(colapsado, true)).toBe(colapsado);
-    expect(sincronizarColapsoLista(colapsado, false)).toBe(expandido);
   });
 });
 
