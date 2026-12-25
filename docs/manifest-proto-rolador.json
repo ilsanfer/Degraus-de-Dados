@@ -2,16 +2,16 @@
   "action": {
     "height": 380,
     "icon": "/Degraus-de-Dados/proto-rolador/icon.svg",
-    "popover": "/Degraus-de-Dados/proto-rolador/index.html?v=0.0.12-proto",
+    "popover": "/Degraus-de-Dados/proto-rolador/index.html?v=0.0.13-proto",
     "title": "Degraus de Dados (proto rolador)",
     "width": 213
   },
   "author": "Degraus de Dados",
-  "background_url": "/Degraus-de-Dados/proto-rolador/background.html?v=0.0.12-proto",
+  "background_url": "/Degraus-de-Dados/proto-rolador/background.html?v=0.0.13-proto",
   "description": "Protótipo: rolador 3D nativo leve no lugar do Dice+. Não é a versão de jogo.",
   "homepage_url": "https://github.com/ilsanfer/Degraus-de-Dados",
   "icon": "/Degraus-de-Dados/proto-rolador/icon.svg",
   "manifest_version": 1,
   "name": "Degraus de Dados (proto rolador)",
-  "version": "0.0.12-proto"
+  "version": "0.0.13-proto"
 }
