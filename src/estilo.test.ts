@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync("src/estilo.css", "utf8");
+const cssPainel = readFileSync("src/estilo.css", "utf8");
+const cssEditor = readFileSync("src/estilo-editor.css", "utf8");
+// Painel carrega os dois (estilo.css importa o do editor).
+const css = cssEditor + cssPainel;
 const painel = readFileSync("src/painel.ts", "utf8");
 const fundo = readFileSync("src/fundo.ts", "utf8");
 const editor = readFileSync("src/editor.ts", "utf8");
@@ -410,5 +413,43 @@ describe("v0.11.4: blur leve (opção B escolhida pelo Mestre)", () => {
     expect(css).not.toContain("backdrop-filter:blur(4px) saturate(1.15)");
     // Barrinhas do editor já eram quase opacas, sem blur: intocadas.
     expect(css).toContain("background:rgba(31,35,43,.92)");
+  });
+});
+
+describe("pacote seguro da varredura (v0.12.4)", () => {
+  it("P6: editor carrega só o CSS dele, painel importa os dois", () => {
+    expect(editor).toContain('import "./estilo-editor.css";');
+    expect(editor).not.toContain('import "./estilo.css";');
+    expect(cssPainel).toContain('@import "./estilo-editor.css";');
+    // Barrinhas moram no CSS do editor; painel/ficha, no do painel.
+    expect(cssEditor).toContain(".barrinha");
+    expect(cssEditor).not.toContain(".painel-shell");
+    expect(cssEditor.length).toBeLessThan(cssPainel.length / 4);
+  });
+
+  it("P2: reconciliação sem efeito não constrói item", () => {
+    expect(fundo).toContain("descritoresIndicadores(");
+    expect(fundo).toContain("reconciliacao-sem-efeito");
+    expect(fundo).not.toContain("indicadoresDoToken(");
+    // Existentes locais continuam lidos: apagado na mão recria.
+    expect(fundo).toContain("OBR.scene.local.getItems");
+    expect(fundo).toContain("participantesPorToken");
+    expect(fundo).toContain("tipoFichaCru(");
+    expect(fundo).toContain("papelJogadorCache");
+  });
+
+  it("P1: fundo/painel com cache, editor só no token selecionado", () => {
+    expect(fundo).toContain("criarCacheImpressao()");
+    expect(painel).toContain("criarCacheImpressao()");
+    expect(editor).toContain("impressaoEditor(");
+    expect(editor).not.toContain("impressaoItens(");
+  });
+
+  it("P11: contadores nas opções e no console", () => {
+    expect(painel).toContain("textoContadores()");
+    expect(painel).toContain("Contadores (depuração)");
+    for (const fonte of [fundo, painel, editor]) {
+      expect(fonte).toContain("exporContadoresConsole()");
+    }
   });
 });

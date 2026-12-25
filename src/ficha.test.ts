@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   DADOS_RIQUEZA, acoesPorCategoria, atributosCriacaoValidos,
-  atributosParesAte, cdAtributo, fichaDaCriacao,
+  atributosParesAte, cdAtributo, compactarFicha, fichaDaCriacao,
   fichasPrecisamTratarCopias, normalizarFicha,
   pmBase, podeAcessarFicha,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   pontosEvolucaoCriacao, pontosPorNivel, pvBase, recursosDaCriacao,
-  subirNivel, talentosNoNivel, type Atributos, type Ficha,
+  subirNivel, talentosNoNivel, tipoFichaCru, type Atributos, type Ficha,
 } from "./ficha";
 import { PADRAO, normalizar, restaurarFolego, segmentosArcosAcoes } from "./recursos";
 
@@ -308,5 +308,53 @@ describe("v0.11.3: pré-checagem de cópias sem normalizar", () => {
       { tipo: "outro" }, null, "texto", { tipo: "jogador", id: "f1" },
       { tipo: "outro", id: "f1" },
     ])).toBe(false);
+  });
+});
+
+describe("metadados enxutos (varredura P9/P2, v0.12.4)", () => {
+  it("compactar omite vazios/padrões e a leitura repõe tudo", () => {
+    const ficha = fichaDaCriacao({
+      tipo: "jogador", categoria: null, nivel: 1,
+      ancestralidade: "Humano", origem: "Nômade", profissao: "Caçador",
+      atributos: attrs({ FOR: 2 }), pontosPv: 0, pontosPm: 0, kit: 0,
+    });
+    ficha.id = "f1"; ficha.tokenId = "t1";
+    const compacta = compactarFicha(ficha);
+    expect(compacta).not.toHaveProperty("categoria");
+    expect(compacta).not.toHaveProperty("xp");
+    expect(compacta).not.toHaveProperty("exaustao");
+    expect(compacta).not.toHaveProperty("notas");
+    expect(compacta).not.toHaveProperty("rp");
+    expect(compacta.atributos).toEqual({ FOR: 2 });
+    expect(compacta.riquezas).toEqual({ 2: "d4" });
+    expect(JSON.stringify(compacta).length)
+      .toBeLessThan(JSON.stringify(ficha).length);
+    // Ida-e-volta sem perda, ids internos preservados.
+    expect(normalizarFicha(compacta)).toEqual(ficha);
+  });
+
+  it("ficha cheia também faz ida-e-volta", () => {
+    const ficha: Ficha = {
+      versao: 1, id: "f9", tokenId: "t9", tipo: "ameaca",
+      categoria: "elite", nivel: 3, xp: 4, ancestralidade: "Orc",
+      origem: "", profissao: "Mercenário",
+      atributos: attrs({ FOR: 2, INT: -1 }), exaustao: 2,
+      talentos: [{ id: "tal1", nome: "Golpe", texto: "texto" },
+        { id: "tal2", nome: "", texto: "" }],
+      equipamentos: [{ id: "eq1", nome: "Espada", descricao: "" }],
+      riquezas: { 1: "—", 2: "d6", 3: "—", 4: "d10", 5: "—" },
+      notas: [{ id: "n1", titulo: "", texto: "lembrete" }],
+      rp: { ancestralidade: "rp a", origem: "", profissao: "" },
+    };
+    expect(normalizarFicha(compactarFicha(ficha))).toEqual(ficha);
+  });
+
+  it("tipo cru sem normalizar: mesma validade da normalização", () => {
+    expect(tipoFichaCru({ tipo: "jogador" })).toBe("jogador");
+    expect(tipoFichaCru({ tipo: "ameaca" })).toBe("ameaca");
+    expect(tipoFichaCru({ tipo: "outro" })).toBeNull();
+    expect(tipoFichaCru(null)).toBeNull();
+    expect(tipoFichaCru("jogador")).toBeNull();
+    expect(tipoFichaCru(undefined)).toBeNull();
   });
 });

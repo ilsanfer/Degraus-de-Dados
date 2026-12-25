@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  chaveLimitesToken, criarCombinadorImpressao, criarDesenhoCoalescido,
-  impressaoGrupo, impressaoItens,
+  chaveLimitesToken, criarCacheImpressao, criarCombinadorImpressao,
+  criarDesenhoCoalescido, impressaoEditor, impressaoGrupo, impressaoItens,
   impressaoJogador, impressaoIndicacaoCombate, impressaoMetadadosCena,
   marcaObsoleta, segmentoEntradasLog, sincronizarColapsoLista,
   sincronizarEntradasLog, sincronizarOpenDetalhes,
@@ -434,5 +434,83 @@ describe("v0.11.3: impressão em hash, sem ordenar strings", () => {
     // Nome/visível/recursos não mudam limites: fora da chave.
     expect(chaveLimitesToken(
       { ...base, name: "Lobo", visible: false })).toBe(chave);
+  });
+});
+
+describe("impressão enxuta (varredura P1, v0.12.4)", () => {
+  const CHAVE = "com.degraus-de-dados.recursos/indicador";
+  const token = (extra: Record<string, unknown> = {}) => ({
+    id: "t1", layer: "CHARACTER", name: "Lobo", visible: true,
+    rotation: 0, scale: { x: 1, y: 1 }, createdUserId: "gm",
+    lastModified: "2026-12-24T00:00:00Z",
+    metadata: {
+      "com.degraus-de-dados.recursos/recursos":
+        { pv: 10, pvMax: 15, pm: 8, pmMax: 8, pa: 2, paMax: 2, par: 1, parMax: 1, donoId: null },
+    },
+    ...extra,
+  });
+
+  it("cache devolve a mesma impressão que a função sem cache", () => {
+    const itens = [token(), { id: "prop", layer: "PROP", metadata: {}, lastModified: "x" }];
+    const cache = criarCacheImpressao();
+    expect(cache.impressao(itens as never, CHAVE))
+      .toBe(impressaoItens(itens as never, CHAVE));
+    expect(cache.impressao(itens as never, CHAVE))
+      .toBe(impressaoItens(itens as never, CHAVE));
+  });
+
+  it("lastModified novo invalida; mesmo lastModified reusa a parte", () => {
+    const cache = criarCacheImpressao();
+    const antes = cache.impressao([token()] as never, CHAVE);
+    // Mesmo carimbo = host não escreveu: parte cacheada vale.
+    expect(cache.impressao([token({ name: "Outro" })] as never, CHAVE))
+      .toBe(antes);
+    // Carimbo novo = escrita do host: remonta e a impressão muda.
+    expect(cache.impressao(
+      [token({ name: "Outro", lastModified: "2026-12-24T00:01:00Z" })] as never,
+      CHAVE)).not.toBe(antes);
+  });
+
+  it("ficha aberta entra na chave: abrir/fechar não serve parte velha", () => {
+    const comFicha = token({
+      metadata: {
+        "com.degraus-de-dados.recursos/ficha":
+          { tipo: "jogador", talentos: [{ nome: "A", texto: "x" }] },
+      },
+    });
+    const cache = criarCacheImpressao();
+    const fechada = cache.impressao([comFicha] as never, CHAVE);
+    const aberta = cache.impressao(
+      [comFicha] as never, CHAVE, { tokenFichaId: "t1" });
+    expect(aberta).not.toBe(fechada);
+    expect(cache.impressao([comFicha] as never, CHAVE)).toBe(fechada);
+  });
+
+  it("cache poda itens que saíram da cena", () => {
+    const cache = criarCacheImpressao();
+    const muitos = Array.from({ length: 40 }, (_, i) => ({
+      id: `prop-${i}`, layer: "PROP", metadata: {}, lastModified: "x",
+    }));
+    cache.impressao(muitos as never, CHAVE);
+    expect(cache.tamanho()).toBe(40);
+    cache.impressao([token()] as never, CHAVE);
+    expect(cache.tamanho()).toBe(1);
+  });
+
+  it("editor só olha o token selecionado", () => {
+    const CHAVE_R = "com.degraus-de-dados.recursos/recursos";
+    const base = impressaoEditor([token()] as never, "t1", CHAVE_R);
+    // Outro token/prop mudando não muda a impressão do editor.
+    expect(impressaoEditor(
+      [token(), { id: "t2", layer: "CHARACTER", metadata: {} }] as never,
+      "t1", CHAVE_R)).toBe(base);
+    // Recurso/dono do selecionado muda.
+    const editado = token({
+      metadata: { [CHAVE_R]: { pv: 9, pvMax: 15, pm: 8, pmMax: 8, pa: 2, paMax: 2, par: 1, parMax: 1, donoId: "p1" } },
+    });
+    expect(impressaoEditor([editado] as never, "t1", CHAVE_R)).not.toBe(base);
+    // Token apagado e sem seleção são estados próprios.
+    expect(impressaoEditor([] as never, "t1", CHAVE_R)).toBe("ausente|t1");
+    expect(impressaoEditor([token()] as never, null, CHAVE_R)).toBe("");
   });
 });

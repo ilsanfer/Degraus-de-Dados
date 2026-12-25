@@ -1,9 +1,8 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
-import "./estilo.css";
-import {
-  CANAL_UI, CHAVE_INDICADOR, CHAVE_RECURSOS,
-} from "./constantes";
-import { impressaoItens } from "./reconciliacao";
+import "./estilo-editor.css";
+import { CANAL_UI, CHAVE_RECURSOS } from "./constantes";
+import { impressaoEditor } from "./reconciliacao";
+import { contar, exporContadoresConsole } from "./contadores";
 import {
   PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
   normalizar, podeEditar, type Recursos, type Recurso,
@@ -92,6 +91,7 @@ function barrinhaPips(rotulo: string, recurso: "pa" | "par", r: Recursos, editav
 }
 
 async function desenhar() {
+  contar("desenhos-editor");
   if (ignorarRedesenho()) return;
   const minhaGeracao = ++geracaoDesenho;
   const selecao = await OBR.player.getSelection();
@@ -205,6 +205,7 @@ async function desenhar() {
 }
 
 OBR.onReady(async () => {
+  exporContadoresConsole();
   await desenhar();
   // Carregou e desenhou (inclusive setWidth/setHeight da parte de
   // ações): o fundo levanta o painel para a frente das barrinhas.
@@ -215,9 +216,12 @@ OBR.onReady(async () => {
   OBR.player.onChange(() => { if (!salvando && !ignorarRedesenho()) desenhar(); });
   let ultimaImpressaoItens = "";
   OBR.scene.items.onChange((itens) => {
-    // Indicação de iniciativa não redesenha as barrinhas.
-    const impressao = impressaoItens(
-      itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
+    // Só o token selecionado interessa à barrinha (varredura P1):
+    // indicação, outro token e prop do mapa não redesenham.
+    contar("eventos-itens");
+    const impressao = impressaoEditor(
+      itens as unknown as Record<string, unknown>[], tokenId,
+      CHAVE_RECURSOS);
     if (impressao === ultimaImpressaoItens) return;
     ultimaImpressaoItens = impressao;
     if (!salvando && !ignorarRedesenho()) desenhar();

@@ -4,7 +4,7 @@ import {
   CANAL_UI, CHAVE_INDICADOR, CHAVE_INICIATIVA, CHAVE_RECURSOS,
 } from "./constantes";
 import {
-  criarDesenhoCoalescido, impressaoGrupo, impressaoItens,
+  criarCacheImpressao, criarDesenhoCoalescido, impressaoGrupo,
   impressaoJogador, impressaoMetadadosCena, segmentoEntradasLog,
   sincronizarColapsoLista, sincronizarEntradasLog,
   sincronizarOpenDetalhes, sincronizarPerguntaRolagem,
@@ -40,6 +40,9 @@ import {
 import {
   CONJUNTO_PADRAO, ClienteDicePlus, ErroDicePlus, montarNotacaoAtributo,
 } from "./dice";
+import {
+  contar, exporContadoresConsole, medir, medirAsync, textoContadores,
+} from "./contadores";
 
 /**
  * Painel do plugin (popover customizado hidePaper aberto pelo fundo
@@ -56,6 +59,8 @@ import {
  */
 
 const app = document.getElementById("app")!;
+/** Cache da impressão de itens deste contexto (varredura P1). */
+const cacheImpressaoPainel = criarCacheImpressao();
 document.body.classList.add("painel-iniciativa");
 
 // Estado visual vem na URL quando o fundo reabre o popover (levantar
@@ -1583,6 +1588,7 @@ async function desenharUmaVez() {
           <summary>📜 Log da rodada ${combate.rodada}</summary>
           <ul class="log-lista">${segmentoEntradasLog(entradasLog.map(escapar))}</ul>
         </details>
+        <p>Contadores (depuração): ${escapar(textoContadores())}</p>
         <p>Recursos no token: selecionar abre PV acima, PM abaixo e PA/PAr à
         direita — clique no número, digite <strong>-3</strong> e Enter. Dono do
         token é quem detém a ficha. Ao passar/perder o turno, o fôlego de
@@ -1893,7 +1899,7 @@ async function desenharComRetentativa() {
       && document.activeElement?.classList.contains("mini-valor")) return;
   try {
     await Promise.race([
-      desenharUmaVez(),
+      medirAsync("desenhos-painel", desenharUmaVez),
       new Promise((_, rejeitar) =>
         setTimeout(() => rejeitar(new Error("leitura demorou")), 3000)),
     ]);
@@ -1926,6 +1932,7 @@ function desenhar(imediato = true) {
 }
 
 OBR.onReady(() => {
+  exporContadoresConsole();
   // Guardas de impressão digital em todos os ouvintes (leveza
   // v0.11.0): antes player/party/metadados redesenhavam direto,
   // mesmo sem nada relevante ter mudado.
@@ -1951,9 +1958,11 @@ OBR.onReady(() => {
     // Indicação, prop movido e texto de ficha editado não
     // redesenham o painel; a ficha ABERTA entra inteira na
     // impressão para edição de outro cliente aparecer nela.
-    const impressao = impressaoItens(
-      itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR,
-      { tokenFichaId: guiaAtual === "ficha" ? tokenFichaId : null });
+    contar("eventos-itens");
+    const impressao = medir("impressao-itens", () =>
+      cacheImpressaoPainel.impressao(
+        itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR,
+        { tokenFichaId: guiaAtual === "ficha" ? tokenFichaId : null }));
     if (impressao === ultimaImpressaoItens) return;
     ultimaImpressaoItens = impressao;
     desenhar(false);
@@ -1975,6 +1984,8 @@ OBR.onReady(() => {
     ultimaImpressaoGrupo = impressao;
     desenhar(false);
   });
-  OBR.scene.onReadyChange((pronta) => { if (pronta) desenhar(); });
+  OBR.scene.onReadyChange((pronta) => {
+    if (pronta) { cacheImpressaoPainel.limpar(); desenhar(); }
+  });
   desenhar();
 });

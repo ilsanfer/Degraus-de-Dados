@@ -1,6 +1,6 @@
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { CHAVE_FICHA, CHAVE_INICIATIVA, CHAVE_RECURSOS } from "./constantes";
-import { normalizarFicha, novoId, podeAcessarFicha, type Ficha } from "./ficha";
+import { compactarFicha, normalizarFicha, novoId, podeAcessarFicha, type Ficha } from "./ficha";
 import {
   concluirTurno, normalizarCombate, novoIdLog, prepararParticipantes, serializarCombate,
   voltarTurno, type Combate, type FolegoAntes, type Grupo, type ModoConcluir,
@@ -44,11 +44,19 @@ export function atualizarCombate(
     const atual = await lerCombate();
     const novo = mutacao(atual);
     if (!novo) return null;
+    // Serializa o novo uma vez (varredura P9): compara com o atual
+    // na mesma revisão e grava trocando só o número da revisão na
+    // string (a chave "revisao" sem escape só existe uma vez no
+    // JSON; texto de log viria escapado). Antes eram 3 serializações.
+    const serializadoNovo = serializarCombate(
+      { ...novo, revisao: atual.revisao });
+    if (serializadoNovo === serializarCombate(atual)) return null;
     const gravado: Combate = { ...novo, revisao: atual.revisao + 1 };
-    if (serializarCombate({ ...gravado, revisao: atual.revisao }) === serializarCombate(atual)) {
-      return null;
-    }
-    await OBR.scene.setMetadata({ [CHAVE_INICIATIVA]: serializarCombate(gravado) });
+    const paraGravar = serializadoNovo.replace(
+      `"revisao":${atual.revisao}`, `"revisao":${gravado.revisao}`);
+    await OBR.scene.setMetadata({ [CHAVE_INICIATIVA]:
+      paraGravar !== serializadoNovo
+        ? paraGravar : serializarCombate(gravado) });
     return gravado;
   });
   // Uma falha não pode travar as próximas escritas deste contexto.
@@ -134,7 +142,8 @@ export async function editarFichaToken(
       // pelo duplicar nativo e distinguir original de duplicata.
       if (!resultado.ficha.id) resultado.ficha.id = novoId("ficha");
       if (!resultado.ficha.tokenId) resultado.ficha.tokenId = item.id;
-      item.metadata[CHAVE_FICHA] = resultado.ficha;
+      // Compacta ao gravar (P9): leitura normaliza e repõe padrões.
+      item.metadata[CHAVE_FICHA] = compactarFicha(resultado.ficha);
       if (resultado.recursos) {
         item.metadata[CHAVE_RECURSOS] = normalizar(resultado.recursos);
       } else if (!item.metadata[CHAVE_RECURSOS]) {

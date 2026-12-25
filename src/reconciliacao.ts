@@ -97,65 +97,177 @@ export function criarCombinadorImpressao(): {
  *   impressão e a passagem inteira é pulada; apagar ou mudar de
  *   camada muda (participante sumido/camada continuam detectados).
  */
+interface ChavesImpressao {
+  indicador: string;
+  recursos: string;
+  ficha: string;
+  balao: string;
+}
+
+const chavesImpressao = (chaveIndicador: string): ChavesImpressao => {
+  const base = chaveIndicador.replace(/\/indicador$/, "");
+  return {
+    indicador: chaveIndicador,
+    recursos: `${base}/recursos`,
+    ficha: `${base}/ficha`,
+    balao: `${base}/balao-talento`,
+  };
+};
+
+/** Parte de um item na impressão; null = item fora (balão). */
+function parteImpressaoItem(
+  item: Record<string, unknown>,
+  chaves: ChavesImpressao,
+  tokenFichaId: string | null | undefined,
+): string | null {
+  const metadados = (item.metadata ?? {}) as Record<string, unknown>;
+  const marca = metadados[chaves.indicador] as
+    Partial<MarcaIndicador> | undefined;
+  if (marca) {
+    return ["i", String(item.id), String(marca.tokenId ?? ""),
+      String(marca.papel ?? ""), String(marca.assinatura ?? "")].join("|");
+  }
+  // Balão de talento: fora (consequência). Chave direta, sem
+  // Object.keys().some() alocando a lista de chaves por item.
+  if (metadados[chaves.balao]) return null;
+  const recursos = metadados[chaves.recursos] as
+    Record<string, unknown> | undefined;
+  const ficha = metadados[chaves.ficha] as
+    Record<string, unknown> | undefined;
+  if (item.layer !== "CHARACTER" && !recursos && !ficha) {
+    return ["x", String(item.id), String(item.layer)].join("|");
+  }
+  const escala = item.scale as { x?: number; y?: number } | undefined;
+  const imagem = item.image as { url?: string } | undefined;
+  const atributos = (ficha?.atributos ?? {}) as Record<string, unknown>;
+  return [
+    "t", String(item.id), String(item.layer), String(item.name ?? ""),
+    item.visible ? "1" : "0",
+    escala ? `${escala.x},${escala.y}` : "",
+    String(item.rotation ?? 0),
+    String(item.createdUserId ?? ""),
+    imagem?.url ?? "",
+    recursos
+      ? [recursos.pv, recursos.pvMax, recursos.pm, recursos.pmMax,
+         recursos.pa, recursos.paMax, recursos.par, recursos.parMax,
+         recursos.donoId ?? ""].join(",")
+      : "",
+    ficha
+      ? [ficha.id ?? "", ficha.tokenId ?? "", ficha.tipo ?? "",
+         ficha.categoria ?? "", ficha.nivel ?? "", ficha.xp ?? "",
+         ficha.ancestralidade ?? "", ficha.origem ?? "",
+         ficha.profissao ?? "", atributos.FOR ?? "", atributos.DES ?? "",
+         atributos.INT ?? "", atributos.VON ?? "",
+         ficha.exaustao ?? ""].join(",")
+      : "",
+    // Ficha aberta no painel: só ela entra inteira, para edição
+    // de texto de outro cliente aparecer sem serializar todas.
+    tokenFichaId && item.id === tokenFichaId && ficha
+      ? JSON.stringify(ficha) : "",
+  ].join("|");
+}
+
 export function impressaoItens(
   itens: readonly Record<string, unknown>[],
   chaveIndicador: string,
   opcoes: { tokenFichaId?: string | null } = {},
 ): string {
-  const base = chaveIndicador.replace(/\/indicador$/, "");
-  const chaveRecursos = `${base}/recursos`;
-  const chaveFicha = `${base}/ficha`;
+  const chaves = chavesImpressao(chaveIndicador);
   const combinador = criarCombinadorImpressao();
   for (const item of itens) {
-    const metadados = (item.metadata ?? {}) as Record<string, unknown>;
-    const marca = metadados[chaveIndicador] as
-      Partial<MarcaIndicador> | undefined;
-    if (marca) {
-      combinador.adicionar(["i", String(item.id), String(marca.tokenId ?? ""),
-        String(marca.papel ?? ""), String(marca.assinatura ?? "")].join("|"));
-      continue;
-    }
-    if (Object.keys(metadados).some((k) => k.endsWith("/balao-talento"))) {
-      continue;
-    }
-    const recursos = metadados[chaveRecursos] as
-      Record<string, unknown> | undefined;
-    const ficha = metadados[chaveFicha] as
-      Record<string, unknown> | undefined;
-    if (item.layer !== "CHARACTER" && !recursos && !ficha) {
-      combinador.adicionar(["x", String(item.id), String(item.layer)].join("|"));
-      continue;
-    }
-    const escala = item.scale as { x?: number; y?: number } | undefined;
-    const imagem = item.image as { url?: string } | undefined;
-    const atributos = (ficha?.atributos ?? {}) as Record<string, unknown>;
-    combinador.adicionar([
-      "t", String(item.id), String(item.layer), String(item.name ?? ""),
-      item.visible ? "1" : "0",
-      escala ? `${escala.x},${escala.y}` : "",
-      String(item.rotation ?? 0),
-      String(item.createdUserId ?? ""),
-      imagem?.url ?? "",
-      recursos
-        ? [recursos.pv, recursos.pvMax, recursos.pm, recursos.pmMax,
-           recursos.pa, recursos.paMax, recursos.par, recursos.parMax,
-           recursos.donoId ?? ""].join(",")
-        : "",
-      ficha
-        ? [ficha.id ?? "", ficha.tokenId ?? "", ficha.tipo ?? "",
-           ficha.categoria ?? "", ficha.nivel ?? "", ficha.xp ?? "",
-           ficha.ancestralidade ?? "", ficha.origem ?? "",
-           ficha.profissao ?? "", atributos.FOR ?? "", atributos.DES ?? "",
-           atributos.INT ?? "", atributos.VON ?? "",
-           ficha.exaustao ?? ""].join(",")
-        : "",
-      // Ficha aberta no painel: só ela entra inteira, para edição
-      // de texto de outro cliente aparecer sem serializar todas.
-      opcoes.tokenFichaId && item.id === opcoes.tokenFichaId && ficha
-        ? JSON.stringify(ficha) : "",
-    ].join("|"));
+    const parte = parteImpressaoItem(item, chaves, opcoes.tokenFichaId);
+    if (parte !== null) combinador.adicionar(parte);
   }
   return combinador.resultado();
+}
+
+/**
+ * Cache da parte de impressão por item (varredura P1, v0.12.4):
+ * fundo e painel recebiam a cena inteira a cada evento e remontavam
+ * a string de TODOS os itens (mapa, props, tokens) para hashear —
+ * arrastar um token pagava isso em rajada, em cada contexto. Agora
+ * a parte de cada item é cacheada por `id + lastModified` (o host
+ * carimba lastModified a cada escrita do item) e só o item que
+ * mudou remonta a string; a combinação de hashes continua
+ * O(itens), mas sem montar strings nem reler metadados de quem não
+ * mudou. Item sem lastModified não entra no cache (remonta sempre,
+ * como antes). A ficha aberta muda a parte do token dela, então
+ * "é a ficha aberta" entra na chave do cache. Cache podado quando
+ * cresce além do dobro da cena (itens apagados não acumulam).
+ */
+export function criarCacheImpressao(): {
+  impressao: (
+    itens: readonly Record<string, unknown>[],
+    chaveIndicador: string,
+    opcoes?: { tokenFichaId?: string | null },
+  ) => string;
+  tamanho: () => number;
+  limpar: () => void;
+} {
+  const cache = new Map<string, { chave: string; parte: string | null }>();
+  return {
+    impressao(itens, chaveIndicador, opcoes = {}) {
+      const chaves = chavesImpressao(chaveIndicador);
+      const combinador = criarCombinadorImpressao();
+      for (const item of itens) {
+        const id = String(item.id);
+        const modificado = item.lastModified;
+        if (typeof modificado !== "string" || !modificado) {
+          const parte = parteImpressaoItem(item, chaves, opcoes.tokenFichaId);
+          if (parte !== null) combinador.adicionar(parte);
+          continue;
+        }
+        const chave = `${modificado}|${opcoes.tokenFichaId === id ? 1 : 0}`;
+        const emCache = cache.get(id);
+        if (emCache && emCache.chave === chave) {
+          if (emCache.parte !== null) combinador.adicionar(emCache.parte);
+          continue;
+        }
+        const parte = parteImpressaoItem(item, chaves, opcoes.tokenFichaId);
+        cache.set(id, { chave, parte });
+        if (parte !== null) combinador.adicionar(parte);
+      }
+      if (cache.size > itens.length * 2 + 16) {
+        const vivos = new Set(itens.map((i) => String(i.id)));
+        for (const id of cache.keys()) {
+          if (!vivos.has(id)) cache.delete(id);
+        }
+      }
+      return combinador.resultado();
+    },
+    tamanho: () => cache.size,
+    limpar: () => cache.clear(),
+  };
+}
+
+/**
+ * Impressão do editor (varredura P1, v0.12.4): cada barrinha só
+ * desenha o token selecionado, então a guarda dela olha SÓ esse
+ * token (recursos + dono + visibilidade) em vez de varrer a cena
+ * inteira como fundo/painel. Mudança em outro token, prop do mapa
+ * ou indicador não redesenha a barrinha; apagar o token, trocar
+ * dono ou editar recurso muda a impressão. Seleção nova chega
+ * pelo player.onChange, que redesenha direto.
+ */
+export function impressaoEditor(
+  itens: readonly Record<string, unknown>[],
+  tokenId: string | null,
+  chaveRecursos: string,
+): string {
+  if (!tokenId) return "";
+  const token = itens.find((i) => i.id === tokenId);
+  if (!token) return `ausente|${tokenId}`;
+  const metadados = (token.metadata ?? {}) as Record<string, unknown>;
+  const recursos = metadados[chaveRecursos] as
+    Record<string, unknown> | undefined;
+  return [
+    "e", tokenId, String(token.layer), token.visible ? "1" : "0",
+    recursos
+      ? [recursos.pv, recursos.pvMax, recursos.pm, recursos.pmMax,
+         recursos.pa, recursos.paMax, recursos.par, recursos.parMax,
+         recursos.donoId ?? ""].join(",")
+      : "",
+  ].join("|");
 }
 
 /**

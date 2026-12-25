@@ -23,7 +23,7 @@ import {
   chaveSincroniaFoco,
   devePreservarFocoPainel, focoRecenteValido,
   geometriaChevronIniciativa, indicacaoVisivel, normalizarCombate,
-  participanteDe, participantesSumidos, podeComandar,
+  participantesSumidos, podeComandar,
   removerParticipantes,
   revisaoAceita, rotuloGrupo, selecionarAgindo, textoSeloRodada,
   type Combate, type Grupo, type ModoConcluir,
@@ -32,12 +32,15 @@ import {
   atualizarCombate, concluirComFolego, donoIdDoToken, lerCombate, quemAtual,
 } from "./combate";
 import {
-  chaveLimitesToken, impressaoItens, impressaoIndicacaoCombate,
+  chaveLimitesToken, criarCacheImpressao, impressaoIndicacaoCombate,
   type MarcaIndicador as Marca,
 } from "./reconciliacao";
 import {
-  detectarCopiasFicha, fichasPrecisamTratarCopias, normalizarFicha,
-  novoId,
+  contar, exporContadoresConsole, medir, medirAsync,
+} from "./contadores";
+import {
+  compactarFicha, detectarCopiasFicha, fichasPrecisamTratarCopias,
+  normalizarFicha, novoId, tipoFichaCru, type Ficha,
 } from "./ficha";
 import {
   planejarReconciliacaoLocal, podeApagarIndicadorAntigo,
@@ -59,12 +62,27 @@ const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: n
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Construtor = any;
 
-function indicadoresDoToken(
+/**
+ * Descrição preguiçosa de um indicador (varredura P2, v0.12.4):
+ * papel/assinatura/tipo são strings baratas; o Item de verdade
+ * (builder + ~110 pontos de arco por token) só é construído se o
+ * plano mandar adicionar/atualizar. Passagem "sem efeito" não
+ * constrói item nenhum — antes construía todos para concluir que
+ * estava tudo mantido.
+ */
+interface DescricaoIndicador {
+  papel: string;
+  assinatura: string;
+  tipo: string;
+  construir: () => Item;
+}
+
+function descritoresIndicadores(
   token: Item,
   r: Recursos | null,
   indicacao: { grupo: Grupo; agindo: boolean } | null,
   limites: BoundingBox,
-): Item[] {
+): DescricaoIndicador[] {
   const cx = (limites.min.x + limites.max.x) / 2;
   const cy = (limites.min.y + limites.max.y) / 2;
   const largura = limites.max.x - limites.min.x;
@@ -81,7 +99,7 @@ function indicadoresDoToken(
   // lugar na primeira reconciliação (mesmo id, sem duplicar).
   const sig = (extra: string) =>
     assinaturaIndicador(token.id, largura, token.rotation, visivel, extra);
-  const itens: Item[] = [];
+  const itens: DescricaoIndicador[] = [];
   const camadaBase = Date.now();
   const marcar = (construtor: Construtor, papel: string, assinatura: string, camada = 20): Item =>
     construtor
@@ -102,10 +120,12 @@ function indicadoresDoToken(
       .metadata({ [CHAVE_INDICADOR_LOCAL]: { tokenId: token.id, papel, assinatura } satisfies Marca })
       .build();
 
-  const arco = (papel: string, inicio: number, fim: number, cor: string, larguraLinha: number, assinatura: string, raioArco = raio, traco: number[] = [], opacidade = 0.95, camada = 20) =>
-    marcar(buildCurve().points(pontosArco(cx, cy, raioArco, inicio, fim))
+  const arco = (papel: string, inicio: number, fim: number, cor: string, larguraLinha: number, assinatura: string, raioArco = raio, traco: number[] = [], opacidade = 0.95, camada = 20): DescricaoIndicador => ({
+    papel, assinatura, tipo: "CURVE",
+    construir: () => marcar(buildCurve().points(pontosArco(cx, cy, raioArco, inicio, fim))
       .fillOpacity(0).strokeColor(cor).strokeOpacity(opacidade).strokeWidth(larguraLinha)
-      .strokeDash(traco).tension(0), papel, assinatura, camada);
+      .strokeDash(traco).tension(0), papel, assinatura, camada),
+  });
 
   if (r) {
   // Trilhas + arcos de valor na mesma roda: PV no topo (vermelho),
@@ -140,9 +160,12 @@ function indicadoresDoToken(
   // PV 0: só token escurecido, imagem ainda visível (decisão do usuário:
   // recurso removido por decisão do usuário).
   if (r.pv === 0) {
-    itens.push(marcar(buildShape().shapeType("CIRCLE").width(largura * FRACAO_DIAMETRO_VISIVEL_TOKEN).height(largura * FRACAO_DIAMETRO_VISIVEL_TOKEN)
-      .position({ x: cx, y: cy })
-      .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte"), 15));
+    itens.push({
+      papel: "morte-filtro", assinatura: sig("morte"), tipo: "SHAPE",
+      construir: () => marcar(buildShape().shapeType("CIRCLE").width(largura * FRACAO_DIAMETRO_VISIVEL_TOKEN).height(largura * FRACAO_DIAMETRO_VISIVEL_TOKEN)
+        .position({ x: cx, y: cy })
+        .fillColor("#000000").fillOpacity(0.55).strokeOpacity(0), "morte-filtro", sig("morte"), 15),
+    });
   }
   }
 
@@ -161,13 +184,18 @@ function indicadoresDoToken(
       });
       comandos.push([5]);
     }
-    itens.push(marcar(buildPath()
-      .commands(comandos as never)
-      .fillColor(g.preenchimento).fillOpacity(g.opacidadePreenchimento)
-      .strokeColor(g.contorno).strokeOpacity(1)
-      .strokeWidth(g.larguraContorno).strokeDash([]),
-      "iniciativa-chevron",
-      sig(`iniciativa-chevron-${indicacao.grupo}-${indicacao.agindo}`), 30));
+    const assinaturaChevron =
+      sig(`iniciativa-chevron-${indicacao.grupo}-${indicacao.agindo}`);
+    itens.push({
+      papel: "iniciativa-chevron", assinatura: assinaturaChevron,
+      tipo: "PATH",
+      construir: () => marcar(buildPath()
+        .commands(comandos as never)
+        .fillColor(g.preenchimento).fillOpacity(g.opacidadePreenchimento)
+        .strokeColor(g.contorno).strokeOpacity(1)
+        .strokeWidth(g.larguraContorno).strokeDash([]),
+        "iniciativa-chevron", assinaturaChevron, 30),
+    });
   }
   return itens;
 }
@@ -185,7 +213,7 @@ async function reconciliar() {
   try {
     do {
       reconciliacaoPendente = false;
-      await reconciliarUmaVez();
+      await medirAsync("reconciliacao", reconciliarUmaVez);
     } while (reconciliacaoPendente);
   } catch (erro) {
     // Sem catch, uma falha de rede/SDK virava rejeição não tratada e a
@@ -218,7 +246,7 @@ async function tratarCopiasFicha(todos: Item[]): Promise<boolean> {
     .filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_FICHA])
     .map((i) => ({ item: i, ficha: normalizarFicha(i.metadata[CHAVE_FICHA]) }))
     .filter((x) => x.ficha !== null);
-  const mudancas = new Map<string, { ficha: unknown; nome?: string }>();
+  const mudancas = new Map<string, { ficha: Ficha; nome?: string }>();
   for (const { item, ficha } of comFicha) {
     if (ficha && !ficha.id) {
       mudancas.set(item.id, {
@@ -240,7 +268,7 @@ async function tratarCopiasFicha(todos: Item[]): Promise<boolean> {
     for (const rascunho of rascunhos) {
       const mudanca = mudancas.get(rascunho.id);
       if (!mudanca) continue;
-      rascunho.metadata[CHAVE_FICHA] = mudanca.ficha;
+      rascunho.metadata[CHAVE_FICHA] = compactarFicha(mudanca.ficha);
       if (mudanca.nome) rascunho.name = mudanca.nome;
     }
   });
@@ -320,6 +348,13 @@ async function mostrarBalaoTalento(
 const cacheLimitesToken = new Map<
   string, { chave: string; limites: BoundingBox }>();
 
+/** Papel do jogador em cache (varredura P2): player.onChange já é
+ *  ouvido; getRole a cada reconciliação era ida-e-volta à toa. */
+let papelJogadorCache: "GM" | "PLAYER" | null = null;
+
+/** Cache da impressão de itens deste contexto (varredura P1). */
+const cacheImpressaoFundo = criarCacheImpressao();
+
 /** Ids de indicador sincronizado antigo já tentados nesta sessão. */
 const tentadosApagarAntigos = new Set<string>();
 
@@ -331,7 +366,11 @@ async function reconciliarUmaVez() {
   // participante sumido) continuam só no cliente do mestre, como
   // hoje — exceto apagar o indicador sincronizado antigo da
   // migração, que qualquer cliente com permissão faz (abaixo).
-  const papel = (await OBR.player.getRole()) === "GM" ? "GM" : "PLAYER";
+  if (papelJogadorCache === null) {
+    papelJogadorCache =
+      (await OBR.player.getRole()) === "GM" ? "GM" : "PLAYER";
+  }
+  const papel = papelJogadorCache;
   const ehMestre = papel === "GM";
   let todos = await OBR.scene.items.getItems<Item>();
   // Migração: indicador sincronizado antigo (≤v0.11.4) apaga para
@@ -395,16 +434,19 @@ async function reconciliarUmaVez() {
   // Visibilidade por papel, aplicada LOCALMENTE: no cliente do
   // jogador, token oculto/ameaça/grupo Ameaças nem entra na lista
   // — o indicador não é criado aqui (src/local.ts).
+  // Mapa de participantes (P2): busca linear por token era
+  // O(tokens × participantes) a cada passagem.
+  const participantesPorToken = new Map(
+    combate.participantes.map((p) => [p.tokenId, p]));
   const tokens = [...personagens.values()].filter((i) => {
-    if (!i.metadata[CHAVE_RECURSOS] && !participanteDe(combate, i.id)) {
-      return false;
-    }
-    const ficha = normalizarFicha(i.metadata[CHAVE_FICHA]);
+    const participante = participantesPorToken.get(i.id);
+    if (!i.metadata[CHAVE_RECURSOS] && !participante) return false;
+    // Só o tipo interessa aqui: sem normalizar a ficha inteira (P2).
     return podeVerIndicadores({
       papel,
       tokenVisivel: i.visible,
-      tipoFicha: ficha?.tipo ?? null,
-      grupo: participanteDe(combate, i.id)?.grupo ?? null,
+      tipoFicha: tipoFichaCru(i.metadata[CHAVE_FICHA]),
+      grupo: participante?.grupo ?? null,
     });
   });
   // Limites em paralelo, com cache por token (v0.11.0 + v0.11.3):
@@ -431,17 +473,24 @@ async function reconciliarUmaVez() {
   for (const id of cacheLimitesToken.keys()) {
     if (!limitesPorToken.has(id)) cacheLimitesToken.delete(id);
   }
-  const desejados: Item[] = [];
+  // Só descrições (papel/assinatura/tipo): Item de verdade só
+  // nasce para adicionar/atualizar (P2). A lista de existentes
+  // locais continua sendo lida a cada passagem — é ela que faz
+  // indicador apagado na mão recriar já na passagem seguinte,
+  // comportamento preservado sem custo de construção.
+  const desejados: (DescricaoIndicador & { tokenId: string })[] = [];
   for (const token of tokens) {
     const recursos = token.metadata[CHAVE_RECURSOS]
       ? normalizar(token.metadata[CHAVE_RECURSOS] as Partial<Recursos>)
       : null;
-    const participante = participanteDe(combate, token.id);
+    const participante = participantesPorToken.get(token.id);
     const indicacao = participante && indicacaoVisivel(combate, token.id)
       ? { grupo: participante.grupo, agindo: combate.agindoId === token.id }
       : null;
-    desejados.push(...indicadoresDoToken(
-      token, recursos, indicacao, limitesPorToken.get(token.id)!));
+    for (const d of descritoresIndicadores(
+      token, recursos, indicacao, limitesPorToken.get(token.id)!)) {
+      desejados.push({ ...d, tokenId: token.id });
+    }
   }
   // Existentes LOCAIS deste cliente e plano puro de reconciliação
   // (src/local.ts): órfão de token apagado/duplicado, duplicado e
@@ -460,12 +509,25 @@ async function reconciliarUmaVez() {
     id: i.id, type: i.type,
     marca: i.metadata[CHAVE_INDICADOR_LOCAL] as Marca,
   });
+  // Id provisório da descrição: só serve para mapear o plano de
+  // volta à descrição; o Item construído ganha id próprio do SDK.
+  const descricoesParaPlano = desejados.map((d, indice) => ({
+    id: `desejado-${indice}`, type: d.tipo,
+    marca: { tokenId: d.tokenId, papel: d.papel, assinatura: d.assinatura },
+  }));
   const plano = planejarReconciliacaoLocal(
-    desejados.map(paraPlano), existentesLocais.map(paraPlano));
-  const desejadoPorId = new Map(desejados.map((i) => [i.id, i]));
+    descricoesParaPlano, existentesLocais.map(paraPlano));
+  if (!plano.adicionar.length && !plano.atualizar.size
+      && !plano.apagar.length && !locaisProto.length) {
+    contar("reconciliacao-sem-efeito");
+    return; // sem efeito: nenhum builder, nenhum ponto, nenhuma escrita
+  }
+  const descricaoPorId = new Map(
+    descricoesParaPlano.map((d, indice) => [d.id, desejados[indice]]));
   const atualizar = new Map([...plano.atualizar.entries()]
-    .map(([idLocal, novo]) => [idLocal, desejadoPorId.get(novo.id)!]));
-  const adicionar = plano.adicionar.map((i) => desejadoPorId.get(i.id)!);
+    .map(([idLocal, novo]) => [idLocal, descricaoPorId.get(novo.id)!.construir()]));
+  const adicionar = plano.adicionar
+    .map((i) => descricaoPorId.get(i.id)!.construir());
   // Uma escrita local por tipo, em lote. Nada aqui é sincronizado:
   // outro cliente não recebe item nem evento destes indicadores.
   if (atualizar.size) {
@@ -867,6 +929,7 @@ async function aoMudarCombate(combate: Combate) {
 }
 
 OBR.onReady(async () => {
+  exporContadoresConsole();
   // v0.7.0: log voltou para dentro do painel; fecha popup externo
   // que uma versão anterior possa ter deixado aberto nesta sessão.
   await OBR.popover.close(POPOVER_LOG).catch(() => undefined);
@@ -950,6 +1013,7 @@ OBR.onReady(async () => {
     // seleção/indicação mudarem — a próxima sincronia não pode pular.
     if (jogador.role !== ultimoPapelJogador) {
       ultimoPapelJogador = jogador.role;
+      papelJogadorCache = jogador.role === "GM" ? "GM" : "PLAYER";
       ultimaChaveSincroniaFoco = null;
       // v0.12.0: visibilidade dos indicadores locais é por
       // papel; virar GM/jogador redesenha o conjunto local.
@@ -976,8 +1040,10 @@ OBR.onReady(async () => {
     // sincronizado): o pulso suave local não dispara evento
     // nenhum neste ou em outro cliente — era o custo que o
     // v0.12.0 elimina.
-    const impressao = impressaoItens(
-      itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR);
+    contar("eventos-itens");
+    const impressao = medir("impressao-itens", () =>
+      cacheImpressaoFundo.impressao(
+        itens as unknown as Record<string, unknown>[], CHAVE_INDICADOR));
     if (impressao === ultimaImpressaoItens) return;
     ultimaImpressaoItens = impressao;
     // Dono/visibilidade/recursos mudaram: foco pode precisar
@@ -1088,6 +1154,7 @@ OBR.onReady(async () => {
     focoRecemLimpo = null;
     ultimaChaveSincroniaFoco = null;
     cacheLimitesToken.clear();
+    cacheImpressaoFundo.limpar();
     lerCombate().then(aoMudarCombate).catch(() => undefined);
     reconciliar();
   });

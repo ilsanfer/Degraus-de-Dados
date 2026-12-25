@@ -149,6 +149,47 @@ antigos nunca são apagados nos pushes):
   só para o mestre (`gm_only`, log só-do-mestre).
   Manifest do Dice+: https://dice-plus.missinglinkdev.com/manifest.json
 
+## v0.12.4 — pacote seguro da varredura de performance
+
+Varredura completa pedida pelo Mestre (`../varredura-performance.md`:
+código inteiro, lentidão/RAM/cache, propostas ordenadas por
+ganho/risco) e pacote seguro aprovado por ele — **sem mudança
+visual nem de comportamento** (única adição visível: a linha de
+contadores nas opções). Aplicados P1+P2+P6+P9+P11:
+
+- **P1 Impressão enxuta:** fundo e painel cacheiam a parte de
+  impressão de cada item por `id + lastModified` — evento de itens
+  (arrasto em rajada) só remonta a string do item que o host
+  escreveu. Os editores só olham o token selecionado
+  (`impressaoEditor`), sem varrer a cena em 3 iframes.
+- **P2 Reconciliação "sem efeito" barata:** indicadores viraram
+  descrições preguiçosas (papel/assinatura/tipo); Item de verdade
+  (builder + pontos de arco) só nasce para adicionar/atualizar.
+  Passagem sem efeito não constrói nada. Junto: tipo da ficha cru
+  sem `normalizarFicha`, mapa de participantes, papel do jogador
+  em cache via `player.onChange`. **Ressalva do relatório
+  resolvida sem custo:** os existentes locais continuam lidos a
+  cada passagem, então indicador apagado na mão recria já na
+  passagem seguinte, como antes.
+- **P6 CSS do editor separado:** `src/estilo-editor.css` (base +
+  barrinhas, ~2,1 KB no build) carregado por cada barrinha em vez
+  do CSS inteiro (16,9 KB); o painel importa os dois.
+- **P9 Metadados enxutos:** ficha gravada compacta
+  (`compactarFicha` omite vazios/padrões que a leitura repõe;
+  ida-e-volta testada, fichas atuais continuam lendo) e combate
+  serializado uma vez na comparação de escrita.
+- **P11 Contadores:** reconciliações/desenhos/eventos contados e
+  cronometrados por contexto (`src/contadores.ts`), sem
+  temporizador nem escrita. **Como ler:** no painel, ☰ Opções do
+  plugin mostra a linha "Contadores (depuração)"; no console do
+  navegador (F12), `degrausContadores()` devolve o texto do
+  contexto (fundo/painel/editor têm os seus).
+- **Volta:** a **v0.12.3 ficou preservada** —
+  `https://ilsanfer.github.io/Degraus-de-Dados/manifest-0.12.3.json`
+  com cópias congeladas `public/{index,background,editor}-0.12.3.html`
+  (mesma ressalva das preservações anteriores: o fundo congelado
+  abre painel/editor atuais, compatíveis).
+
 ## v0.12.3 — chevron estático: fim da intermitência
 
 Decisão do Mestre (2026-12-24): abandonar intermitência, luz e
@@ -667,7 +708,12 @@ quase simultâneas não se sobrescreverem com valor velho.
   papel, plano de reconciliação local, pulso suave e decisão de
   migração do indicador sincronizado antigo.
 - `src/reconciliacao.ts` — papéis válidos; item antigo/malformado é
-  apagado na reconciliação.
+  apagado na reconciliação; impressão digital com cache por item
+  e impressão enxuta do editor (v0.12.4).
+- `src/contadores.ts` — contadores de depuração por contexto
+  (v0.12.4): opções do painel e `degrausContadores()` no console.
+- `src/estilo-editor.css` — base + barrinhas; `src/estilo.css` —
+  painel/ficha (importa o do editor).
 - `src/iniciativa.ts` — máquina de estados pura da iniciativa.
 - `src/painel.ts` — painel com guias: ficha/criação/bastidores e a
   iniciativa consolidada (combate, recursos editáveis, ☰ opções + log).

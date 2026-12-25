@@ -119,6 +119,82 @@ export function normalizarNotas(bruto: unknown): Nota[] {
   }));
 }
 
+/**
+ * Tipo da ficha cru, sem normalizar (varredura P2, v0.12.4): a
+ * reconciliação só precisa saber jogador/ameaça para visibilidade;
+ * normalizar reconstruía talentos/equipamentos/notas de todos os
+ * tokens a cada passagem. Mesma validade de normalizarFicha:
+ * tipo fora de jogador/ameaça = sem ficha (null).
+ */
+export function tipoFichaCru(bruto: unknown): TipoFicha | null {
+  if (!bruto || typeof bruto !== "object") return null;
+  const tipo = (bruto as Partial<Ficha>).tipo;
+  return tipo === "jogador" || tipo === "ameaca" ? tipo : null;
+}
+
+/**
+ * Ficha compacta para gravar (varredura P9, v0.12.4): omite campos
+ * vazios/padrão que a normalização repõe na leitura — strings
+ * vazias, listas vazias, riquezas "—", RP vazio, atributo 0,
+ * xp/exaustão 0, categoria null, talento/equipamento/nota sem
+ * texto. A ficha viaja inteira em todo getItems/onChange para
+ * todos os contextos e clientes; menos bytes vazios, mesmo
+ * significado. Ida-e-volta: normalizarFicha(compactarFicha(f))
+ * devolve f (ids internos preservados).
+ */
+export function compactarFicha(f: Ficha): Record<string, unknown> {
+  const saida: Record<string, unknown> = {
+    versao: 1, tipo: f.tipo, nivel: f.nivel,
+  };
+  if (f.id) saida.id = f.id;
+  if (f.tokenId) saida.tokenId = f.tokenId;
+  if (f.categoria) saida.categoria = f.categoria;
+  if (f.xp) saida.xp = f.xp;
+  if (f.ancestralidade) saida.ancestralidade = f.ancestralidade;
+  if (f.origem) saida.origem = f.origem;
+  if (f.profissao) saida.profissao = f.profissao;
+  const atributos: Record<string, number> = {};
+  for (const a of ATRIBUTOS) {
+    if (f.atributos[a] !== 0) atributos[a] = f.atributos[a];
+  }
+  if (Object.keys(atributos).length) saida.atributos = atributos;
+  if (f.exaustao) saida.exaustao = f.exaustao;
+  if (f.talentos.length) {
+    saida.talentos = f.talentos.map((t) => ({
+      id: t.id,
+      ...(t.nome ? { nome: t.nome } : {}),
+      ...(t.texto ? { texto: t.texto } : {}),
+    }));
+  }
+  if (f.equipamentos.length) {
+    saida.equipamentos = f.equipamentos.map((e) => ({
+      id: e.id,
+      ...(e.nome ? { nome: e.nome } : {}),
+      ...(e.descricao ? { descricao: e.descricao } : {}),
+    }));
+  }
+  const riquezas: Record<number, DadoRiqueza> = {};
+  for (const { categoria } of CATEGORIAS_RIQUEZA) {
+    if (f.riquezas[categoria] !== "—") {
+      riquezas[categoria] = f.riquezas[categoria];
+    }
+  }
+  if (Object.keys(riquezas).length) saida.riquezas = riquezas;
+  if (f.notas.length) {
+    saida.notas = f.notas.map((n) => ({
+      id: n.id,
+      ...(n.titulo ? { titulo: n.titulo } : {}),
+      ...(n.texto ? { texto: n.texto } : {}),
+    }));
+  }
+  const rp: Record<string, string> = {};
+  if (f.rp.ancestralidade) rp.ancestralidade = f.rp.ancestralidade;
+  if (f.rp.origem) rp.origem = f.rp.origem;
+  if (f.rp.profissao) rp.profissao = f.rp.profissao;
+  if (Object.keys(rp).length) saida.rp = rp;
+  return saida;
+}
+
 /** Normaliza ficha lida dos metadados; null se não há ficha válida. */
 export function normalizarFicha(bruto: unknown): Ficha | null {
   if (!bruto || typeof bruto !== "object") return null;
