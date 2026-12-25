@@ -453,3 +453,13 @@ describe("pacote seguro da varredura (v0.12.4)", () => {
     }
   });
 });
+
+describe("v0.12.6: topo da ficha realinhado", () => {
+  it("nome em uma linha com reticências, identidade sem quebrar sílaba", () => {
+    expect(css).toMatch(/\.ficha-nome \{[^}]*white-space:nowrap;[^}]*text-overflow:ellipsis;/);
+    expect(css).toMatch(/\.ficha-identidade \.sub \{[^}]*overflow-wrap:normal;[^}]*word-break:normal;[^}]*hyphens:none;/);
+    expect(css).not.toMatch(/\.ficha-identidade \.sub \{[^}]*overflow-wrap:anywhere;/);
+    expect(css).toMatch(/\.ficha-identidade \{ flex:1 1 auto; min-width:0;/);
+    expect(css).toMatch(/\.ficha-nivel \{ flex:none;/);
+  });
+});

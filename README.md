@@ -789,6 +789,13 @@ quase simultâneas não se sobrescreverem com valor velho.
 - Build em `docs/` com `emptyOutDir:false`: assets antigos acumulam no
   repositório por decisão do usuário (limpeza ocasional, com aviso).
 
+## v0.12.6 — topo da ficha realinhado
+
+Nome em uma linha (longo trunca com reticências), "Ancestralidade ·
+Origem · Profissão" e categoria embaixo sem quebrar sílaba — a causa
+era `overflow-wrap:anywhere` na coluna espremida entre retrato e caixa
+N/XP. Retorno preservado em `manifest-0.12.5.json`.
+
 ## Comandos e instalação
 
 ```bash
