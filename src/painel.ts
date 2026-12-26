@@ -119,6 +119,10 @@ app.querySelectorAll<HTMLButtonElement>("[data-guia]").forEach((b) =>
 mostrarGuia();
 
 let ultimaAlturaPedida = 0;
+/** Guia do último aviso ao fundo (v0.13.5): guia mudou, avisa
+ *  mesmo com altura igual — senão o fundo nunca aprende a nova
+ *  guia e a largura fica presa na anterior (Dados 260 px). */
+let ultimaGuiaAvisada: Guia | null = null;
 /** Guia da última medição de altura (leveza v0.11.0). */
 let ultimaGuiaMedida: Guia | null = null;
 /**
@@ -148,8 +152,10 @@ function pedirAlturaDoConteudo(rolarListaAoFim = false) {
     });
     secao.scrollTop = rolagemSecao;
     void rolarListaAoFim;
-    if (Math.abs(altura - ultimaAlturaPedida) <= 2) return;
+    if (Math.abs(altura - ultimaAlturaPedida) <= 2
+        && guiaAtual === ultimaGuiaAvisada) return;
     ultimaAlturaPedida = altura;
+    ultimaGuiaAvisada = guiaAtual;
     OBR.broadcast.sendMessage(CANAL_UI,
       { tipo: "painel-altura", altura, guia: guiaAtual, token: tokenFichaId,
         instancia: instanciaPainel },

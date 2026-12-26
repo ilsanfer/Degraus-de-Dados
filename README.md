@@ -19,6 +19,19 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.13.5 — painel órfão na troca de cena
+
+Bug relatado pelo Mestre ao levar o token do Chefe de uma cena
+para outra: o painel ficava preso no tamanho do menu de dados
+ao fundo, com outro painel abrindo por cima. Causa: o reset de
+cena zerava o id do painel sem fechar o popover. Agora o reset
+fecha painel e ação antes de esquecer o id, abrir/fechar painel
+são serializados com trava própria (abrir um fecha qualquer
+outro — nunca dois painéis) e o painel avisa o fundo a cada
+troca de guia, mesmo com altura igual, para a largura
+acompanhar (Dados 260 px, Ficha/Bastidores 400 px). Retorno
+preservado: `manifest-0.13.4.json`.
+
 ## v0.13.4 — iniciativa especial do Chefe e opções contidas
 
 Correção urgente relatada pelo Mestre: contra o Chefe, gastar

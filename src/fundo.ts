@@ -792,6 +792,20 @@ function agendarReposicionarEditor(token: Item) {
 }
 let sequenciaPainel = 0;
 let idPainelAtual: string | null = null;
+/** Todos os popovers de painel já abertos e ainda não fechados
+ *  (v0.13.5): abrir um novo fecha qualquer outro e o reset de
+ *  cena fecha todos — nunca dois painéis, nenhum órfão preso no
+ *  tamanho da guia anterior (bug ao levar token entre cenas). */
+const idsPainelAbertos = new Set<string>();
+/** Trava própria de abrir/fechar painel (v0.13.5): nem todo
+ *  chamador passa pela fila de UI (popup de rolagem chama direto),
+ *  então aberturas concorrentes serializam aqui. */
+let filaPainel: Promise<void> = Promise.resolve();
+function enfileirarPainel(tarefa: () => Promise<void>): Promise<void> {
+  const execucao = filaPainel.then(tarefa, tarefa);
+  filaPainel = execucao.catch(() => undefined);
+  return execucao;
+}
 /** Última altura medida do conteúdo: reabrir/levantar o painel não
  *  volta para uma altura fixa com espaço vazio. */
 let alturaPainelAtual = ALTURA_PAINEL_INICIAL;
@@ -805,7 +819,13 @@ let larguraPainelAtual = LARGURA_PAINEL_FICHA;
 let painelGuiaAtual: "ficha" | "bastidores" | "dados" = "ficha";
 let painelTokenFicha: string | null = null;
 
-async function abrirPainelInterno(
+function abrirPainelInterno(
+  destino?: { guia: "ficha" | "bastidores" | "dados"; token?: string },
+): Promise<void> {
+  return enfileirarPainel(() => abrirPainelSerializado(destino));
+}
+
+async function abrirPainelSerializado(
   destino?: { guia: "ficha" | "bastidores" | "dados"; token?: string },
 ) {
   if (destino) {
@@ -842,22 +862,30 @@ async function abrirPainelInterno(
     console.error("Degraus: painel não abriu", erro);
     return;
   }
-  const antigo = idPainelAtual;
+  const outros = [...idsPainelAbertos].filter((id) => id !== novoId);
+  idsPainelAbertos.clear();
+  idsPainelAbertos.add(novoId);
   idPainelAtual = novoId;
   larguraPainelAtual = larguraAbertura;
   camada = painelAbriuNaFrente(camada);
-  if (antigo && antigo !== novoId) {
-    await OBR.popover.close(antigo).catch(() => undefined);
+  for (const outro of outros) {
+    await OBR.popover.close(outro).catch(() => undefined);
   }
 }
 
-async function fecharPainelInterno() {
-  camada = painelFechou(camada);
-  ultimaTransicaoPainelEm = Date.now();
-  const id = idPainelAtual;
-  idPainelAtual = null;
-  if (id) await OBR.popover.close(id).catch(() => undefined);
-  await aoMudarPainel(false);
+function fecharPainelInterno(): Promise<void> {
+  return enfileirarPainel(async () => {
+    camada = painelFechou(camada);
+    ultimaTransicaoPainelEm = Date.now();
+    const ids = [...idsPainelAbertos];
+    if (idPainelAtual && !ids.includes(idPainelAtual)) ids.push(idPainelAtual);
+    idsPainelAbertos.clear();
+    idPainelAtual = null;
+    for (const id of ids) {
+      await OBR.popover.close(id).catch(() => undefined);
+    }
+    await aoMudarPainel(false);
+  });
 }
 
 /**
@@ -1929,6 +1957,18 @@ function resetarEstadoCena() {
     temporizadorLevantar = null;
   }
   camada = camadaInicial();
+  // Fecha o painel (e a ação) ANTES de esquecer o id (v0.13.5):
+  // zerar sem fechar deixava o popover órfão aberto no tamanho
+  // da guia anterior, com outro painel abrindo por cima.
+  for (const id of idsPainelAbertos) {
+    void OBR.popover.close(id).catch(() => undefined);
+  }
+  if (idPainelAtual && !idsPainelAbertos.has(idPainelAtual)) {
+    void OBR.popover.close(idPainelAtual).catch(() => undefined);
+  }
+  idsPainelAbertos.clear();
+  void OBR.action.close().catch(() => undefined);
+  sequenciaPainel += 1; // aviso de altura do painel antigo não vale
   idPainelAtual = null;
   painelTokenFicha = null;
   tokenEditorAtual = null;

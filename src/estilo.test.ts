@@ -896,4 +896,19 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
     expect(painel).toContain("maxlength=");
     expect(painel).toContain("MAX_TALENTOS");
   });
+  it("v0.13.5: painel órfão — reset fecha, abrir serializa, guia avisa", () => {
+    // Reset de cena fecha painel/ação antes de esquecer o id.
+    const reset = fundo.slice(fundo.indexOf("function resetarEstadoCena()"));
+    expect(reset.indexOf("OBR.popover.close(id)"))
+      .toBeLessThan(reset.indexOf("idPainelAtual = null"));
+    expect(reset).toContain("OBR.action.close()");
+    expect(reset).toContain("idsPainelAbertos.clear()");
+    // Abrir/fechar serializados e nunca dois painéis.
+    expect(fundo).toContain("function enfileirarPainel(");
+    expect(fundo).toContain("return enfileirarPainel(() => abrirPainelSerializado(destino))");
+    expect(fundo).toContain("const outros = [...idsPainelAbertos]");
+    // Guia mudou, avisa mesmo com altura igual (largura acompanha).
+    expect(painel).toContain("guiaAtual === ultimaGuiaAvisada");
+    expect(painel).toContain("ultimaGuiaAvisada = guiaAtual");
+  });
 });
