@@ -12,8 +12,11 @@ import {
   type Recursos, type Recurso,
 } from "./recursos";
 import {
-  participanteDe, rotuloGrupo, type Combate,
+  participanteDe, recursoCustoTeste, rotuloGrupo, type Combate,
 } from "./iniciativa";
+import {
+  montarMenuRolagem, type MenuRolagem,
+} from "./menu-rolagem";
 import {
   donoIdDoToken, editarFichaToken,
   editarRecursosToken, fichaDoToken, lerCombate,
@@ -190,17 +193,25 @@ let buscaBastidores = "";
  * Ameaça/oculto nunca transmite — só quem rolou vê, log
  * só-do-mestre, sem espera de rede.
  */
-/** Guia Dados: aqui o seletor fica aparente — é a função da
- *  guia. Sem token, rolagem avulsa (só Comum, modificador +/−).
- *  Com UM token selecionado acessível e com ficha (v0.13.6),
- *  Rolar abre o mesmo popup do atributo — tipos Comum/Teste/
- *  Dano/Riqueza — pelo token: custo PA/PAr, destino da
- *  iniciativa (falha/Chefe) e privacidade são os dele, tudo
- *  revalidado no fundo. Estado sobrevive à troca de guia. */
+/** Guia Dados: sem token, seletor aparente e rolagem avulsa
+ *  (só Comum, modificador +/−, popup livre). Com UM token
+ *  selecionado acessível e com ficha (v0.13.7), a própria guia
+ *  vira o menu completo de rolagem do popup — tipos
+ *  Comum/Teste/Dano/Riqueza, atributo escolhido no Teste, CD
+ *  editável, custo PA/PAr — rolando direto da guia, com as
+ *  automações do token (passagem ao esgotar, destino da
+ *  iniciativa/Chefe, privacidade) revalidadas no fundo.
+ *  Estado sobrevive à troca de guia e a redesenhos. */
 let selecaoGuiaDados: SelecaoDados = selecaoPadrao();
 let modificadorGuiaDados = 0;
 let ultimoHtmlDados = "";
 let tokenDadosAtual: { id: string; nome: string } | null = null;
+/** Menu embutido da guia Dados e a assinatura dos dados
+ *  externos dele: redesenho sem mudança externa não remonta
+ *  nem perde tipo/CD/conjunto escolhidos. */
+let menuDados: MenuRolagem | null = null;
+let menuDadosTokenId: string | null = null;
+let menuDadosAssinatura = "";
 
 
 /** Nome do jogador cacheado: não muda na sessão e a lista de
@@ -1405,30 +1416,105 @@ function ligarBastidores(secao: HTMLElement) {
 }
 
 /**
- * Guia Dados: seletor aparente, estreita (260 px) e minimalista.
- * Mesmo gesto do menu do atributo (clique adiciona, direito
- * tira, − no selo para o toque), modificador +/−, prévia e
- * Rolar. Com UM token selecionado acessível e com ficha
- * (v0.13.6), Rolar abre o popup completo pelo token — tipos
- * Comum/Teste/Dano/Riqueza, custo PA/PAr, destino da iniciativa
- * e privacidade dele, revalidados no fundo. Sem token (grupo,
- * vazio, inacessível, sem ficha), rolagem avulsa pública como
- * antes: só Comum, sem bônus de atributo nem CD.
+ * Guia Dados (260 px). Com UM token selecionado acessível e
+ * com ficha (v0.13.7), a guia É o menu completo de rolagem —
+ * o mesmo do popup (src/menu-rolagem.ts): tipos
+ * Comum/Teste/Dano/Riqueza, atributo escolhido no Teste, CD
+ * editável, custo PA/PAr, rolando direto da guia com as
+ * automações do token revalidadas no fundo. Sem token (grupo,
+ * vazio, inacessível, sem ficha), rolagem avulsa como antes:
+ * seletor aparente, modificador +/− e Rolar abre o popup
+ * livre (só Comum, sem fabricar teste de iniciativa).
  */
 function desenharDados(
   tokens?: Map<string, Item>, quem?: Quem,
-  selecao?: string[] | undefined,
+  selecao?: string[] | undefined, combate?: Combate,
 ) {
+  const secao = containerGuia("dados");
   if (tokens && quem) {
     const comFicha = tokensAcessiveis(tokens, quem)
       .filter((t) => fichaDoToken(t));
     const id = tokenDadosSeguindoSelecao(
       selecao, comFicha.map((t) => t.id));
     const token = id ? tokens.get(id) : undefined;
-    tokenDadosAtual = token
+    const ficha = token ? fichaDoToken(token) : null;
+    tokenDadosAtual = token && ficha
       ? { id: token.id, nome: token.name || "Token" } : null;
+    if (token && ficha) {
+      const recursos = recursosDoToken(token);
+      const saldos = { pa: recursos?.pa ?? 0, par: recursos?.par ?? 0 };
+      const custoRecurso = combate
+        ? recursoCustoTeste(combate, token.id, saldos)
+        : (saldos.par > 0 ? "par" : saldos.pa > 0 ? "pa" : null);
+      const externo = {
+        nome: token.name || "Token",
+        valores: ficha.atributos,
+        riquezasFicha: new Map(Object.entries(ficha.riquezas)
+          .filter(([, d]) => d !== "—")
+          .map(([c, d]) => [Number(c), Number(d.slice(1))] as
+            [number, number])),
+        custo: custoRecurso
+          ? { recurso: custoRecurso === "par" ? "PAr" as const : "PA" as const,
+              saldo: saldos[custoRecurso] }
+          : null,
+        soMestre: !token.visible || ficha.tipo === "ameaca",
+      };
+      const assinatura = JSON.stringify([
+        token.id, externo.nome, externo.valores,
+        [...externo.riquezasFicha], externo.custo, externo.soMestre,
+      ]);
+      if (menuDados && menuDadosTokenId === token.id) {
+        // Mesmo token: só atualiza o externo se mudou — tipo,
+        // atributo, CD e conjunto escolhidos sobrevivem.
+        if (assinatura !== menuDadosAssinatura) {
+          menuDadosAssinatura = assinatura;
+          menuDados.atualizar(externo);
+        }
+        return;
+      }
+      menuDadosTokenId = token.id;
+      menuDadosAssinatura = assinatura;
+      ultimoHtmlDados = `menu-dados:${token.id}`;
+      secao.innerHTML = "";
+      menuDados = montarMenuRolagem(secao, {
+        tokenId: token.id,
+        atributoDefinido: null,
+        livre: false,
+        travado: false,
+        tipoInicial: "teste",
+        areaInicial: "",
+        danoModoInicial: null,
+        macroContexto: "",
+        categoriaRiquezaInicial: 2,
+        dadoRiquezaInicial: 0,
+        modificadorInicial: modificadorGuiaDados,
+        mostrarModificador: true,
+        selecaoInicial: selecaoGuiaDados,
+        confirmacaoRiqueza: null,
+        confirmarRiquezaExterna: true,
+        envolverPopup: false,
+        ...externo,
+      }, {
+        // Cancelar na guia não fecha painel: volta ao padrão
+        // (Teste, CD 9, 2d8) para a próxima rolagem.
+        onCancelar: () => menuDados?.reiniciar(),
+        // Rolou direto da guia: painel continua aberto, dados
+        // na mesa; confirmação de Riqueza volta pelo fundo.
+        onFechar: () => undefined,
+        onMudou: (estado) => {
+          selecaoGuiaDados = estado.selecao;
+          modificadorGuiaDados = estado.modificador;
+          pedirAlturaDoConteudo();
+        },
+      });
+      menuDados.desenhar();
+      return;
+    }
   }
-  const secao = containerGuia("dados");
+  if (tokenDadosAtual) return; // redesenho interno da avulsa
+  menuDados = null;
+  menuDadosTokenId = null;
+  menuDadosAssinatura = "";
   const vazio = totalSelecao(selecaoGuiaDados) === 0;
   const dados = DEGRAUS.map((faces) => {
     const qtd = selecaoGuiaDados[faces] ?? 0;
@@ -1436,28 +1522,22 @@ function desenharDados(
         <button class="seletor-forma forma-d${faces}"
           data-dado-guia="${faces}"
           style="background:${CORES_DEGRAU[faces]}"
-          
           title="d${faces}: clique adiciona, clique direito tira"
           aria-label="Adicionar um d${faces} ao conjunto">${faces}</button>
         ${qtd > 0 ? `<span class="seletor-selo">${qtd}</span>
         <button class="seletor-tirar" data-dado-guia-tirar="${faces}"
-          
           aria-label="Tirar um d${faces} do conjunto">−</button>` : ""}
       </span>`;
   }).join("");
   const html = `<div class="guia-dados">
-    <span class="seletor-dica">${tokenDadosAtual
-      ? `🎲 Rolando por: <strong>${escapar(tokenDadosAtual.nome)}</strong>`
-      : "Rolagem avulsa — selecione um token com ficha para Teste/Dano/Riqueza"}</span>
+    <span class="seletor-dica">Rolagem avulsa — selecione um token com ficha para Teste/Dano/Riqueza</span>
     <span class="seletor-dados">${dados}</span>
     <span class="seletor-dica">clique adiciona · clique direito tira</span>
     <span class="dados-modificador">
       <button class="iconbtn" data-modificador="-1"
-        
         aria-label="Diminuir o modificador">−</button>
       <span>modificador <strong>${modificadorGuiaDados > 0 ? "+" : ""}${modificadorGuiaDados}</strong></span>
       <button class="iconbtn" data-modificador="1"
-        
         aria-label="Aumentar o modificador">+</button>
     </span>
     <span class="seletor-previa">Conjunto:
@@ -1487,30 +1567,23 @@ function desenharDados(
       ajustar(Number(botao.dataset.dadoGuiaTirar), -1)));
   secao.querySelectorAll<HTMLButtonElement>("[data-modificador]")
     .forEach((botao) => botao.addEventListener("click", () => {
-        modificadorGuiaDados = ajustarModificador(
+      modificadorGuiaDados = ajustarModificador(
         modificadorGuiaDados, Number(botao.dataset.modificador));
       desenharDados();
       pedirAlturaDoConteudo();
     }));
   secao.querySelector("[data-dados-rolar]")
     ?.addEventListener("click", () => {
-      // Abre o popup como os macros (0.0.13), já com o
-      // conjunto/modificador montados na guia. Com token
-      // selecionado (v0.13.6), o pedido vai COM o token e abre
-      // no Teste — o menu completo de tipos fica disponível e
-      // o fundo revalida acesso, atributos, riquezas, custo
-      // PA/PAr e privacidade no estado fresco; o resultado
-      // conta para a iniciativa dele (falha/Chefe inclusive).
-      // Sem token, sem tokenId (revisão P0 6): rolagem livre
-      // não fabrica teste de iniciativa.
+      // Sem token: popup livre como antes (0.0.13), já com o
+      // conjunto/modificador da guia, sem tokenId — rolagem
+      // livre não fabrica teste de iniciativa (revisão P0 6).
       if (totalSelecao(selecaoGuiaDados) === 0) return;
-      const token = tokenDadosAtual;
       void OBR.broadcast.sendMessage(CANAL_UI, {
         tipo: "abrir-popup-rolagem",
-        tokenId: token ? token.id : "",
-        nome: token ? token.nome : nomeJogadorAtual(),
+        tokenId: "",
+        nome: nomeJogadorAtual(),
         atributo: null, atributos: {},
-        tipoRolagem: token ? "teste" : "comum",
+        tipoRolagem: "comum",
         selecao: Object.entries(selecaoGuiaDados)
           .filter(([, q]) => q > 0)
           .map(([f, q]) => `${f}:${q}`).join(","),
@@ -1539,7 +1612,7 @@ async function desenharUmaVez() {
   // economiza nada se o DOM já foi montado; não montar, sim.
   if (guiaAtual === "ficha") desenharFicha(tokens, quem, selecao, jogadores);
   if (guiaAtual === "bastidores") desenharBastidores(tokens, quem, combate, jogadores);
-  if (guiaAtual === "dados") desenharDados(tokens, quem, selecao);
+  if (guiaAtual === "dados") desenharDados(tokens, quem, selecao, combate);
   // Medir altura força layout (desliga overflow, mede, restaura —
   // com a rolagem guardada, v0.10.2): só quando o HTML da guia
   // mudou ou a guia trocou (leveza v0.11.0). Colapsar a lista e
@@ -1658,6 +1731,8 @@ OBR.onReady(() => {
       criacao = null; subida = null; mensagemFicha = "";
       ultimoHtmlFicha = ""; ultimoHtmlBastidores = "";
       ultimoHtmlDados = ""; tokenDadosAtual = null;
+      menuDados = null; menuDadosTokenId = null;
+      menuDadosAssinatura = "";
       desenhar();
     }
   });

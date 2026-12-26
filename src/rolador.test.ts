@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CD_PADRAO_POPUP, ajustarCd, ajustarModificador, analisarConjunto,
+  CD_PADRAO_POPUP, ajustarCd, ajustarModificador, definirCd, analisarConjunto,
   TIPOS_ROLAGEM, ajustarSelecao, aplicarPisoDano, pisoDado,
   precisaPerguntarAtributo, simularCustoRiqueza,
   tipoContaIniciativa, tipoPedeAtributoCd, tipoRolagemValido,
@@ -294,6 +294,11 @@ describe("0.0.8: popup condensado", () => {
     expect(CD_PADRAO_POPUP).toBe(9);
     expect(ajustarCd(9, 1)).toBe(10);
     expect(ajustarCd(0, -1)).toBe(0);
+    // CD digitável (v0.13.7): trava em 0..99, inteiro.
+    expect(definirCd(14)).toBe(14);
+    expect(definirCd(140)).toBe(99);
+    expect(definirCd(-3)).toBe(0);
+    expect(definirCd(9.6)).toBe(10);
   });
 });
 

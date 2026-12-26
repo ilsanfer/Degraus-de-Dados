@@ -1,0 +1,8 @@
+import"./modulepreload-polyfill-B5Qt9EMX.js";import{O as o,d as v,c as L}from"./constantes-De9d4PX5.js";/* empty css                    */import{aa as b,a as $,ab as A,ac as I}from"./iniciativa-zix7NpxU.js";import{e as y}from"./texto-sentFWZL.js";const c=document.getElementById("app");let e=new URLSearchParams(location.search).get("aberto")!=="0",n=[];const C=y;function d(){var t;if(c.innerHTML=`<div class="log-flutuante">
+    ${e?`<ul class="log-lista">${n.length?n.map((a,i)=>`<li class="log-linha${i<n.length-3?" log-antiga":""}"><span class="log-icone">${b(a)}</span> ${C(a)}</li>`).join(""):'<li class="log-vazio">Nada nesta sessão ainda.</li>'}</ul>`:""}
+    <button class="log-alternar" aria-expanded="${e}"
+      title="${e?"Minimizar o log":"Mostrar o log"}">
+      <span>📜 Log</span>
+      <span class="log-contagem">${n.length||""} ${e?"▾":"▸"}</span>
+    </button>
+  </div>`,(t=c.querySelector(".log-alternar"))==null||t.addEventListener("click",()=>{e=!e,d(),o.broadcast.sendMessage(v,{tipo:"log-flutuante",aberto:e},{destination:"LOCAL"}).catch(()=>{})}),e){const a=c.querySelector(".log-lista");a&&(a.scrollTop=a.scrollHeight)}}let r=0;async function g(t){const a=++r,i=t??await o.scene.getMetadata().catch(()=>({})),m=$(i[L]),p=await o.player.getRole().catch(()=>"PLAYER");if(a!==r)return;let l=A(I(m,o.room.id),p);if(p!=="GM"){const h=(await o.scene.items.getItems().catch(()=>[])).filter(s=>!s.visible).map(s=>s.name).filter(Boolean);l=l.filter(s=>!h.some(u=>u.length>=3&&s.includes(u)))}a===r&&(n=l,d())}let f=!1;o.onReady(()=>{f||(f=!0,d(),g(),o.scene.onMetadataChange(t=>{g(t)}),o.scene.onReadyChange(t=>{t&&g()}))});

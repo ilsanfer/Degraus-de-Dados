@@ -19,6 +19,23 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.13.7 — menu completo NA guia Dados, CD editável
+
+Esclarecimento do Mestre com capturas: a imagem do popup
+"Rolagem · Dragon · FOR +1" é o que deve aparecer NA guia
+Dados. Com um token selecionado acessível e com ficha, a
+própria guia vira esse menu — tipos Comum/Teste de
+Dificuldade/Dano/Riqueza, atributo escolhido no Teste
+(FOR/DES/INT/VON; clicando no atributo da ficha já vem
+selecionado, como antes), CD editável com −/+ e digitar
+(padrão 9, destravada também no popup e no teste de macro),
+custo PA/PAr e conjunto — rolando direto da guia, com as
+automações do token (passagem ao esgotar, destino da
+iniciativa/Chefe, privacidade) revalidadas no fundo. Sem
+token, rolagem avulsa como antes. Menu compartilhado entre
+popup e guia (`src/menu-rolagem.ts`), sem duplicar lógica.
+Retorno preservado: `manifest-0.13.6.json`.
+
 ## v0.13.6 — guia Dados com token selecionado
 
 Pedido do Mestre: na guia Dados, com um token selecionado, todo

@@ -33,8 +33,11 @@ export function precisaPerguntarAtributo(
 ): boolean {
   return !atributoDefinido;
 }
+export function definirCd(cd: number): number {
+  return Math.min(99, Math.max(0, Math.round(cd) || 0));
+}
 export function ajustarCd(cd: number, delta: number): number {
-  return Math.min(99, Math.max(0, Math.round(cd) + delta));
+  return definirCd(Math.round(cd) + delta);
 }
 
 /**

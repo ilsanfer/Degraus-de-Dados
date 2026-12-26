@@ -214,6 +214,16 @@ textarea.ficha-campo.notas { min-height:56px; }
 .dados-modificador { flex-basis:100%; display:flex; gap:8px;
   align-items:center; justify-content:center; font-size:12.5px; }
 .guia-dados .controle.principal { flex:1; }
+/* Menu completo embutido na guia Dados (v0.13.7): mesmo menu
+   do popup (estilo-menu-rolagem.css), sem caixa própria e com
+   dados menores para os cinco caberem em 260 px. */
+.popup-rolagem.guia-dados-menu { width:auto; background:transparent;
+  border:none; border-radius:0; padding:9px; }
+.guia-dados-menu .seletor-dados { gap:5px; }
+.guia-dados-menu .seletor-forma { width:34px; height:34px;
+  font-size:13px; }
+.guia-dados-menu .forma-d4 { padding-top:11px; }
+.guia-dados-menu .popup-rotulo { width:52px; }
 
 /* Macros no talento (0.0.18): chips no corpo do texto e menu
    + Macro intuitivo, sem fórmula. */

@@ -11,7 +11,8 @@ const editor = readFileSync("src/editor.ts", "utf8");
 const cssMesa = readFileSync("src/estilo-mesa.css", "utf8");
 const mesa = readFileSync("src/mesa.ts", "utf8");
 const log = readFileSync("src/log.ts", "utf8");
-const popup = readFileSync("src/popup-rolagem.ts", "utf8");
+const popup = readFileSync("src/popup-rolagem.ts", "utf8")
+  + readFileSync("src/menu-rolagem.ts", "utf8");
 const bandeiras = readFileSync("src/bandeiras.ts", "utf8");
 const cssBandeiras = readFileSync("src/estilo-bandeiras.css", "utf8");
 
@@ -234,7 +235,7 @@ describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () 
     // Guia ao lado de Ficha/Iniciativa/Bastidores.
     expect(painel).toContain('data-guia="dados">Dados</button>');
     expect(painel).toContain('id="guia-dados"');
-    expect(painel).toContain('if (guiaAtual === "dados") desenharDados(tokens, quem, selecao);');
+    expect(painel).toContain('desenharDados(tokens, quem, selecao, combate)');
     // Seletor aparente nela: mesmo gesto, selo e − do toque.
     for (const trecho of ["data-dado-guia", "data-dado-guia-tirar",
       "data-modificador", "data-dados-rolar", "ajustarModificador",
@@ -243,7 +244,7 @@ describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () 
     }
     // Rolagem livre abre o popup como os macros (0.0.13).
     expect(painel).toContain('tipo: "abrir-popup-rolagem"');
-    expect(painel).toContain('tipoRolagem: token ? "teste" : "comum"');
+    expect(painel).toContain('tipoRolagem: "comum"');
     // Estreita como a Iniciativa: fundo usa 260 px nas duas.
     expect(fundo).toContain('painelGuiaAtual === "dados"');
   });
@@ -579,9 +580,9 @@ describe("0.0.10: log afastado, sem botão Teste, teste consome PA", () => {
     expect(painel).toContain("data-atributo-rolar");
   });
   it("teste consome recurso; sem ele avisa e não rola", () => {
-    expect(popup).toContain("Teste consome 1 ${recursoCusto}");
+    expect(popup).toContain("Teste consome 1 ${custo.recurso}");
     expect(popup).toContain("Sem PAr e sem PA: o teste não pode rolar");
-    expect(popup).toContain("!recursoCusto || saldoCusto <= 0");
+    expect(popup).toContain("!config.custo || config.custo.saldo <= 0");
     expect(fundo).toContain("consumirCustoDoTeste(tokenId, combateAntes)");
     expect(fundo).toContain("consumirCustoTeste(atuais, recurso)");
   });
@@ -623,7 +624,7 @@ describe("0.0.13: ajustes das capturas do Mestre", () => {
   });
   it("dados na área direita; guia Dados abre o popup", () => {
     expect(mesa).toContain("lugaresDados(largura, altura, dados.length)");
-    expect(painel).toContain('tipoRolagem: token ? "teste" : "comum"');
+    expect(painel).toContain('tipoRolagem: "comum"');
     expect(painel).toContain("selecao: Object.entries(selecaoGuiaDados)");
     expect(painel).not.toContain("rolarGuiaDados");
   });
@@ -855,7 +856,8 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
   const bandeiras = readFileSync(
     new URL("./bandeiras.ts", import.meta.url), "utf8");
   const popup = readFileSync(
-    new URL("./popup-rolagem.ts", import.meta.url), "utf8");
+    new URL("./popup-rolagem.ts", import.meta.url), "utf8")
+    + readFileSync(new URL("./menu-rolagem.ts", import.meta.url), "utf8");
   const balao = readFileSync(new URL("./balao.ts", import.meta.url), "utf8");
   it("barrinhas: gate de privacidade e token fixo da URL (P0 1/14)", () => {
     expect(editor).toContain("podeVerIndicadores(");
@@ -872,7 +874,7 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
     expect(fundo).toContain("podeAcessarFicha(");
     expect(fundo).toContain("soMestreDoToken(token)");
     expect(fundo).toContain("resultadosProcessados");
-    expect(painel).toContain('tokenId: token ? token.id : ""');
+    expect(painel).toContain('tokenId: ""');
     expect(popup).toContain('get("trava")');
     expect(popup).toContain('get("livre")');
   });
@@ -911,25 +913,34 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
     expect(painel).toContain("guiaAtual === ultimaGuiaAvisada");
     expect(painel).toContain("ultimaGuiaAvisada = guiaAtual");
   });
-  it("v0.13.6: guia Dados com token abre o menu completo pelo token", () => {
-    // Seleção única acessível com ficha vira contexto da guia;
-    // grupo/vazio/inacessível/sem ficha segue avulsa.
+  it("v0.13.7: guia Dados É o menu completo; CD editável; atributo escolhível", () => {
+    // Seleção única acessível com ficha monta o menu NA guia
+    // (captura do Mestre), sem abrir popup; grupo/vazio/
+    // inacessível/sem ficha segue avulsa.
     expect(painel).toContain("tokenDadosSeguindoSelecao(");
     expect(painel).toContain(".filter((t) => fichaDoToken(t))");
-    expect(painel).toContain("Rolando por:");
+    expect(painel).toContain("montarMenuRolagem(secao, {");
+    expect(painel).toContain("envolverPopup: false");
     expect(painel).toContain("Rolagem avulsa");
-    // Pedido vai com o token e abre no Teste (tipos disponíveis
-    // no popup); sem token, comum sem tokenId (P0 6).
-    expect(painel).toContain('tokenId: token ? token.id : ""');
-    expect(painel).toContain('tipoRolagem: token ? "teste" : "comum"');
-    // Fundo revalida e automatiza pelo token: custo, teste do
-    // turno, passagem ao esgotar e privacidade so-do-mestre.
-    expect(fundo).toContain("recursoCustoTeste(combatePopup, tokenIdPopup, saldos)");
+    // Sem token, comum sem tokenId (P0 6).
+    expect(painel).toContain('tokenId: ""');
+    expect(painel).toContain('tipoRolagem: "comum"');
+    // Automações pelo token revalidadas no fundo: custo,
+    // teste do turno, passagem ao esgotar, privacidade.
+    expect(painel).toContain("recursoCustoTeste(combate, token.id, saldos)");
     expect(fundo).toContain("registrarTesteTurno(c, tokenId, total >= cd)");
     expect(fundo).toContain("passarSeEsgotou(tokenId, nome)");
     expect(fundo).toContain("soMestreDoToken(token)");
-    // Popup nao-livre mostra todos os tipos.
-    expect(popup).toContain("travado || livre ?");
+    // Menu compartilhado: tipos, atributo só quando não
+    // definido (ficha já vem selecionado), CD -/+ e digitável
+    // destravada (inclusive teste de macro), padrão 9.
+    expect(popup).toContain("config.travado || config.livre ?");
     expect(popup).toContain("TIPOS_ROLAGEM.map");
+    expect(popup).toContain("precisaPerguntarAtributo(atributoDefinido)");
+    expect(popup).toContain('data-atributo="${a}"');
+    expect(popup).toContain("data-cd-valor");
+    expect(popup).toContain("definirCd(Number(campoCd.value))");
+    expect(popup).not.toContain('data-cd="-1" ${rolando || travado');
+    expect(painel).toContain("atributoDefinido: null");
   });
 });
