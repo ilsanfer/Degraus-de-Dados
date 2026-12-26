@@ -234,7 +234,7 @@ describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () 
     // Guia ao lado de Ficha/Iniciativa/Bastidores.
     expect(painel).toContain('data-guia="dados">Dados</button>');
     expect(painel).toContain('id="guia-dados"');
-    expect(painel).toContain('if (guiaAtual === "dados") desenharDados();');
+    expect(painel).toContain('if (guiaAtual === "dados") desenharDados(tokens, quem, selecao);');
     // Seletor aparente nela: mesmo gesto, selo e − do toque.
     for (const trecho of ["data-dado-guia", "data-dado-guia-tirar",
       "data-modificador", "data-dados-rolar", "ajustarModificador",
@@ -243,7 +243,7 @@ describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () 
     }
     // Rolagem livre abre o popup como os macros (0.0.13).
     expect(painel).toContain('tipo: "abrir-popup-rolagem"');
-    expect(painel).toContain('tipoRolagem: "comum"');
+    expect(painel).toContain('tipoRolagem: token ? "teste" : "comum"');
     // Estreita como a Iniciativa: fundo usa 260 px nas duas.
     expect(fundo).toContain('painelGuiaAtual === "dados"');
   });
@@ -623,7 +623,7 @@ describe("0.0.13: ajustes das capturas do Mestre", () => {
   });
   it("dados na área direita; guia Dados abre o popup", () => {
     expect(mesa).toContain("lugaresDados(largura, altura, dados.length)");
-    expect(painel).toContain('tipoRolagem: "comum"');
+    expect(painel).toContain('tipoRolagem: token ? "teste" : "comum"');
     expect(painel).toContain("selecao: Object.entries(selecaoGuiaDados)");
     expect(painel).not.toContain("rolarGuiaDados");
   });
@@ -872,7 +872,7 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
     expect(fundo).toContain("podeAcessarFicha(");
     expect(fundo).toContain("soMestreDoToken(token)");
     expect(fundo).toContain("resultadosProcessados");
-    expect(painel).toContain('tokenId: ""');
+    expect(painel).toContain('tokenId: token ? token.id : ""');
     expect(popup).toContain('get("trava")');
     expect(popup).toContain('get("livre")');
   });
@@ -910,5 +910,26 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
     // Guia mudou, avisa mesmo com altura igual (largura acompanha).
     expect(painel).toContain("guiaAtual === ultimaGuiaAvisada");
     expect(painel).toContain("ultimaGuiaAvisada = guiaAtual");
+  });
+  it("v0.13.6: guia Dados com token abre o menu completo pelo token", () => {
+    // Seleção única acessível com ficha vira contexto da guia;
+    // grupo/vazio/inacessível/sem ficha segue avulsa.
+    expect(painel).toContain("tokenDadosSeguindoSelecao(");
+    expect(painel).toContain(".filter((t) => fichaDoToken(t))");
+    expect(painel).toContain("Rolando por:");
+    expect(painel).toContain("Rolagem avulsa");
+    // Pedido vai com o token e abre no Teste (tipos disponíveis
+    // no popup); sem token, comum sem tokenId (P0 6).
+    expect(painel).toContain('tokenId: token ? token.id : ""');
+    expect(painel).toContain('tipoRolagem: token ? "teste" : "comum"');
+    // Fundo revalida e automatiza pelo token: custo, teste do
+    // turno, passagem ao esgotar e privacidade so-do-mestre.
+    expect(fundo).toContain("recursoCustoTeste(combatePopup, tokenIdPopup, saldos)");
+    expect(fundo).toContain("registrarTesteTurno(c, tokenId, total >= cd)");
+    expect(fundo).toContain("passarSeEsgotou(tokenId, nome)");
+    expect(fundo).toContain("soMestreDoToken(token)");
+    // Popup nao-livre mostra todos os tipos.
+    expect(popup).toContain("travado || livre ?");
+    expect(popup).toContain("TIPOS_ROLAGEM.map");
   });
 });

@@ -18,6 +18,10 @@
  * A v0.13.5 fecha o painel no reset de cena (sem órfão preso no
  * tamanho da guia anterior), serializa abrir/fechar painel e
  * avisa o fundo a cada troca de guia para a largura acompanhar.
+ * A v0.13.6 abre, na guia Dados com um token selecionado
+ * acessível e com ficha, o menu completo de rolagem pelo token
+ * (tipos, custo, iniciativa e privacidade dele); sem token, a
+ * rolagem avulsa continua como antes.
  * As chaves de dados são as mesmas de sempre: a mesa não perde nada.
  */
 export const ID = "com.degraus-de-dados.recursos";
@@ -44,7 +48,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.13.5";
+export const VERSAO = "0.13.6";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no

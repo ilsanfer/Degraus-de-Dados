@@ -28,7 +28,7 @@ import {
   cdAtributo, criacaoPermitidaParaPapel, fichaDaCriacao,
   nivelParAoSubir, novoId, podeAcessarFicha,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
-  tokenFichaSeguindoSelecao,
+  tokenDadosSeguindoSelecao, tokenFichaSeguindoSelecao,
   pontosEvolucaoCriacao, recursosDaCriacao, somaAtributos, subirNivel,
   talentosNoNivel,
   type Atributo, type Atributos, type CategoriaAmeaca, type DadoRiqueza,
@@ -190,12 +190,17 @@ let buscaBastidores = "";
  * Ameaça/oculto nunca transmite — só quem rolou vê, log
  * só-do-mestre, sem espera de rede.
  */
-/** Guia Dados (rolagens avulsas, sem macro): aqui o seletor fica
- *  aparente — é a função da guia. Sem bônus de atributo nem CD;
- *  modificador +/− ajustável. Estado sobrevive à troca de guia. */
+/** Guia Dados: aqui o seletor fica aparente — é a função da
+ *  guia. Sem token, rolagem avulsa (só Comum, modificador +/−).
+ *  Com UM token selecionado acessível e com ficha (v0.13.6),
+ *  Rolar abre o mesmo popup do atributo — tipos Comum/Teste/
+ *  Dano/Riqueza — pelo token: custo PA/PAr, destino da
+ *  iniciativa (falha/Chefe) e privacidade são os dele, tudo
+ *  revalidado no fundo. Estado sobrevive à troca de guia. */
 let selecaoGuiaDados: SelecaoDados = selecaoPadrao();
 let modificadorGuiaDados = 0;
 let ultimoHtmlDados = "";
+let tokenDadosAtual: { id: string; nome: string } | null = null;
 
 
 /** Nome do jogador cacheado: não muda na sessão e a lista de
@@ -1400,14 +1405,29 @@ function ligarBastidores(secao: HTMLElement) {
 }
 
 /**
- * Guia Dados: seletor aparente para rolagem avulsa, estreita
- * (260 px) e minimalista. Mesmo gesto do menu
- * do atributo (clique adiciona, direito tira, − no selo para o
- * toque), modificador +/−, prévia e Rolar. Rolagem pública:
- * visível na mesa para todos e registrada no log, sem bônus de
- * atributo nem CD.
+ * Guia Dados: seletor aparente, estreita (260 px) e minimalista.
+ * Mesmo gesto do menu do atributo (clique adiciona, direito
+ * tira, − no selo para o toque), modificador +/−, prévia e
+ * Rolar. Com UM token selecionado acessível e com ficha
+ * (v0.13.6), Rolar abre o popup completo pelo token — tipos
+ * Comum/Teste/Dano/Riqueza, custo PA/PAr, destino da iniciativa
+ * e privacidade dele, revalidados no fundo. Sem token (grupo,
+ * vazio, inacessível, sem ficha), rolagem avulsa pública como
+ * antes: só Comum, sem bônus de atributo nem CD.
  */
-function desenharDados() {
+function desenharDados(
+  tokens?: Map<string, Item>, quem?: Quem,
+  selecao?: string[] | undefined,
+) {
+  if (tokens && quem) {
+    const comFicha = tokensAcessiveis(tokens, quem)
+      .filter((t) => fichaDoToken(t));
+    const id = tokenDadosSeguindoSelecao(
+      selecao, comFicha.map((t) => t.id));
+    const token = id ? tokens.get(id) : undefined;
+    tokenDadosAtual = token
+      ? { id: token.id, nome: token.name || "Token" } : null;
+  }
   const secao = containerGuia("dados");
   const vazio = totalSelecao(selecaoGuiaDados) === 0;
   const dados = DEGRAUS.map((faces) => {
@@ -1426,6 +1446,9 @@ function desenharDados() {
       </span>`;
   }).join("");
   const html = `<div class="guia-dados">
+    <span class="seletor-dica">${tokenDadosAtual
+      ? `🎲 Rolando por: <strong>${escapar(tokenDadosAtual.nome)}</strong>`
+      : "Rolagem avulsa — selecione um token com ficha para Teste/Dano/Riqueza"}</span>
     <span class="seletor-dados">${dados}</span>
     <span class="seletor-dica">clique adiciona · clique direito tira</span>
     <span class="dados-modificador">
@@ -1471,17 +1494,23 @@ function desenharDados() {
     }));
   secao.querySelector("[data-dados-rolar]")
     ?.addEventListener("click", () => {
-      // Rolagem livre abre o popup como os macros (0.0.13),
-      // já com o conjunto/modificador montados na guia.
+      // Abre o popup como os macros (0.0.13), já com o
+      // conjunto/modificador montados na guia. Com token
+      // selecionado (v0.13.6), o pedido vai COM o token e abre
+      // no Teste — o menu completo de tipos fica disponível e
+      // o fundo revalida acesso, atributos, riquezas, custo
+      // PA/PAr e privacidade no estado fresco; o resultado
+      // conta para a iniciativa dele (falha/Chefe inclusive).
+      // Sem token, sem tokenId (revisão P0 6): rolagem livre
+      // não fabrica teste de iniciativa.
       if (totalSelecao(selecaoGuiaDados) === 0) return;
+      const token = tokenDadosAtual;
       void OBR.broadcast.sendMessage(CANAL_UI, {
         tipo: "abrir-popup-rolagem",
-        // Sem tokenId (revisão P0 6): rolagem livre não fabrica
-        // teste de iniciativa a partir do token da ficha.
-        tokenId: "",
-        nome: nomeJogadorAtual(),
+        tokenId: token ? token.id : "",
+        nome: token ? token.nome : nomeJogadorAtual(),
         atributo: null, atributos: {},
-        tipoRolagem: "comum",
+        tipoRolagem: token ? "teste" : "comum",
         selecao: Object.entries(selecaoGuiaDados)
           .filter(([, q]) => q > 0)
           .map(([f, q]) => `${f}:${q}`).join(","),
@@ -1510,7 +1539,7 @@ async function desenharUmaVez() {
   // economiza nada se o DOM já foi montado; não montar, sim.
   if (guiaAtual === "ficha") desenharFicha(tokens, quem, selecao, jogadores);
   if (guiaAtual === "bastidores") desenharBastidores(tokens, quem, combate, jogadores);
-  if (guiaAtual === "dados") desenharDados();
+  if (guiaAtual === "dados") desenharDados(tokens, quem, selecao);
   // Medir altura força layout (desliga overflow, mede, restaura —
   // com a rolagem guardada, v0.10.2): só quando o HTML da guia
   // mudou ou a guia trocou (leveza v0.11.0). Colapsar a lista e
@@ -1628,6 +1657,7 @@ OBR.onReady(() => {
       // Cena nova: estado da cena anterior não vaza (P0 8/P1 22).
       criacao = null; subida = null; mensagemFicha = "";
       ultimoHtmlFicha = ""; ultimoHtmlBastidores = "";
+      ultimoHtmlDados = ""; tokenDadosAtual = null;
       desenhar();
     }
   });

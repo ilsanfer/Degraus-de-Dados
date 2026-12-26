@@ -607,6 +607,21 @@ export function tokenFichaSeguindoSelecao(
   return acessiveis[0] ?? null;
 }
 
+/** Guia Dados com token (v0.13.6): só seleção ÚNICA de token
+ *  acessível com ficha abre o menu completo de rolagem pelo
+ *  token (Teste/Dano/Riqueza com custo, iniciativa e privacidade
+ *  dele). Grupo, vazio, inacessível ou sem ficha = rolagem
+ *  avulsa, como antes — nunca automação no token errado.
+ *  `comFichaAcessiveis` já vem filtrado por podeAcessarFicha e
+ *  pela presença de ficha. */
+export function tokenDadosSeguindoSelecao(
+  selecao: string[] | undefined,
+  comFichaAcessiveis: string[],
+): string | null {
+  if (selecao?.length !== 1) return null;
+  return comFichaAcessiveis.includes(selecao[0]) ? selecao[0] : null;
+}
+
 /* ---- Duplicar token (v0.10.0) ---- */
 
 /** Nome-base sem o sufixo numérico: "Lobo 3" -> "Lobo". */

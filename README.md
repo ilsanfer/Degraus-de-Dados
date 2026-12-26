@@ -19,6 +19,20 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.13.6 — guia Dados com token selecionado
+
+Pedido do Mestre: na guia Dados, com um token selecionado, todo
+o menu de opções de rolagem do popup de atributo fica
+disponível (Comum/Teste de Dificuldade/Dano/Riqueza), abrindo
+no Teste e considerando o token selecionado nas automações —
+custo PA/PAr, destino da iniciativa ao falhar (Chefe
+inclusive) e privacidade de Ameaça/oculto, tudo revalidado no
+fundo como no popup da ficha. Vale para seleção única de token
+acessível com ficha; grupo, vazio, inacessível ou sem ficha
+segue a rolagem avulsa de antes (só Comum). A guia indica
+"Rolando por: <nome>" ou "Rolagem avulsa". Retorno preservado:
+`manifest-0.13.5.json`.
+
 ## v0.13.5 — painel órfão na troca de cena
 
 Bug relatado pelo Mestre ao levar o token do Chefe de uma cena

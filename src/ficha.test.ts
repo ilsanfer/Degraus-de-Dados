@@ -9,7 +9,8 @@ import {
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   pontosEvolucaoCriacao, pontosPorNivel, pvBase, recursosDaCriacao,
   subirNivel, talentosNoNivel, tipoFichaCru,
-  tokenFichaSeguindoSelecao, type Atributos, type Ficha,
+  tokenDadosSeguindoSelecao, tokenFichaSeguindoSelecao,
+  type Atributos, type Ficha,
 } from "./ficha";
 import { PADRAO, normalizar, restaurarFolego, segmentosArcosAcoes } from "./recursos";
 
@@ -409,6 +410,22 @@ describe("0.0.11: ficha segue a seleção", () => {
     expect(tokenFichaSeguindoSelecao("a", ["alheio"], acessiveis)).toBe("a");
     expect(tokenFichaSeguindoSelecao("sumiu", ["a", "b"], acessiveis)).toBe("a");
     expect(tokenFichaSeguindoSelecao("sumiu", [], [])).toBeNull();
+  });
+});
+
+describe("v0.13.6: guia Dados segue seleção única com ficha", () => {
+  const comFicha = ["a", "b", "c"];
+  it("um token acessível com ficha vira o contexto da rolagem", () => {
+    expect(tokenDadosSeguindoSelecao(["b"], comFicha)).toBe("b");
+  });
+  it("grupo, vazio ou sem seleção é rolagem avulsa", () => {
+    expect(tokenDadosSeguindoSelecao(["a", "b"], comFicha)).toBeNull();
+    expect(tokenDadosSeguindoSelecao([], comFicha)).toBeNull();
+    expect(tokenDadosSeguindoSelecao(undefined, comFicha)).toBeNull();
+  });
+  it("inacessível ou sem ficha nunca vira contexto", () => {
+    expect(tokenDadosSeguindoSelecao(["alheio"], comFicha)).toBeNull();
+    expect(tokenDadosSeguindoSelecao(["a"], [])).toBeNull();
   });
 });
 
