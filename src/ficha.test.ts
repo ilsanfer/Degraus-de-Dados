@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DADOS_RIQUEZA, acoesPorCategoria, atributosCriacaoValidos,
+  DADOS_RIQUEZA, acoesPorCategoria, atributoRestritoCriacao,
+  atributosCriacaoValidos,
   atributosParesAte, cdAtributo, compactarFicha, fichaDaCriacao,
   fichasPrecisamTratarCopias, normalizarFicha,
   criacaoPermitidaParaPapel, MAX_TALENTOS, MAX_TEXTO_LONGO,
@@ -15,25 +16,46 @@ import { PADRAO, normalizar, restaurarFolego, segmentosArcosAcoes } from "./recu
 const attrs = (p: Partial<Atributos>): Atributos =>
   ({ FOR: 0, DES: 0, INT: 0, VON: 0, ...p });
 
-describe("criação: atributos N1", () => {
-  it("2 pontos, teto +2, troca −1/+1", () => {
-    expect(atributosCriacaoValidos(attrs({ FOR: 2 }), "Humano")).toBe(true);
-    expect(atributosCriacaoValidos(attrs({ FOR: 1, INT: 1 }), "Humano")).toBe(true);
-    expect(atributosCriacaoValidos(attrs({ FOR: 2, DES: 1, INT: -1 }), "Humano")).toBe(true);
-    expect(atributosCriacaoValidos(attrs({ FOR: 1 }), "Humano")).toBe(false);
-    expect(atributosCriacaoValidos(attrs({ FOR: 3, DES: -1 }), "Humano")).toBe(false);
-    expect(atributosCriacaoValidos(attrs({ FOR: 2, DES: 2, INT: -1, VON: -1 }), "Humano")).toBe(false);
+describe("criação: atributos N1 (v0.13.3: 1 ponto de ancestralidade)", () => {
+  it("só 1 ponto, teto +2, troca opcional −1/+1", () => {
+    // Sem ponto extra livre: soma final é +1, não +2.
+    expect(atributosCriacaoValidos(attrs({ FOR: 1 }), null)).toBe(true);
+    expect(atributosCriacaoValidos(attrs({ FOR: 2 }), null)).toBe(false);
+    expect(atributosCriacaoValidos(attrs({ FOR: 1, INT: 1 }), null)).toBe(false);
+    expect(atributosCriacaoValidos(attrs({}), null)).toBe(false);
+    // Redistribuição: baixar um a −1 soma +1 em outro (soma +1).
+    expect(atributosCriacaoValidos(attrs({ FOR: 2, INT: -1 }), null)).toBe(true);
+    expect(atributosCriacaoValidos(attrs({ FOR: 1, DES: 1, INT: -1 }), null)).toBe(true);
+    expect(atributosCriacaoValidos(attrs({ FOR: 3, DES: -1 }), null)).toBe(false);
+    expect(atributosCriacaoValidos(attrs({ FOR: 2, DES: 1, INT: -1, VON: -1 }), null)).toBe(false);
   });
-  it("restrito não passa de +1 na criação", () => {
-    expect(atributosCriacaoValidos(attrs({ DES: 2 }), "Anão")).toBe(false);
-    expect(atributosCriacaoValidos(attrs({ DES: 1, FOR: 1 }), "Anão")).toBe(true);
-    expect(podeSomarAtributoCriacao(attrs({ DES: 1 }), "DES", "Anão")).toBe(false);
-    expect(podeSomarAtributoCriacao(attrs({ DES: 0 }), "DES", "Anão")).toBe(true);
-    // Ancestralidade personalizada: sem restrito conhecido.
-    expect(atributosCriacaoValidos(attrs({ DES: 2 }), "Tiefling")).toBe(true);
+  it("restrito não recebe o ponto de ancestralidade, só redistribuição", () => {
+    // Anão: DES restrito. Ponto de ancestralidade fora dele.
+    expect(atributosCriacaoValidos(attrs({ FOR: 1 }), "DES")).toBe(true);
+    expect(atributosCriacaoValidos(attrs({ DES: 1 }), "DES")).toBe(false);
+    expect(atributosCriacaoValidos(attrs({ DES: 2, INT: -1 }), "DES")).toBe(false);
+    // Redistribuição pode ir no restrito: FOR +1 (ancestralidade),
+    // INT −1 financia DES +1.
+    expect(atributosCriacaoValidos(attrs({ FOR: 1, DES: 1, INT: -1 }), "DES")).toBe(true);
+    // +/−: no restrito só com um atributo já baixado, até +1.
+    expect(podeSomarAtributoCriacao(attrs({}), "DES", "DES")).toBe(false);
+    expect(podeSomarAtributoCriacao(attrs({ INT: -1 }), "DES", "DES")).toBe(true);
+    expect(podeSomarAtributoCriacao(attrs({ DES: 1, INT: -1 }), "DES", "DES")).toBe(false);
+    expect(podeSomarAtributoCriacao(attrs({}), "FOR", "DES")).toBe(true);
   });
-  it("+/− respeitam pontos e uma única troca", () => {
-    expect(podeSomarAtributoCriacao(attrs({ FOR: 2 }), "INT", "Humano")).toBe(false);
+  it("personalizada indica o restrito; lista traz o dela", () => {
+    expect(atributoRestritoCriacao("Anão", null, false)).toBe("DES");
+    expect(atributoRestritoCriacao("Humano", null, false)).toBeNull();
+    // Personalizada sem indicação: criação não avança.
+    expect(atributoRestritoCriacao("Tiefling", null, true)).toBeUndefined();
+    expect(atributoRestritoCriacao("Tiefling", "VON", true)).toBe("VON");
+    expect(atributosCriacaoValidos(attrs({ VON: 1 }), "VON")).toBe(false);
+    expect(atributosCriacaoValidos(attrs({ FOR: 1, VON: 1, INT: -1 }), "VON")).toBe(true);
+  });
+  it("+/− respeitam o ponto único e uma única troca", () => {
+    expect(podeSomarAtributoCriacao(attrs({ FOR: 1 }), "INT", null)).toBe(false);
+    expect(podeSomarAtributoCriacao(attrs({ FOR: 1, INT: -1 }), "FOR", null)).toBe(true);
+    expect(podeSomarAtributoCriacao(attrs({ FOR: 2, INT: -1 }), "DES", null)).toBe(false);
     expect(podeTirarAtributoCriacao(attrs({}), "FOR")).toBe(true);
     expect(podeTirarAtributoCriacao(attrs({ FOR: -1 }), "DES")).toBe(false);
     expect(podeTirarAtributoCriacao(attrs({ FOR: -1 }), "FOR")).toBe(false);
@@ -150,6 +172,17 @@ describe("subida de N", () => {
     expect(subirNivel(fichaBase({}), { ...PADRAO }, {
       pontosPv: 1, pontosPm: 0, atributo: "FOR", talentoNome: "", talentoTexto: "",
     })).toBeNull();
+  });
+  it("restrição de ancestralidade não vale ao evoluir (v0.13.3)", () => {
+    // Anão (DES restrito na criação) pode subir DES no nível par,
+    // inclusive além de +1.
+    const subida = subirNivel(fichaBase({
+      ancestralidade: "Anão", atributos: attrs({ FOR: 1, DES: 1, INT: -1 }),
+    }), { ...PADRAO }, {
+      pontosPv: 2, pontosPm: 0, atributo: "DES",
+      talentoNome: "", talentoTexto: "",
+    });
+    expect(subida?.ficha.atributos.DES).toBe(2);
   });
 });
 

@@ -20,10 +20,11 @@ import {
   quemAtual, recursosDoToken, tokensDaCena,
 } from "./combate";
 import {
-  ANCESTRALIDADES, ATRIBUTOS, ATRIBUTO_RESTRITO, CATEGORIAS_RIQUEZA,
+  ANCESTRALIDADES, ATRIBUTOS, CATEGORIAS_RIQUEZA,
   DADOS_RIQUEZA, KITS_INICIAIS, ORIGENS, PROFISSOES, ROTULO_CATEGORIA,
   MAX_EQUIPAMENTOS, MAX_NOTAS, MAX_TALENTOS, MAX_TEXTO_CURTO,
-  MAX_TEXTO_LONGO, atributosCriacaoValidos, atributosParesAte,
+  MAX_TEXTO_LONGO, atributoRestritoCriacao, atributosCriacaoValidos,
+  atributosParesAte,
   cdAtributo, criacaoPermitidaParaPapel, fichaDaCriacao,
   nivelParAoSubir, novoId, podeAcessarFicha,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
@@ -243,6 +244,9 @@ interface Criacao {
   tokenId: string; passo: number;
   tipo: TipoFicha; categoria: CategoriaAmeaca; nivel: number;
   ancestralidade: string; ancestralidadeCustom: string;
+  /** Restrito indicado quando a ancestralidade é personalizada
+   *  (v0.13.3): sem indicação a criação não avança. */
+  atributoRestritoPersonalizado: Atributo | null;
   origem: string; origemCustom: string;
   profissao: string; profissaoCustom: string;
   atributos: Atributos;
@@ -255,6 +259,7 @@ let criacao: Criacao | null = null;
 const novaCriacao = (tokenId: string): Criacao => ({
   tokenId, passo: 1, tipo: "jogador", categoria: "comum", nivel: 1,
   ancestralidade: "Humano", ancestralidadeCustom: "",
+  atributoRestritoPersonalizado: null,
   origem: ORIGENS[0], origemCustom: "",
   profissao: PROFISSOES[0], profissaoCustom: "",
   atributos: { FOR: 0, DES: 0, INT: 0, VON: 0 },
@@ -270,10 +275,19 @@ const nomeEscolhido = (valor: string, custom: string) =>
   valor === "Personalizada…" ? custom.trim() : valor;
 
 /** Ancestralidade/Origem/Profissão da criação resolvidas (nome escrito
- *  quando personalizada); vazio = ainda falta escrever o nome. */
+ *  quando personalizada); vazio = ainda falta escrever o nome.
+ *  Ancestralidade personalizada também precisa indicar o atributo
+ *  restrito dela (v0.13.3). */
 const identidadeCriacaoOk = (c: Criacao) =>
   (["ancestralidade", "origem", "profissao"] as const).every((id) =>
-    nomeEscolhido(c[id], c[`${id}Custom`]) !== "");
+    nomeEscolhido(c[id], c[`${id}Custom`]) !== "")
+  && restritoDaCriacao(c) !== undefined;
+
+/** Restrito da criação em andamento: da lista, ou o indicado para
+ *  a personalizada (`undefined` = ainda não indicado). */
+const restritoDaCriacao = (c: Criacao) => atributoRestritoCriacao(
+  c.ancestralidade, c.atributoRestritoPersonalizado,
+  c.ancestralidade === "Personalizada…");
 
 function tokensAcessiveis(tokens: Map<string, Item>, quem: Quem): Item[] {
   return [...tokens.values()]
@@ -343,6 +357,14 @@ function desenharCriacao(token: Item, quem: Quem) {
     <p class="ficha-dica">Listas do sistema, sempre com opção personalizada editável.
     O nome escrito é o que fica na ficha.</p>
     ${seletorIdentidade("ancestralidade", "Ancestralidade", ANCESTRALIDADES, c.ancestralidade, c.ancestralidadeCustom)}
+    ${c.ancestralidade === "Personalizada…" ? `
+    <label class="ficha-rotulo">Atributo restrito dela</label>
+    <div class="escolha-4">${ATRIBUTOS.map((a) =>
+      `<button data-criacao-restrito="${a}"
+        class="${c.atributoRestritoPersonalizado === a ? "sel" : ""}">${a}</button>`).join("")}
+    </div>
+    <p class="ficha-dica">O restrito não recebe o ponto de ancestralidade
+    na criação; só ponto de redistribuição. Ao evoluir, sem restrição.</p>` : ""}
     ${seletorIdentidade("origem", "Origem", ORIGENS, c.origem, c.origemCustom)}
     ${seletorIdentidade("profissao", "Profissão", PROFISSOES, c.profissao, c.profissaoCustom)}
     ${c.tipo === "jogador" ? `<label class="ficha-rotulo">Kit inicial (Riqueza 2 · d4)</label>
@@ -351,10 +373,10 @@ function desenharCriacao(token: Item, quem: Quem) {
     </select>` : ""}`;
   } else if (c.passo === 3) {
     const anc = nomeEscolhido(c.ancestralidade, c.ancestralidadeCustom);
-    const restrito = ATRIBUTO_RESTRITO[anc];
-    const restam = 2 - somaAtributos(c.atributos);
+    const restrito = restritoDaCriacao(c) ?? null;
+    const restam = 1 - somaAtributos(c.atributos);
     corpo = `<div class="ficha-pergunta">Distribua os atributos</div>
-    <p class="ficha-dica">2 pontos${restrito ? `; ${restrito} é o restrito de ${escapar(anc)} e não recebe o ponto de ancestralidade` : ""}.
+    <p class="ficha-dica">1 ponto de ancestralidade${restrito ? `; ${restrito} é o restrito de ${escapar(anc)} e não recebe esse ponto — nele só entra redistribuição` : ""}.
     Teto +2. Pode baixar um atributo a −1 para ganhar +1 em outro. Restam: <strong>${restam}</strong></p>
     <div class="ficha-atributos">${ATRIBUTOS.map((a) => `
       <div class="ficha-atributo"><span>${a}${a === restrito ? " · restrito" : ""}</span>
@@ -362,7 +384,7 @@ function desenharCriacao(token: Item, quem: Quem) {
       <small>CD ${cdAtributo(c.atributos[a])}</small>
       <span class="passo-linha">
         <button data-atributo-menos="${a}" ${podeTirarAtributoCriacao(c.atributos, a) ? "" : "disabled"}>−</button>
-        <button data-atributo-mais="${a}" ${podeSomarAtributoCriacao(c.atributos, a, anc) ? "" : "disabled"}>+</button>
+        <button data-atributo-mais="${a}" ${podeSomarAtributoCriacao(c.atributos, a, restrito) ? "" : "disabled"}>+</button>
       </span></div>`).join("")}</div>`;
   } else if (c.passo === 4 && passos === 5) {
     const totalPontos = pontosEvolucaoCriacao(c);
@@ -406,8 +428,9 @@ function desenharCriacao(token: Item, quem: Quem) {
     ${c.tipo === "jogador" ? `· kit: ${escapar(KITS_INICIAIS[c.kit].rotulo)} · Riqueza 2 (d4)` : ""}.</p>`;
   }
   const identidadeOk = identidadeCriacaoOk(c);
-  const atributosOk = atributosCriacaoValidos(
-    c.atributos, nomeEscolhido(c.ancestralidade, c.ancestralidadeCustom));
+  const restritoCriacao = restritoDaCriacao(c);
+  const atributosOk = restritoCriacao !== undefined
+    && atributosCriacaoValidos(c.atributos, restritoCriacao);
   const evolucaoOk = passos < 5 || (
     c.pontosPv + c.pontosPm === pontosEvolucaoCriacao(c)
     && somaAtributos(c.atributosPares) === atributosParesAte(c.nivel));
@@ -817,6 +840,13 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     if (criacao) criacao.categoria = el.dataset.criacaoCategoria as CategoriaAmeaca;
     redesenharFichaForcado();
   });
+  on("[data-criacao-restrito]", (el) => {
+    if (criacao) {
+      criacao.atributoRestritoPersonalizado =
+        el.dataset.criacaoRestrito as Atributo;
+    }
+    redesenharFichaForcado();
+  });
   secao.querySelector<HTMLInputElement>("#criacao-nivel")
     ?.addEventListener("change", (e) => {
       if (criacao) criacao.nivel = Math.max(1, Math.min(12,
@@ -915,7 +945,17 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     if (!criacao) return;
     const c = criacao;
     const escolhas = escolhasDaCriacao(c);
-    // Revalida o papel no handler (revisão P0 4), não só na tela.
+    // Revalida no handler, não só na tela: papel (revisão P0 4) e
+    // atributos da criação (1 ponto de ancestralidade fora do
+    // restrito; personalizada com restrito indicado).
+    const restrito = restritoDaCriacao(c);
+    if (restrito === undefined
+      || !atributosCriacaoValidos(c.atributos, restrito)) {
+      mensagemFicha = "Confira os atributos: 1 ponto de ancestralidade"
+        + " fora do restrito (redistribuição pode ir nele).";
+      redesenharFichaForcado();
+      return;
+    }
     if (!criacaoPermitidaParaPapel(escolhas, quem.papel)) {
       mensagemFicha = "Só o mestre cria Ameaça ou ficha acima do N1.";
       redesenharFichaForcado();

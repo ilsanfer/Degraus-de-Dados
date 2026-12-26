@@ -730,7 +730,8 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
     expect(tamanhoBarraBandeiras(3, false, 1280).largura).toBe(210);
     expect(tamanhoBarraBandeiras(6, false, 1280).largura)
       .toBe(6 * 54 + 5 * 10 + 20);
-    expect(tamanhoBarraBandeiras(3, true, 1280).altura).toBe(365);
+    // Opções em fileira única (v0.13.3): +6+42, não mais 6+196.
+    expect(tamanhoBarraBandeiras(3, true, 1280).altura).toBe(211);
     expect(tamanhoBarraBandeiras(0, false, 1280).largura).toBe(240);
   });
   it("0.0.23: preparo em fileira única, sem segunda linha", () => {
@@ -741,10 +742,24 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
     expect(t.largura).toBe(4 * 54 + 3 * 10 + 20);
     expect(t.altura).toBe(92 + 71);
     expect(tamanhoBarraBandeiras(4, true, 1280, 230, true).altura)
-      .toBe(92 + 71 + 202);
+      .toBe(92 + 71 + 48);
     expect(tamanhoBarraBandeiras(1, false, 1280, 230, true).largura)
       .toBe(250);
     expect(TOPO_BANDEIRAS).toBe(0);
+  });
+  it("v0.13.3: opções em linha alargam sem tocar nas bordas", () => {
+    // Fileira de opções estimada em ~760px de conteúdo: o
+    // popover alarga para caber sem corte numa tela de 1280…
+    const larga = tamanhoBarraBandeiras(4, true, 1280, 760 + 22, true);
+    expect(larga.largura).toBe(760 + 42);
+    expect(larga.largura).toBeLessThanOrEqual(1280 - 240);
+    // …e em tela estreita o teto são as margens de 120 por lado
+    // (a fileira escala em quem desenha, bandeiras encolhem).
+    const estreita = tamanhoBarraBandeiras(20, true, 800, 760 + 22, true);
+    expect(estreita.largura).toBeLessThanOrEqual(800 - 240);
+    const fileira = 20 * estreita.larguraBandeira
+      + 19 * estreita.espaco;
+    expect(fileira + 20).toBeLessThanOrEqual(estreita.largura);
   });
   it("0.0.21: muitas bandeiras encolhem e cabem na largura segura", () => {
     for (const [qtd, tela] of [[20, 1280], [30, 800], [8, 600]] as const) {

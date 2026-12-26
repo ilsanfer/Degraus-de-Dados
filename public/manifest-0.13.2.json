@@ -1,0 +1,17 @@
+{
+  "action": {
+    "height": 380,
+    "icon": "/Degraus-de-Dados/icon.svg",
+    "popover": "/Degraus-de-Dados/index-0.13.2.html?v=0.13.2",
+    "title": "Degraus de Dados",
+    "width": 260
+  },
+  "author": "Degraus de Dados",
+  "background_url": "/Degraus-de-Dados/background-0.13.2.html?v=0.13.2",
+  "description": "VERSAO DE RETORNO (v0.13.2) - se a v0.13.3 quebrar. Recursos, ficha, bandeiras, rolador nativo e macros.",
+  "homepage_url": "https://github.com/ilsanfer/Degraus-de-Dados",
+  "icon": "/Degraus-de-Dados/icon.svg",
+  "manifest_version": 1,
+  "name": "Degraus de Dados",
+  "version": "0.13.2"
+}

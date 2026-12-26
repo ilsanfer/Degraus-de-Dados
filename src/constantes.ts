@@ -7,6 +7,10 @@
  * reset de cena, teto da ficha e robustez) sem mudar o desenho.
  * A v0.13.2 mostra ao jogador a bandeira de Ameaça visível (sem
  * recursos exatos); só token oculto some.
+ * A v0.13.3 põe as opções (☰) da roda todas em linha e remove o
+ * ponto extra livre da criação: só o ponto de ancestralidade,
+ * fora do restrito (redistribuição pode ir nele; personalizada
+ * indica o restrito; evolução sem restrição).
  * As chaves de dados são as mesmas de sempre: a mesa não perde nada.
  */
 export const ID = "com.degraus-de-dados.recursos";
@@ -33,7 +37,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.13.2";
+export const VERSAO = "0.13.3";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no

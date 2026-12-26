@@ -19,6 +19,21 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.13.3 — opções em linha e 1 ponto de ancestralidade
+
+Opções (☰) da roda de bandeiras todas em linha: contadores,
+Reiniciar, Encerrar, voltar, Ativar/Remover recursos (e
+Preparar/Mover/Remover da iniciativa quando presentes) numa
+fileira só, com o popover alargando pelo conteúdo sem tocar nas
+margens laterais (em tela estreita a fileira escala). Criação de
+ficha sem o ponto extra livre: só 1 ponto, o de ancestralidade,
+que não vai para o atributo restrito; pontos de redistribuição
+(baixar outro atributo a −1) podem ir inclusive no restrito.
+Ancestralidade personalizada indica o atributo restrito dela na
+criação. A restrição vale só na criação, nunca ao evoluir de N.
+Vale para Jogador e Ameaça no mesmo fluxo. Retorno preservado:
+`manifest-0.13.2.json`.
+
 ## v0.13.2 — bandeira de Ameaça visível para jogador
 
 Na rodada das Ameaças o jogador não via bandeira nenhuma: o
@@ -78,8 +93,10 @@ antigos nunca são apagados nos pushes):
   Ameaça (categoria Lacaio/Comum/Elite/Chefe e N), Ancestralidade/
   Origem/Profissão das listas da Beta v1.9 sempre com opção
   personalizada editável (o nome escrito é o que fica), atributos
-  FOR/DES/INT/VON com +/− nas regras de N1 (2 pontos, teto +2,
-  troca −1/+1, restrito até +1), kit e Riqueza 2 (d4) do jogador e
+  FOR/DES/INT/VON com +/− nas regras de N1 (1 ponto de
+  ancestralidade fora do restrito, teto +2, troca −1/+1 podendo
+  ir no restrito; personalizada indica o restrito), kit e
+  Riqueza 2 (d4) do jogador e
   resumo calculado antes de criar. Ameaça nasce já no N escolhido:
   o fluxo pede a distribuição dos pontos de PV/PM da evolução e
   dos atributos de níveis pares — nada é distribuído sozinho.

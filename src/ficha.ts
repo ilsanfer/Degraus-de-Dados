@@ -333,30 +333,56 @@ export const somaAtributos = (a: Atributos) =>
   ATRIBUTOS.reduce((s, k) => s + a[k], 0);
 
 /**
- * Regras de atributos na criação: base 0, 2 pontos (ancestralidade
- * fora do restrito + 1 livre), teto +2, troca opcional −1/+1 (um
- * único atributo em −1) e o restrito não passa de +1, porque só o
- * ponto livre pode ir para ele.
+ * Atributo restrito da criação (v0.13.3): ancestralidade da lista
+ * traz o seu (Humano: nenhum); personalizada precisa INDICAR o
+ * dela na criação — sem indicação, `undefined` e a criação não
+ * avança. A restrição vale só na criação, nunca ao evoluir de N.
+ */
+export function atributoRestritoCriacao(
+  ancestralidade: string,
+  restritoPersonalizado: Atributo | null,
+  personalizada: boolean,
+): Atributo | null | undefined {
+  if (personalizada) return restritoPersonalizado ?? undefined;
+  return ATRIBUTO_RESTRITO[ancestralidade];
+}
+
+/**
+ * Regras de atributos na criação (v0.13.3, decisão do Mestre):
+ * base 0 e UM ponto só, o de ancestralidade — o ponto extra livre
+ * foi removido. O restrito não recebe o ponto de ancestralidade;
+ * só recebe ponto de redistribuição (baixar outro atributo a −1,
+ * um único atributo em −1, troca opcional). Teto +2 na criação.
+ * Como só há um ponto de redistribuição, o restrito nunca passa
+ * de +1, e alguma distribuição válida precisa caber o ponto de
+ * ancestralidade fora dele (algum outro atributo em +1 ou mais).
  */
 export function podeSomarAtributoCriacao(
-  a: Atributos, atributo: Atributo, ancestralidade: string,
+  a: Atributos, atributo: Atributo, restrito: Atributo | null,
 ): boolean {
   if (a[atributo] >= 2) return false;
-  if (ATRIBUTO_RESTRITO[ancestralidade] === atributo && a[atributo] >= 1) return false;
-  return somaAtributos(a) < 2;
+  if (somaAtributos(a) >= 1) return false;
+  if (atributo === restrito) {
+    // No restrito só entra redistribuição: exige um atributo já
+    // baixado a −1 e o restrito ainda abaixo de +1.
+    return a[atributo] < 1 && ATRIBUTOS.some((k) => a[k] < 0);
+  }
+  return true;
 }
 export function podeTirarAtributoCriacao(a: Atributos, atributo: Atributo): boolean {
   if (a[atributo] <= -1) return false;
   if (a[atributo] === 0 && ATRIBUTOS.some((k) => a[k] < 0)) return false;
   return true;
 }
-export const atributosCriacaoValidos = (a: Atributos, ancestralidade: string) =>
-  somaAtributos(a) === 2
+export const atributosCriacaoValidos = (
+  a: Atributos, restrito: Atributo | null,
+) =>
+  somaAtributos(a) === 1
   && ATRIBUTOS.every((k) => a[k] >= -1 && a[k] <= 2)
   && ATRIBUTOS.filter((k) => a[k] < 0).length <= 1
-  && (ATRIBUTO_RESTRITO[ancestralidade] === null
-    || ATRIBUTO_RESTRITO[ancestralidade] === undefined
-    || a[ATRIBUTO_RESTRITO[ancestralidade]!] <= 1);
+  && (restrito === null
+    || (a[restrito] <= 1
+      && ATRIBUTOS.some((k) => k !== restrito && a[k] >= 1)));
 
 export const pvBase = (a: Atributos) => 15 + Math.max(0, a.FOR, a.DES);
 export const pmBase = (a: Atributos) => 8 + Math.max(0, a.INT, a.VON);

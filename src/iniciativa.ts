@@ -353,6 +353,10 @@ export const MARGEM_LATERAL_BANDEIRAS = 120;
  *  (Passar/Iniciar com texto) cabem sem corte nem rolagem. */
 export const LARGURA_MINIMA_CONTEUDO_BANDEIRAS = 190;
 export const LARGURA_MINIMA_PREPARO_BANDEIRAS = 230;
+/** Altura do painel de opções (☰) em fileira única (v0.13.3):
+ *  padding 6+6, botões ~28, bordas 2 — contadores e todas as
+ *  opções lado a lado, sem empilhar em 3 linhas. */
+export const ALTURA_OPCOES_BANDEIRAS = 42;
 
 export interface TamanhoBarraBandeiras {
   largura: number;
@@ -379,7 +383,13 @@ export function tamanhoBarraBandeiras(
 ): TamanhoBarraBandeiras {
   const segura = Math.max(larguraMinimaConteudo + 20,
     larguraTela - 2 * MARGEM_LATERAL_BANDEIRAS);
-  const conteudoSeguro = segura - 20;
+  // Opções abertas pedem largura larga (fileira única), mas nunca
+  // invadem as margens laterais: o teto é a largura segura da
+  // tela e quem desenha escala a fileira para caber nela.
+  const teto = opcoesAbertas
+    ? Math.max(240, larguraTela - 2 * MARGEM_LATERAL_BANDEIRAS)
+    : segura;
+  const conteudoSeguro = Math.min(segura, teto) - 20;
   const fileiraNatural = quantidade > 0
     ? quantidade * LARGURA_BANDEIRA
       + (quantidade - 1) * ESPACO_BANDEIRAS
@@ -392,15 +402,19 @@ export function tamanhoBarraBandeiras(
   const fileira = quantidade > 0
     ? quantidade * larguraBandeira + (quantidade - 1) * espaco
     : 220;
-  const largura = Math.max(larguraMinimaConteudo, fileira) + 20;
+  const largura = Math.min(
+    Math.max(larguraMinimaConteudo, fileira) + 20, teto);
   // Bandeiras penduradas do topo (padding superior 0): fileira
   // +6 da descida do agindo, controles à metade 3+16 numa
   // fileira só (0.0.25), frase das rodadas abaixo dos botões
-  // 2+20, mensagem 2+14, padding inferior 8; opções 6+196.
+  // 2+20, mensagem 2+14, padding inferior 8; opções abertas
+  // numa fileira só (v0.13.3): 6+42, largura mínima vinda de
+  // quem desenha (contadores + botões estimados), sem tocar nas
+  // margens laterais — em tela estreita a fileira escala.
   void preparo;
   const altura = alturaBandeira + 6 + 3 + 16 + 2 + 20
     + 2 + 14 + 8
-    + (opcoesAbertas ? 6 + 196 : 0);
+    + (opcoesAbertas ? 6 + ALTURA_OPCOES_BANDEIRAS : 0);
   return { largura, altura, larguraBandeira, alturaBandeira, espaco };
 }
 

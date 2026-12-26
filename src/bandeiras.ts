@@ -192,39 +192,79 @@ async function desenharUmaVez() {
     ? tokens.get(selecionadoId) : undefined;
   const comandaSel = !!participanteSel && podeComandar(
     recursosDoToken(tokenSel)?.donoId ?? null, quem);
-  const opcoes = opcoesAbertas ? `<div class="bandeiras-opcoes">
-    <p>Contadores (depuração): ${escapar(textoContadores())}</p>
-    <div class="botoes">
-      ${combate.fase === "combate"
-        ? botao("preparar", "⚙ Preparar", ehMestre,
-            "Readicionar tokens Character que ficaram fora")
-        : botao("reiniciar", "⟳ Reiniciar",
-            ehMestre && combate.participantes.length > 0, "Reiniciar")
-          + botao("encerrar", "⏹ Encerrar",
-            ehMestre && combate.fase !== "encerrado", "Encerrar")
-          + botao("voltar", "↩",
-            ehMestre && combate.pilha.length > 0, "Voltar turno")}
-      ${participanteSel ? botao("mover",
-        `⇄ Mover ${tokenSel?.name || "token"}`,
-        comandaSel, "Mover de grupo (mantém o já agiu)")
-        + botao("remover", "× Remover da iniciativa",
-            comandaSel, "Remover da iniciativa (não apaga o token)")
-        : ""}
-      ${ehMestre
-        ? botao("ativar-recursos", "Ativar recursos no selecionado",
-            true, "Ativar recursos no token selecionado")
-          + botao("remover-recursos", "Remover recursos",
-            true, "Remover recursos do token selecionado")
-        : "<p>Você comanda o token do qual é dono; o mestre comanda todos.</p>"}
-    </div>
-  </div>` : "";
+  // Opções (☰) todas em linha (v0.13.3, pedido do Mestre):
+  // contadores e cada botão numa fileira só, sem empilhar. A
+  // largura necessária é estimada pelo texto (11px negrito ≈
+  // 6,4px/caractere + respiro do botão) e vira a largura mínima
+  // do popover; em tela estreita a fileira escala (--escala-
+  // opcoes) em vez de cortar ou tocar nas bordas.
+  const itensOpcoes: { html: string; largura: number }[] = [];
+  if (opcoesAbertas) {
+    const texto = `Contadores (depuração): ${textoContadores()}`;
+    itensOpcoes.push({
+      html: `<span class="contadores">${escapar(texto)}</span>`,
+      largura: Math.ceil(texto.length * 6.4),
+    });
+    const botaoOpcao = (nome: string, rotulo: string,
+      habilitado: boolean, tituloBotao: string) => {
+      itensOpcoes.push({
+        html: botao(nome, rotulo, habilitado, tituloBotao),
+        largura: Math.ceil(rotulo.length * 6.4) + 18,
+      });
+    };
+    if (combate.fase === "combate") {
+      botaoOpcao("preparar", "⚙ Preparar", ehMestre,
+        "Readicionar tokens Character que ficaram fora");
+    } else {
+      botaoOpcao("reiniciar", "⟳ Reiniciar",
+        ehMestre && combate.participantes.length > 0, "Reiniciar");
+      botaoOpcao("encerrar", "⏹ Encerrar",
+        ehMestre && combate.fase !== "encerrado", "Encerrar");
+      botaoOpcao("voltar", "↩",
+        ehMestre && combate.pilha.length > 0, "Voltar turno");
+    }
+    if (participanteSel) {
+      botaoOpcao("mover", `⇄ Mover ${tokenSel?.name || "token"}`,
+        comandaSel, "Mover de grupo (mantém o já agiu)");
+      botaoOpcao("remover", "× Remover da iniciativa",
+        comandaSel, "Remover da iniciativa (não apaga o token)");
+    }
+    if (ehMestre) {
+      botaoOpcao("ativar-recursos", "Ativar recursos no selecionado",
+        true, "Ativar recursos no token selecionado");
+      botaoOpcao("remover-recursos", "Remover recursos",
+        true, "Remover recursos do token selecionado");
+    } else {
+      const aviso = "Você comanda o token do qual é dono; "
+        + "o mestre comanda todos.";
+      itensOpcoes.push({
+        html: `<span class="contadores">${escapar(aviso)}</span>`,
+        largura: Math.ceil(aviso.length * 6.4),
+      });
+    }
+  }
+  const larguraOpcoes = itensOpcoes.reduce(
+    (soma, item) => soma + item.largura, 0)
+    + Math.max(0, itensOpcoes.length - 1) * 5;
 
   const tamanho = tamanhoBarraBandeiras(
     participantes.length, opcoesAbertas, larguraTela,
-    combate.fase === "combate"
-      ? LARGURA_MINIMA_CONTEUDO_BANDEIRAS
-      : LARGURA_MINIMA_PREPARO_BANDEIRAS,
+    Math.max(
+      combate.fase === "combate"
+        ? LARGURA_MINIMA_CONTEUDO_BANDEIRAS
+        : LARGURA_MINIMA_PREPARO_BANDEIRAS,
+      // +22: respiro lateral do painel de opções (10+10+bordas).
+      opcoesAbertas ? larguraOpcoes + 22 : 0),
     combate.fase !== "combate");
+  // Interior útil do painel: largura do popover menos padding da
+  // barra (10+10) e do painel (10+10+bordas). Se a tela não
+  // comporta a fileira, ela encolhe proporcionalmente.
+  const escalaOpcoes = opcoesAbertas && larguraOpcoes > 0
+    ? Math.min(1, (tamanho.largura - 42) / larguraOpcoes) : 1;
+  const opcoes = opcoesAbertas
+    ? `<div class="bandeiras-opcoes" style="--escala-opcoes:${escalaOpcoes.toFixed(3)}">`
+      + `<div class="botoes">${itensOpcoes.map((i) => i.html).join("")}</div></div>`
+    : "";
   const html = `<div class="bandeiras-barra" style="--bw:${tamanho.larguraBandeira}px;--bh:${tamanho.alturaBandeira}px;--gap:${tamanho.espaco}px">
     <div class="bandeiras-fileira">${participantes.length
       ? participantes.map((p) => bandeira(p.tokenId)).join("")

@@ -15,6 +15,15 @@ const popup = readFileSync("src/popup-rolagem.ts", "utf8");
 const bandeiras = readFileSync("src/bandeiras.ts", "utf8");
 const cssBandeiras = readFileSync("src/estilo-bandeiras.css", "utf8");
 
+describe("v0.13.3: criação com 1 ponto de ancestralidade", () => {
+  it("personalizada indica o restrito e o texto é 1 ponto", () => {
+    expect(painel).toContain("data-criacao-restrito");
+    expect(painel).toContain("Atributo restrito dela");
+    expect(painel).toContain("1 ponto de ancestralidade");
+    expect(painel).not.toContain("2 pontos");
+  });
+});
+
 describe("título do painel estreito", () => {
   it("iniciativa saiu do painel: sem título/estado da guia antiga", () => {
     expect(painel).not.toContain('data-guia="iniciativa"');
@@ -75,10 +84,10 @@ describe("v0.7.1: correções do reteste", () => {
   it("controles das bandeiras em linha, Passar em destaque", () => {
     expect(cssBandeiras).toMatch(/\.bandeiras-controles \{ display:flex;/);
     expect(cssBandeiras).toMatch(/\.bandeiras-controles button\.principal \{ background:#ffd95e;/);
-    expect(bandeiras).toContain('botao("preparar", "⚙ Preparar"');
+    expect(bandeiras).toContain('botaoOpcao("preparar", "⚙ Preparar"');
     expect(bandeiras).toContain('botao("iniciar", "▶ Iniciar"');
     expect(bandeiras).toContain('botao("voltar", "↩"');
-    expect(bandeiras).toContain('botao("encerrar", "⏹ Encerrar"');
+    expect(bandeiras).toContain('botaoOpcao("encerrar", "⏹ Encerrar"');
   });
 
   it("bandeiras redimensionam o mesmo popover, sem recarregar", () => {
@@ -772,7 +781,7 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
     expect(cssMesa).toMatch(/\.mesa-notificacao \{[^}]*top:170px/);
   });
   it("preparar/iniciar fora de combate; ações executadas no fundo", () => {
-    expect(bandeiras).toContain('botao("preparar", "⚙ Preparar"');
+    expect(bandeiras).toContain('botaoOpcao("preparar", "⚙ Preparar"');
     expect(bandeiras).toContain('botao("iniciar", "▶ Iniciar"');
     expect(bandeiras).toContain('"bandeiras-acao"');
     // Contexto leve: não importa combate/ficha, fundo revalida.
@@ -799,6 +808,14 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
     expect(bandeiras.indexOf("bandeiras-controles"))
       .toBeLessThan(bandeiras.indexOf("bandeiras-titulo"));
     expect(cssBandeiras).not.toContain("flex-wrap:wrap; height:70px");
+    // v0.13.3: opções (☰) todas em linha — contadores e botões
+    // numa fileira só, sem empilhar, com escala em tela estreita.
+    expect(cssBandeiras).toMatch(
+      /\.bandeiras-opcoes \.botoes \{ display:flex; flex-wrap:nowrap;/);
+    expect(cssBandeiras).toMatch(/\.bandeiras-opcoes \{[^}]*height:42px;/);
+    expect(cssBandeiras).not.toContain("height:196px");
+    expect(bandeiras).toContain("--escala-opcoes:");
+    expect(bandeiras).toContain("larguraOpcoes");
     expect(bandeiras).toContain('class="segmentos"');
     expect(bandeiras).toContain("let opcoesAbertas = false;");
     // 0.0.24: fileira recolhível mantendo as bandeiras,
