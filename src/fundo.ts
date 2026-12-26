@@ -2010,7 +2010,13 @@ OBR.onReady(() => {
     onClick: (contexto) => enfileirarUI(async () => {
       const ids = contexto.items.filter((i) => i.layer === "CHARACTER").map((i) => i.id);
       const antes = await lerCombate();
-      const novo = await atualizarCombate((atual) => adicionarParticipantes(atual, ids));
+      const chefeIds = contexto.items.filter((i) => {
+        const ficha = i.metadata[CHAVE_FICHA] as
+          { tipo?: unknown; categoria?: unknown } | undefined;
+        return ficha?.tipo === "ameaca" && ficha.categoria === "chefe";
+      }).map((i) => i.id);
+      const novo = await atualizarCombate(
+        (atual) => adicionarParticipantes(atual, ids, chefeIds));
       if (novo) {
         const entraram = novo.participantes.length - antes.participantes.length;
         await OBR.notification.show(

@@ -84,10 +84,10 @@ describe("v0.7.1: correções do reteste", () => {
   it("controles das bandeiras em linha, Passar em destaque", () => {
     expect(cssBandeiras).toMatch(/\.bandeiras-controles \{ display:flex;/);
     expect(cssBandeiras).toMatch(/\.bandeiras-controles button\.principal \{ background:#ffd95e;/);
-    expect(bandeiras).toContain('botaoOpcao("preparar", "⚙ Preparar"');
+    expect(bandeiras).toContain('botao("preparar", "⚙", ehMestre,');
     expect(bandeiras).toContain('botao("iniciar", "▶ Iniciar"');
     expect(bandeiras).toContain('botao("voltar", "↩"');
-    expect(bandeiras).toContain('botaoOpcao("encerrar", "⏹ Encerrar"');
+    expect(bandeiras).toContain('botao("encerrar", "⏹",');
   });
 
   it("bandeiras redimensionam o mesmo popover, sem recarregar", () => {
@@ -781,7 +781,7 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
     expect(cssMesa).toMatch(/\.mesa-notificacao \{[^}]*top:170px/);
   });
   it("preparar/iniciar fora de combate; ações executadas no fundo", () => {
-    expect(bandeiras).toContain('botaoOpcao("preparar", "⚙ Preparar"');
+    expect(bandeiras).toContain('botao("preparar", "⚙", ehMestre,');
     expect(bandeiras).toContain('botao("iniciar", "▶ Iniciar"');
     expect(bandeiras).toContain('"bandeiras-acao"');
     // Contexto leve: não importa combate/ficha, fundo revalida.
@@ -808,14 +808,14 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
     expect(bandeiras.indexOf("bandeiras-controles"))
       .toBeLessThan(bandeiras.indexOf("bandeiras-titulo"));
     expect(cssBandeiras).not.toContain("flex-wrap:wrap; height:70px");
-    // v0.13.3: opções (☰) todas em linha — contadores e botões
-    // numa fileira só, sem empilhar, com escala em tela estreita.
-    expect(cssBandeiras).toMatch(
-      /\.bandeiras-opcoes \.botoes \{ display:flex; flex-wrap:nowrap;/);
-    expect(cssBandeiras).toMatch(/\.bandeiras-opcoes \{[^}]*height:42px;/);
-    expect(cssBandeiras).not.toContain("height:196px");
-    expect(bandeiras).toContain("--escala-opcoes:");
-    expect(bandeiras).toContain("larguraOpcoes");
+    // v0.13.4: opções (☰) juntas com as outras da linha
+    // superior, ícones contidos — sem fileira própria larga.
+    expect(cssBandeiras).not.toContain(".bandeiras-opcoes");
+    expect(bandeiras).not.toContain("bandeiras-opcoes");
+    expect(bandeiras).toContain("opcoesInline");
+    expect(bandeiras).toContain("contadores-icone");
+    expect(bandeiras.indexOf("data-opcoes"))
+      .toBeLessThan(bandeiras.indexOf("${opcoesInline}"));
     expect(bandeiras).toContain('class="segmentos"');
     expect(bandeiras).toContain("let opcoesAbertas = false;");
     // 0.0.24: fileira recolhível mantendo as bandeiras,

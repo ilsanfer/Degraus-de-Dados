@@ -19,6 +19,24 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.13.4 — iniciativa especial do Chefe e opções contidas
+
+Correção urgente relatada pelo Mestre: contra o Chefe, gastar
+PA/PAr não virava a iniciativa para ele. A regra especial
+(Beta v1.9 §5.2) não estava implementada — a conclusão só
+olhava sucesso/falha dos testes (§1.5). Agora: PJ concluiu o
+turno, a iniciativa vai para o Chefe independente dos testes
+(marca no participante via Preparar/Adicionar e detecção na
+ficha fresca, valendo no combate já montado); o Chefe age
+várias vezes na rodada e a rodada só vira depois do turno
+dele. Fôlego dele não é cheio: +1 PA ao fim de cada turno,
+2 PA no primeiro turno da rodada; se assume a vez sem PA,
+não age, recupera 1 PA e passa. Tarefa pendente: opções do
+☰ juntas com as outras da linha superior, em ícones contidos
+(texto completo no title), sem fileira própria larga
+invadindo as outras interfaces; abrir opções não muda a
+altura da roda. Retorno preservado: `manifest-0.13.3.json`.
+
 ## v0.13.3 — opções em linha e 1 ponto de ancestralidade
 
 Opções (☰) da roda de bandeiras todas em linha: contadores,

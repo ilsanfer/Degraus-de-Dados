@@ -730,8 +730,8 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
     expect(tamanhoBarraBandeiras(3, false, 1280).largura).toBe(210);
     expect(tamanhoBarraBandeiras(6, false, 1280).largura)
       .toBe(6 * 54 + 5 * 10 + 20);
-    // Opções em fileira única (v0.13.3): +6+42, não mais 6+196.
-    expect(tamanhoBarraBandeiras(3, true, 1280).altura).toBe(211);
+    // Opções na linha superior (v0.13.4): abrir não muda altura.
+    expect(tamanhoBarraBandeiras(3, true, 1280).altura).toBe(163);
     expect(tamanhoBarraBandeiras(0, false, 1280).largura).toBe(240);
   });
   it("0.0.23: preparo em fileira única, sem segunda linha", () => {
@@ -742,19 +742,18 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
     expect(t.largura).toBe(4 * 54 + 3 * 10 + 20);
     expect(t.altura).toBe(92 + 71);
     expect(tamanhoBarraBandeiras(4, true, 1280, 230, true).altura)
-      .toBe(92 + 71 + 48);
+      .toBe(92 + 71);
     expect(tamanhoBarraBandeiras(1, false, 1280, 230, true).largura)
       .toBe(250);
     expect(TOPO_BANDEIRAS).toBe(0);
   });
-  it("v0.13.3: opções em linha alargam sem tocar nas bordas", () => {
-    // Fileira de opções estimada em ~760px de conteúdo: o
-    // popover alarga para caber sem corte numa tela de 1280…
-    const larga = tamanhoBarraBandeiras(4, true, 1280, 760 + 22, true);
-    expect(larga.largura).toBe(760 + 42);
-    expect(larga.largura).toBeLessThanOrEqual(1280 - 240);
-    // …e em tela estreita o teto são as margens de 120 por lado
-    // (a fileira escala em quem desenha, bandeiras encolhem).
+  it("v0.13.4: opções na linha superior, contidas sem tocar nas bordas", () => {
+    // Linha superior com ícones das opções (~340px estimados):
+    // o popover alarga só até caber a linha, sem fileira larga.
+    const larga = tamanhoBarraBandeiras(4, true, 1280, 340, true);
+    expect(larga.largura).toBe(340 + 20);
+    expect(larga.altura).toBe(163);
+    // Pedido exagerado não invade as margens de 120 por lado.
     const estreita = tamanhoBarraBandeiras(20, true, 800, 760 + 22, true);
     expect(estreita.largura).toBeLessThanOrEqual(800 - 240);
     const fileira = 20 * estreita.larguraBandeira
@@ -823,5 +822,75 @@ describe("v0.13.1: log marca [mestre] na origem (P0 3)", () => {
     expect(decidirRevisao(5, 10, true)).toBe(true);
     expect(decidirRevisao(11, 10, false)).toBe(true);
     expect(decidirRevisao(10, 10, false)).toBe(true);
+  });
+});
+
+describe("v0.13.4: iniciativa especial do Chefe (Beta v1.9 §5.2)", () => {
+  function comChefe() {
+    let c = prepararParticipantes(COMBATE_VAZIO, [
+      { tokenId: "pj1", grupo: "aliados" },
+      { tokenId: "pj2", grupo: "aliados" },
+      { tokenId: "chefe", grupo: "ameacas", chefe: true },
+      { tokenId: "lacaio", grupo: "ameacas" },
+    ])!;
+    c = iniciarCombate(c, "aliados")!;
+    return c;
+  }
+  it("PJ gastou PA/PAr e concluiu: iniciativa vira para o Chefe, mesmo sem falha", () => {
+    // Cenário relatado pelo Mestre: testes todos bem-sucedidos
+    // manteriam Aliados pela regra geral (§1.5); contra Chefe,
+    // PJ agiu -> vez do Chefe, independente dos testes.
+    let c = comChefe();
+    c = registrarTesteTurno(c, "pj1", true)!;
+    c = concluirTurno(c, "pj1", undefined, "PJ1")!;
+    expect(c.detentor).toBe("ameacas");
+    expect(c.agindoId).toBe("chefe");
+    expect(estadoParticipante(c, "chefe")).toBe("agindo");
+    expect(c.historico.join(" ")).toContain("iniciativa com o Chefe");
+  });
+  it("sem marca no participante, chefeId da ficha fresca também vira", () => {
+    let c = prepararParticipantes(COMBATE_VAZIO, [
+      { tokenId: "pj1", grupo: "aliados" },
+      { tokenId: "chefe", grupo: "ameacas" },
+    ])!;
+    c = iniciarCombate(c, "aliados")!;
+    c = concluirTurno(c, "pj1", "passar", "PJ1", null,
+      { chefeId: "chefe" })!;
+    expect(c.detentor).toBe("ameacas");
+    expect(c.agindoId).toBe("chefe");
+    expect(c.participantes.find((p) => p.tokenId === "chefe")!.chefe)
+      .toBe(true);
+  });
+  it("Chefe conclui e volta para Aliados; próximo PJ chama o Chefe de novo", () => {
+    let c = comChefe();
+    c = concluirTurno(c, "pj1")!;
+    c = concluirTurno(c, "chefe")!;
+    expect(c.detentor).toBe("aliados");
+    expect(c.agindoId).toBeNull();
+    c = selecionarAgindo(c, "pj2")!;
+    c = concluirTurno(c, "pj2")!;
+    expect(c.detentor).toBe("ameacas");
+    expect(c.agindoId).toBe("chefe");
+    expect(c.rodada).toBe(1);
+  });
+  it("rodada só vira depois do turno do Chefe, não no último PJ", () => {
+    let c = prepararParticipantes(COMBATE_VAZIO, [
+      { tokenId: "pj1", grupo: "aliados" },
+      { tokenId: "chefe", grupo: "ameacas", chefe: true },
+    ])!;
+    c = iniciarCombate(c, "aliados")!;
+    c = concluirTurno(c, "pj1")!;
+    expect(c.rodada).toBe(1);
+    expect(c.agindoId).toBe("chefe");
+    c = concluirTurno(c, "chefe")!;
+    expect(c.rodada).toBe(2);
+    expect(c.detentor).toBe("aliados");
+    expect(c.participantes.every((p) => !p.agiu)).toBe(true);
+  });
+  it("sem Chefe, destino continua sendo o dos testes (§1.5)", () => {
+    let c = emCombate();
+    c = registrarTesteTurno(c, "a1", true)!;
+    c = concluirTurno(c, "a1")!;
+    expect(c.detentor).toBe("aliados");
   });
 });

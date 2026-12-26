@@ -192,79 +192,62 @@ async function desenharUmaVez() {
     ? tokens.get(selecionadoId) : undefined;
   const comandaSel = !!participanteSel && podeComandar(
     recursosDoToken(tokenSel)?.donoId ?? null, quem);
-  // Opções (☰) todas em linha (v0.13.3, pedido do Mestre):
-  // contadores e cada botão numa fileira só, sem empilhar. A
-  // largura necessária é estimada pelo texto (11px negrito ≈
-  // 6,4px/caractere + respiro do botão) e vira a largura mínima
-  // do popover; em tela estreita a fileira escala (--escala-
-  // opcoes) em vez de cortar ou tocar nas bordas.
-  const itensOpcoes: { html: string; largura: number }[] = [];
+  // Opções (☰) juntas com as outras da linha superior
+  // (v0.13.4, tarefa pendente do Mestre): ícones contidos na
+  // mesma fileira dos controles, sem fileira própria larga
+  // invadindo as outras interfaces. Texto completo vai no
+  // title/aria-label; contadores viram um ⓘ com o detalhe no
+  // title. A largura mínima do popover cresce só o bastante
+  // para a linha caber, dentro das margens laterais.
+  const itensOpcoes: string[] = [];
   if (opcoesAbertas) {
-    const texto = `Contadores (depuração): ${textoContadores()}`;
-    itensOpcoes.push({
-      html: `<span class="contadores">${escapar(texto)}</span>`,
-      largura: Math.ceil(texto.length * 6.4),
-    });
-    const botaoOpcao = (nome: string, rotulo: string,
-      habilitado: boolean, tituloBotao: string) => {
-      itensOpcoes.push({
-        html: botao(nome, rotulo, habilitado, tituloBotao),
-        largura: Math.ceil(rotulo.length * 6.4) + 18,
-      });
-    };
+    const detalhe = ehMestre
+      ? `Contadores (depuração): ${textoContadores()}`
+      : "Você comanda o token do qual é dono; o mestre comanda todos.";
+    itensOpcoes.push(
+      `<span class="contadores-icone" role="img"`
+      + ` title="${escapar(detalhe)}"`
+      + ` aria-label="${escapar(detalhe)}">ⓘ</span>`);
     if (combate.fase === "combate") {
-      botaoOpcao("preparar", "⚙ Preparar", ehMestre,
-        "Readicionar tokens Character que ficaram fora");
+      itensOpcoes.push(botao("preparar", "⚙", ehMestre,
+        "Preparar: readicionar tokens Character que ficaram fora"));
     } else {
-      botaoOpcao("reiniciar", "⟳ Reiniciar",
-        ehMestre && combate.participantes.length > 0, "Reiniciar");
-      botaoOpcao("encerrar", "⏹ Encerrar",
-        ehMestre && combate.fase !== "encerrado", "Encerrar");
-      botaoOpcao("voltar", "↩",
-        ehMestre && combate.pilha.length > 0, "Voltar turno");
+      itensOpcoes.push(botao("reiniciar", "⟳",
+        ehMestre && combate.participantes.length > 0,
+        "Reiniciar: voltar à rodada 1 mantendo participantes e grupos"));
+      itensOpcoes.push(botao("encerrar", "⏹",
+        ehMestre && combate.fase !== "encerrado",
+        "Encerrar: sair de combate e remover os chevrons"));
+      itensOpcoes.push(botao("voltar", "↩",
+        ehMestre && combate.pilha.length > 0,
+        "Voltar turno: desfaz a última transição"));
     }
     if (participanteSel) {
-      botaoOpcao("mover", `⇄ Mover ${tokenSel?.name || "token"}`,
-        comandaSel, "Mover de grupo (mantém o já agiu)");
-      botaoOpcao("remover", "× Remover da iniciativa",
-        comandaSel, "Remover da iniciativa (não apaga o token)");
+      itensOpcoes.push(botao("mover", "⇄", comandaSel,
+        `Mover ${tokenSel?.name || "token"} de grupo (mantém o já agiu)`));
+      itensOpcoes.push(botao("remover", "×", comandaSel,
+        "Remover da iniciativa (não apaga o token)"));
     }
     if (ehMestre) {
-      botaoOpcao("ativar-recursos", "Ativar recursos no selecionado",
-        true, "Ativar recursos no token selecionado");
-      botaoOpcao("remover-recursos", "Remover recursos",
-        true, "Remover recursos do token selecionado");
-    } else {
-      const aviso = "Você comanda o token do qual é dono; "
-        + "o mestre comanda todos.";
-      itensOpcoes.push({
-        html: `<span class="contadores">${escapar(aviso)}</span>`,
-        largura: Math.ceil(aviso.length * 6.4),
-      });
+      itensOpcoes.push(botao("ativar-recursos", "✚", true,
+        "Ativar recursos no token selecionado"));
+      itensOpcoes.push(botao("remover-recursos", "−", true,
+        "Remover recursos do token selecionado"));
     }
   }
-  const larguraOpcoes = itensOpcoes.reduce(
-    (soma, item) => soma + item.largura, 0)
-    + Math.max(0, itensOpcoes.length - 1) * 5;
-
+  // Linha superior estimada: controles + ☰ + ▾ + ícones das
+  // opções (~23px cada com respiro), sem corte.
+  const larguraLinha = (combate.fase === "combate" ? 175 : 235)
+    + itensOpcoes.length * 23;
   const tamanho = tamanhoBarraBandeiras(
     participantes.length, opcoesAbertas, larguraTela,
     Math.max(
       combate.fase === "combate"
         ? LARGURA_MINIMA_CONTEUDO_BANDEIRAS
         : LARGURA_MINIMA_PREPARO_BANDEIRAS,
-      // +22: respiro lateral do painel de opções (10+10+bordas).
-      opcoesAbertas ? larguraOpcoes + 22 : 0),
+      opcoesAbertas ? larguraLinha : 0),
     combate.fase !== "combate");
-  // Interior útil do painel: largura do popover menos padding da
-  // barra (10+10) e do painel (10+10+bordas). Se a tela não
-  // comporta a fileira, ela encolhe proporcionalmente.
-  const escalaOpcoes = opcoesAbertas && larguraOpcoes > 0
-    ? Math.min(1, (tamanho.largura - 42) / larguraOpcoes) : 1;
-  const opcoes = opcoesAbertas
-    ? `<div class="bandeiras-opcoes" style="--escala-opcoes:${escalaOpcoes.toFixed(3)}">`
-      + `<div class="botoes">${itensOpcoes.map((i) => i.html).join("")}</div></div>`
-    : "";
+  const opcoesInline = itensOpcoes.join("");
   const html = `<div class="bandeiras-barra" style="--bw:${tamanho.larguraBandeira}px;--bh:${tamanho.alturaBandeira}px;--gap:${tamanho.espaco}px">
     <div class="bandeiras-fileira">${participantes.length
       ? participantes.map((p) => bandeira(p.tokenId)).join("")
@@ -276,13 +259,12 @@ async function desenharUmaVez() {
           title="Expandir controles" aria-label="Expandir controles">▸</button>`
       : `${controles}
       <button data-opcoes aria-expanded="${opcoesAbertas}"
-        title="Opções do plugin" aria-label="Opções do plugin">☰</button>
+        title="Opções do plugin" aria-label="Opções do plugin">☰</button>${opcoesInline}
       <button data-recolher aria-expanded="true"
         title="Recolher controles" aria-label="Recolher controles">▾</button>`}
     </div>
     <div class="bandeiras-titulo">${titulo}</div>
     <div class="bandeiras-mensagem">${escapar(mensagem)}</div>
-    ${opcoes}
   </div>`;
 
   const chaveTamanho = `${tamanho.largura}x${tamanho.altura}`;

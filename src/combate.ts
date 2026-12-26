@@ -189,25 +189,64 @@ async function gravarRecursos(tokenId: string, mutacao: (r: Recursos) => Recurso
  * testes do turno (modo omitido = automático). A virada
  * de rodada NÃO renova ninguém — só o fim do turno do próprio
  * personagem. O valor de antes vai na foto, para o voltar desfazer.
+ *
+ * Chefe (Beta v1.9 §5.2): o Chefe é detectado na ficha fresca de
+ * todos os participantes (combate montado antes da marca também
+ * obedece) e passado ao núcleo puro. Fôlego dele NÃO é cheio:
+ * +1 PA ao fim de cada turno dele; na virada de rodada, 2 PA
+ * (primeiro turno da rodada). Se ele assume a vez sem PA, não
+ * age: recupera 1 PA e passa o turno na hora.
  */
 export async function concluirComFolego(
   tokenId: string, modo?: ModoConcluir, nome = "Token",
+  interno: { semFolego?: boolean; folegoAntesPa?: number } = {},
 ): Promise<Combate | null> {
   const [token] = await OBR.scene.items.getItems<Item>([tokenId]);
   const antes = recursosDoToken(token) ?? { ...PADRAO };
+  const combateAntes = await lerCombate().catch(() => null);
+  const tokens = await tokensDaCena().catch(() => new Map<string, Item>());
+  const ehChefe = (t: Item | undefined) => {
+    const ficha = fichaDoToken(t);
+    return ficha?.tipo === "ameaca" && ficha.categoria === "chefe";
+  };
+  const chefeId = combateAntes?.participantes.find(
+    (p) => p.grupo === "ameacas"
+      && (p.chefe || ehChefe(tokens.get(p.tokenId))))?.tokenId ?? null;
   // Nome e privacidade do estado FRESCO (revisão P0 3): Ameaça/
   // oculto conclui sem o nome na entrada pública do log.
   const soMestre = !!token && (!token.visible
     || tipoFichaCru(token.metadata[CHAVE_FICHA]) === "ameaca");
   const novo = await atualizarCombate((atual) => concluirTurno(
     atual, tokenId, modo, token?.name || nome,
-    { tokenId, pa: antes.pa, par: antes.par }, { soMestre }));
+    { tokenId, pa: interno.folegoAntesPa ?? antes.pa, par: antes.par },
+    { soMestre, chefeId }));
   if (!novo) return null;
-  await gravarRecursos(tokenId, restaurarFolego).catch((erro) => {
+  const rodadaVirou = !!combateAntes && novo.rodada > combateAntes.rodada;
+  const mutacaoFolego = tokenId === chefeId
+    ? (r: Recursos) => normalizar({ ...r,
+        pa: rodadaVirou ? r.paMax
+          : interno.semFolego ? r.pa
+          : Math.min(r.paMax, r.pa + 1) })
+    : restaurarFolego;
+  await gravarRecursos(tokenId, mutacaoFolego).catch((erro) => {
     // Turno e recursos são escritas separadas no SDK: se esta falhar,
     // o turno já concluiu. Registrar em vez de esconder a divergência.
     console.error("Degraus: fôlego não gravou após concluir o turno", erro);
   });
+  // Chefe assumiu a vez sem PA (§5.2): não age, recupera 1 PA e
+  // passa — sem o +1 de fim de turno por cima (semFolego), e o
+  // voltar turno restaura o 0 de antes (folegoAntesPa).
+  if (chefeId && chefeId !== tokenId && novo.agindoId === chefeId) {
+    const chefe = tokens.get(chefeId);
+    const recursosChefe = recursosDoToken(chefe);
+    if (recursosChefe && recursosChefe.pa <= 0) {
+      await gravarRecursos(chefeId,
+        (r) => normalizar({ ...r, pa: Math.min(r.paMax, r.pa + 1) }))
+        .catch(() => undefined);
+      return concluirComFolego(chefeId, undefined,
+        chefe?.name || "Chefe", { semFolego: true, folegoAntesPa: 0 });
+    }
+  }
   return novo;
 }
 
@@ -254,7 +293,7 @@ export async function prepararCena(): Promise<Combate | null> {
   const mestres = new Set(jogadores.filter((j) => j.role === "GM").map((j) => j.id));
   if (quem.papel === "GM") mestres.add(quem.id);
   const conhecidos = new Set(jogadores.map((j) => j.id));
-  const entradas: { tokenId: string; grupo: Grupo }[] = [];
+  const entradas: { tokenId: string; grupo: Grupo; chefe?: boolean }[] = [];
   const donos = new Map<string, string>();
   for (const token of tokens.values()) {
     const dono = donoIdDoToken(token);
@@ -271,7 +310,9 @@ export async function prepararCena(): Promise<Combate | null> {
           : conhecidos.has(criador)
             ? "aliados"
             : "ameacas";
-    entradas.push({ tokenId: token.id, grupo });
+    entradas.push({ tokenId: token.id, grupo,
+      ...(ficha?.tipo === "ameaca" && ficha.categoria === "chefe"
+        ? { chefe: true } : {}) });
     if (!dono && grupo === "aliados" && conhecidos.has(criador)) {
       donos.set(token.id, criador);
     }

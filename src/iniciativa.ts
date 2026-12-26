@@ -21,6 +21,9 @@ export interface Participante {
   tokenId: string;
   grupo: Grupo;
   agiu: boolean;
+  /** Ameaça Chefe (Beta v1.9 §5.2): iniciativa especial — PJ
+   *  agiu, a vez vai para ele, independente dos testes. */
+  chefe?: boolean;
 }
 
 /** PA/PAr de antes do fôlego, para o voltar turno desfazer a recuperação. */
@@ -105,7 +108,8 @@ function normalizarParticipantes(bruto: unknown): Participante[] {
         || p.tokenId.length > 200 || vistos.has(p.tokenId)) continue;
     if (!grupoValido(p.grupo)) continue;
     vistos.add(p.tokenId);
-    saida.push({ tokenId: p.tokenId, grupo: p.grupo, agiu: p.agiu === true });
+    saida.push({ tokenId: p.tokenId, grupo: p.grupo, agiu: p.agiu === true,
+      ...(p.chefe === true ? { chefe: true } : {}) });
     if (saida.length >= MAX_PARTICIPANTES) break;
   }
   return saida;
@@ -278,6 +282,9 @@ export function filtrarLogParaPapel(
 interface OpcoesLogTransicao {
   /** Motivo inteiro só do mestre (nome/contagem de Ameaça/oculto). */
   soMestre?: boolean;
+  /** Token do Chefe lido da ficha fresca (combate montado antes
+   *  da marca existir no participante): regra especial §5.2. */
+  chefeId?: string | null;
   /** Entrada extra só do mestre, além do motivo público genérico. */
   entradaMestre?: string;
 }
@@ -353,10 +360,10 @@ export const MARGEM_LATERAL_BANDEIRAS = 120;
  *  (Passar/Iniciar com texto) cabem sem corte nem rolagem. */
 export const LARGURA_MINIMA_CONTEUDO_BANDEIRAS = 190;
 export const LARGURA_MINIMA_PREPARO_BANDEIRAS = 230;
-/** Altura do painel de opções (☰) em fileira única (v0.13.3):
- *  padding 6+6, botões ~28, bordas 2 — contadores e todas as
- *  opções lado a lado, sem empilhar em 3 linhas. */
-export const ALTURA_OPCOES_BANDEIRAS = 42;
+/** Opções (☰) na MESMA linha superior dos controles
+ *  (v0.13.4, tarefa pendente do Mestre): ícones contidos junto
+ *  dos outros botões, sem fileira própria larga invadindo as
+ *  outras interfaces — abrir opções não muda a altura. */
 
 export interface TamanhoBarraBandeiras {
   largura: number;
@@ -381,14 +388,15 @@ export function tamanhoBarraBandeiras(
   larguraMinimaConteudo = LARGURA_MINIMA_CONTEUDO_BANDEIRAS,
   preparo = false,
 ): TamanhoBarraBandeiras {
-  const segura = Math.max(larguraMinimaConteudo + 20,
+  // Largura segura nunca nasce da largura mínima pedida: pedido
+  // maior que a tela é cortado pelo teto, não invade as bordas.
+  const segura = Math.max(LARGURA_MINIMA_CONTEUDO_BANDEIRAS + 20,
     larguraTela - 2 * MARGEM_LATERAL_BANDEIRAS);
-  // Opções abertas pedem largura larga (fileira única), mas nunca
-  // invadem as margens laterais: o teto é a largura segura da
-  // tela e quem desenha escala a fileira para caber nela.
-  const teto = opcoesAbertas
-    ? Math.max(240, larguraTela - 2 * MARGEM_LATERAL_BANDEIRAS)
-    : segura;
+  // Opções abertas moram na linha dos controles (v0.13.4):
+  // largura mínima vem estimada de quem desenha, sempre dentro
+  // da largura segura — sem alargar para uma fileira própria.
+  void opcoesAbertas;
+  const teto = segura;
   const conteudoSeguro = Math.min(segura, teto) - 20;
   const fileiraNatural = quantidade > 0
     ? quantidade * LARGURA_BANDEIRA
@@ -406,15 +414,12 @@ export function tamanhoBarraBandeiras(
     Math.max(larguraMinimaConteudo, fileira) + 20, teto);
   // Bandeiras penduradas do topo (padding superior 0): fileira
   // +6 da descida do agindo, controles à metade 3+16 numa
-  // fileira só (0.0.25), frase das rodadas abaixo dos botões
-  // 2+20, mensagem 2+14, padding inferior 8; opções abertas
-  // numa fileira só (v0.13.3): 6+42, largura mínima vinda de
-  // quem desenha (contadores + botões estimados), sem tocar nas
-  // margens laterais — em tela estreita a fileira escala.
+  // fileira só (0.0.25, opções do ☰ juntas nela desde a
+  // v0.13.4), frase das rodadas abaixo dos botões 2+20,
+  // mensagem 2+14, padding inferior 8.
   void preparo;
   const altura = alturaBandeira + 6 + 3 + 16 + 2 + 20
-    + 2 + 14 + 8
-    + (opcoesAbertas ? 6 + ALTURA_OPCOES_BANDEIRAS : 0);
+    + 2 + 14 + 8;
   return { largura, altura, larguraBandeira, alturaBandeira, espaco };
 }
 
@@ -624,7 +629,9 @@ export const ROTULO_ESTADO: Record<EstadoParticipante, string> = {
  * ser Character e voltou), preservando rodada, detentor, agindo e o
  * "já agiu" de quem já estava — nada é reiniciado.
  */
-export function adicionarParticipantes(c: Combate, tokenIds: string[]): Combate | null {
+export function adicionarParticipantes(
+  c: Combate, tokenIds: string[], chefeIds: readonly string[] = [],
+): Combate | null {
   const novos = [...new Set(tokenIds.filter((id) => typeof id === "string" && !!id))]
     .filter((id) => !participanteDe(c, id));
   if (!novos.length) return null;
@@ -637,9 +644,12 @@ export function adicionarParticipantes(c: Combate, tokenIds: string[]): Combate 
     foto.agindoId = null;
     foto.participantes = foto.participantes.map((p) => ({ ...p, agiu: false }));
   }
+  const chefes = new Set(chefeIds);
   foto.participantes = [
-    ...foto.participantes,
-    ...novos.map((tokenId) => ({ tokenId, grupo: "ameacas" as Grupo, agiu: false })),
+    ...foto.participantes.map((p) => chefes.has(p.tokenId)
+      ? { ...p, chefe: true } : p),
+    ...novos.map((tokenId) => ({ tokenId, grupo: "ameacas" as Grupo,
+      agiu: false, ...(chefes.has(tokenId) ? { chefe: true } : {}) })),
   ].slice(0, MAX_PARTICIPANTES);
   // Contagem de Ameaças é só do mestre (revisão P0 3): entrada
   // pública com o número vazava quantas ameaças entraram.
@@ -873,6 +883,70 @@ export function concluirTurno(
   if (c.agindoId !== null && c.agindoId !== tokenId) return null;
 
   const foto = fotoDe(c);
+  // Regra especial do Chefe (Beta v1.9 §5.2, relato do Mestre
+  // na v0.13.3): sempre que um PJ age, a iniciativa passa para
+  // o Chefe, independente de acertos ou falhas — o destino dos
+  // testes (§1.5) não vale contra Chefe. A marca vem do
+  // participante ou da ficha fresca (chefeId), para o combate
+  // já montado na cena também obedecer.
+  const chefe = foto.participantes.find((p) =>
+    p.grupo === "ameacas" && (p.chefe || p.tokenId === opcoesLog.chefeId));
+  if (chefe) {
+    foto.participantes = foto.participantes.map((p) =>
+      p.tokenId === chefe.tokenId ? { ...p, chefe: true } : p);
+    foto.testesTurno = null;
+    if (atual.grupo === "aliados") {
+      foto.participantes = foto.participantes.map((p) =>
+        p.tokenId === tokenId ? { ...p, agiu: true }
+          : p.tokenId === chefe.tokenId ? { ...p, agiu: false } : p);
+      foto.detentor = "ameacas";
+      foto.agindoId = chefe.tokenId;
+      const detalhe = `${nome} concluiu o turno; iniciativa com o Chefe (regra especial)`;
+      return transitar(c, foto,
+        opcoesLog.soMestre
+          ? "Turno concluído; iniciativa com o Chefe (regra especial)"
+          : detalhe,
+        folegoAntes, false,
+        opcoesLog.soMestre ? { entradaMestre: detalhe } : {});
+    }
+    if (tokenId === chefe.tokenId) {
+      // Chefe age várias vezes na rodada (exceção do §1.5):
+      // "agiu" só o segura até o próximo PJ agir. Depois dele,
+      // Aliados que faltam; sem Aliado, as outras Ameaças; sem
+      // ninguém, a rodada vira (fôlego dele é no combate.ts:
+      // +1 PA, e 2 PA no primeiro turno da rodada nova).
+      foto.participantes = foto.participantes.map((p) =>
+        p.tokenId === tokenId ? { ...p, agiu: true } : p);
+      foto.agindoId = null;
+      const faltam = foto.participantes.filter(
+        (p) => p.tokenId !== chefe.tokenId && !p.agiu);
+      if (!faltam.length) {
+        foto.rodada = Math.min(999, foto.rodada + 1);
+        foto.participantes = foto.participantes.map(
+          (p) => ({ ...p, agiu: false }));
+        foto.detentor = foto.participantes.some((p) => p.grupo === "aliados")
+          ? "aliados" : "ameacas";
+        const detalheRodada =
+          `Rodada ${foto.rodada} — Chefe concluiu o turno; iniciativa com ${rotuloGrupo(foto.detentor)}`;
+        return transitar(c, foto,
+          opcoesLog.soMestre
+            ? `Rodada ${foto.rodada} — turno concluído; iniciativa com ${rotuloGrupo(foto.detentor)}`
+            : detalheRodada,
+          folegoAntes, false,
+          opcoesLog.soMestre ? { entradaMestre: detalheRodada } : {});
+      }
+      foto.detentor = faltam.some((p) => p.grupo === "aliados")
+        ? "aliados" : "ameacas";
+      const detalhe =
+        `${nome} concluiu o turno; iniciativa com ${rotuloGrupo(foto.detentor)}`;
+      return transitar(c, foto,
+        opcoesLog.soMestre
+          ? `Turno concluído; iniciativa com ${rotuloGrupo(foto.detentor)}`
+          : detalhe,
+        folegoAntes, false,
+        opcoesLog.soMestre ? { entradaMestre: detalhe } : {});
+    }
+  }
   foto.participantes = foto.participantes.map((p) =>
     p.tokenId === tokenId ? { ...p, agiu: true } : p);
   foto.agindoId = null;
@@ -963,14 +1037,15 @@ export function podeComandar(donoId: string | null, quem: QuemComanda): boolean 
  */
 export function prepararParticipantes(
   c: Combate,
-  entradas: { tokenId: string; grupo: Grupo }[],
+  entradas: { tokenId: string; grupo: Grupo; chefe?: boolean }[],
 ): Combate | null {
   const vistos = new Set<string>();
   const participantes: Participante[] = [];
   for (const e of entradas) {
     if (!e.tokenId || vistos.has(e.tokenId) || !grupoValido(e.grupo)) continue;
     vistos.add(e.tokenId);
-    participantes.push({ tokenId: e.tokenId, grupo: e.grupo, agiu: false });
+    participantes.push({ tokenId: e.tokenId, grupo: e.grupo, agiu: false,
+      ...(e.chefe ? { chefe: true } : {}) });
     if (participantes.length >= MAX_PARTICIPANTES) break;
   }
   if (!participantes.length) return null;
@@ -978,8 +1053,13 @@ export function prepararParticipantes(
     const faltantes = participantes.filter((p) => !participanteDe(c, p.tokenId));
     if (!faltantes.length) return null;
     const foto = fotoDe(c);
-    foto.participantes = [...foto.participantes, ...faltantes]
-      .slice(0, MAX_PARTICIPANTES);
+    const chefes = new Set(participantes.filter((p) => p.chefe)
+      .map((p) => p.tokenId));
+    foto.participantes = [
+      ...foto.participantes.map((p) => chefes.has(p.tokenId)
+        ? { ...p, chefe: true } : p),
+      ...faltantes,
+    ].slice(0, MAX_PARTICIPANTES);
     const nota = corrigirDetentor(foto);
     const aliadosFaltantes =
       faltantes.filter((p) => p.grupo === "aliados").length;

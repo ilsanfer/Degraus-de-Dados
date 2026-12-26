@@ -11,6 +11,10 @@
  * ponto extra livre da criação: só o ponto de ancestralidade,
  * fora do restrito (redistribuição pode ir nele; personalizada
  * indica o restrito; evolução sem restrição).
+ * A v0.13.4 corrige a iniciativa especial do Chefe (Beta v1.9
+ * §5.2: PJ agiu, a vez vai para o Chefe; fôlego dele +1 PA, 2
+ * PA no primeiro turno da rodada, sem PA não age e passa) e põe
+ * as opções do ☰ juntas na linha superior, contidas.
  * As chaves de dados são as mesmas de sempre: a mesa não perde nada.
  */
 export const ID = "com.degraus-de-dados.recursos";
@@ -37,7 +41,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.13.3";
+export const VERSAO = "0.13.4";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no

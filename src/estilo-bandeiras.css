@@ -101,25 +101,7 @@
   -webkit-text-stroke:.6px rgba(0,0,0,.9); paint-order:stroke fill;
   text-shadow:0 0 2px rgba(0,0,0,.95), 0 0 5px rgba(0,0,0,.85),
     1px 1px 2px rgba(0,0,0,.9), -1px 1px 2px rgba(0,0,0,.9); }
-/* Opções (☰) todas em linha (v0.13.3): contadores e botões
-   numa fileira só, sem empilhar; largura do popover calculada
-   pelo conteúdo e, em tela estreita, a fileira escala via
-   --escala-opcoes em vez de cortar ou tocar nas bordas. */
-.bandeiras-opcoes { --escala-opcoes:1; width:100%; height:42px;
-  flex:0 0 auto; margin-top:6px; box-sizing:border-box;
-  overflow:hidden; background:rgba(18,18,24,.92);
-  border:1px solid rgba(255,255,255,.18); border-radius:12px;
-  padding:6px 10px; font-size:calc(11px * var(--escala-opcoes));
-  line-height:1.4; }
-.bandeiras-opcoes .botoes { display:flex; flex-wrap:nowrap;
-  align-items:center; justify-content:center; gap:5px;
-  height:100%; }
-.bandeiras-opcoes .contadores { white-space:nowrap; flex:0 0 auto; }
-.bandeiras-opcoes button { padding:calc(5px * var(--escala-opcoes))
-    calc(8px * var(--escala-opcoes));
-  border-radius:8px; white-space:nowrap; flex:0 0 auto;
-  border:1px solid rgba(255,255,255,.22); background:#2a2e38;
-  color:#f2ecff; font:inherit;
-  font-size:calc(11px * var(--escala-opcoes)); font-weight:700;
-  cursor:pointer; }
-.bandeiras-opcoes button:disabled { opacity:.45; cursor:default; }
+/* Opções (☰) na linha superior (v0.13.4): ícones contidos
+   junto dos controles, sem fileira própria larga. */
+.bandeiras-controles .contadores-icone { padding:2px 3px;
+  font-size:9.5px; line-height:1.15; opacity:.85; cursor:help; }
