@@ -56,7 +56,7 @@ describe("v0.7.0: painel resumido, recursos editáveis e log interno", () => {
   });
 
   it("bandeiras mostram PV/PM/PA/PR respeitando visibilidade", () => {
-    expect(bandeiras).toContain("podeVerRecursosBandeira(grupo, papel, ehAmeaca(token))");
+    expect(bandeiras).toContain("podeVerRecursosBandeira(grupo, papel, ehAmeaca(token),");
     expect(bandeiras).toContain("trilha pv");
     expect(bandeiras).toContain("trilha pm");
     expect(bandeiras).toContain("pips(recursos.pa, recursos.paMax)");
@@ -961,10 +961,11 @@ describe("v0.13.8: PAr vira PR; dono nos Bastidores", () => {
     expect(bandeiras).toContain("· PR ${recursos.par}/${recursos.parMax}");
   });
 
-  it("mestre atribui dono nos Bastidores; Ameaça sem dono", () => {
+  it("mestre atribui dono nos Bastidores, em tudo (v0.14.1)", () => {
     expect(painel).toContain("data-bastidor-dono=");
     expect(painel).toContain('quem.papel !== "GM" ? ""');
-    expect(painel).toContain("bastidor-dono-fixo");
+    expect(painel).not.toContain("bastidor-dono-fixo");
+    expect(painel).not.toContain("dono: mestre</span>");
     expect(painel).toContain("Jogador (fora da sala)");
     expect(painel).toContain("(r) => ({ ...r, donoId })");
     expect(css).toContain(".bastidor-dono select");

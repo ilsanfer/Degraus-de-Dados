@@ -174,7 +174,6 @@ button.iconbtn:disabled { opacity:.35; cursor:default; }
 .bastidor-dono select { max-width:118px; padding:4px; font:inherit;
   font-size:11px; color:#fff; background:rgba(20,16,36,.75);
   border:1px solid rgba(255,255,255,.22); border-radius:7px; }
-.bastidor-dono-fixo { flex:none; font-size:10px; color:#cfc3ee; }
 .bastidor-linha .retrato { width:34px; height:34px; }
 .bastidor-textos { display:flex; flex-direction:column; min-width:0; }
 .bastidor-textos .nome { font-size:13px; font-weight:700; overflow-wrap:anywhere; }

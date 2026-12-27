@@ -22,6 +22,11 @@ export interface ContextoVisibilidade {
   tipoFicha?: string | null;
   /** Grupo na iniciativa ("aliados" | "ameacas"), se participar. */
   grupo?: string | null;
+  /** Dono atribuído pelo mestre (v0.14.1) e id deste cliente:
+   *  dono explícito de Ameaça vê os indicadores dela; os demais
+   *  jogadores continuam sem ver recurso de Ameaça. */
+  donoId?: string | null;
+  euId?: string;
 }
 
 /**
@@ -37,8 +42,9 @@ export interface ContextoVisibilidade {
 export function podeVerIndicadores(ctx: ContextoVisibilidade): boolean {
   if (ctx.papel === "GM") return true;
   if (!ctx.tokenVisivel) return false;
-  if (ctx.tipoFicha === "ameaca") return false;
-  if (ctx.grupo === "ameacas") return false;
+  if (ctx.tipoFicha === "ameaca" || ctx.grupo === "ameacas") {
+    return !!ctx.donoId && ctx.donoId === ctx.euId;
+  }
   return true;
 }
 

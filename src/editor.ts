@@ -69,9 +69,9 @@ function salvar(mutacao: (atual: Recursos) => Recursos): Promise<void> {
           const atual = normalizar(item.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
           if (!podeEditar(atual, eu)) return;
           // Ameaça/oculto: jogador não edita nem lê (P0 1/5).
-          if (eu.papel !== "GM"
-              && (!item.visible
-                || tipoFichaCru(item.metadata[CHAVE_FICHA]) === "ameaca")) return;
+          if (eu.papel !== "GM" && (!item.visible
+              || (tipoFichaCru(item.metadata[CHAVE_FICHA]) === "ameaca"
+                && atual.donoId !== eu.id))) return;
           item.metadata[CHAVE_RECURSOS] = { ...normalizar(mutacao(atual)) };
         }
       });
@@ -146,16 +146,17 @@ async function desenhar() {
   // Barrinhas de Ameaça/oculto/grupo Ameaças não mostram número
   // nenhum para jogador (revisão P0 1, mesma regra dos arcos).
   const combate = normalizarCombate(metadados[CHAVE_INICIATIVA]);
+  const bruto = token.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined;
   const podeVer = podeVerIndicadores({
     papel: eu.papel, tokenVisivel: token.visible,
     tipoFicha: tipoFichaCru(token.metadata[CHAVE_FICHA]),
     grupo: participanteDe(combate, token.id)?.grupo ?? null,
+    donoId: bruto ? normalizar(bruto).donoId : null, euId: eu.id,
   });
   if (!podeVer) {
     ultimoHtml = ""; app.innerHTML = "";
     return;
   }
-  const bruto = token.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined;
   const r = normalizar(bruto);
   const editavel = podeEditar(r, eu);
 

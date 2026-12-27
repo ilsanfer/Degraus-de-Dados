@@ -39,6 +39,17 @@ describe("visibilidade dos indicadores locais por papel", () => {
       grupo: "aliados",
     })).toBe(false);
   });
+
+  it("dono atribuído vê indicadores da própria Ameaça; outro não", () => {
+    const base = { papel: "PLAYER" as const, tokenVisivel: true,
+      tipoFicha: "ameaca", grupo: "ameacas", donoId: "jogador1" };
+    expect(podeVerIndicadores({ ...base, euId: "jogador1" })).toBe(true);
+    expect(podeVerIndicadores({ ...base, euId: "outro" })).toBe(false);
+    expect(podeVerIndicadores({ ...base, donoId: null,
+      euId: "jogador1" })).toBe(false);
+    expect(podeVerIndicadores({ ...base, tokenVisivel: false,
+      euId: "jogador1" })).toBe(false);
+  });
 });
 
 describe("plano de reconciliação local", () => {

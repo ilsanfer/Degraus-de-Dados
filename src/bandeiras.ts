@@ -117,7 +117,8 @@ async function desenharUmaVez() {
     const token = tokens.get(tokenId);
     const nome = token?.name || "Token removido";
     const estado = estadoParticipante(combate, tokenId);
-    const recursos = podeVerRecursosBandeira(grupo, papel, ehAmeaca(token))
+    const recursos = podeVerRecursosBandeira(grupo, papel, ehAmeaca(token),
+      recursosDoToken(token)?.donoId === quemId && !!quemId)
       ? recursosDoToken(token) : null;
     const url = token && token.type === "IMAGE"
       ? (token as Item & { image?: { url?: string } }).image?.url

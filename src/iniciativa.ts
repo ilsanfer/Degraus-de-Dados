@@ -1115,6 +1115,11 @@ export function podeVerBandeira(
 }
 
 export function podeVerRecursosBandeira(
-  grupo: Grupo, papel: "GM" | "PLAYER", ehAmeaca: boolean): boolean {
-  return podeVerRecursos(grupo, papel) && (papel === "GM" || !ehAmeaca);
+  grupo: Grupo, papel: "GM" | "PLAYER", ehAmeaca: boolean,
+  donoExplicito = false): boolean {
+  if (papel === "GM") return true;
+  // Dono atribuído pelo mestre (v0.14.1) vê os recursos da
+  // própria Ameaça; sem atribuição, nunca para jogador.
+  if (ehAmeaca) return donoExplicito;
+  return podeVerRecursos(grupo, papel);
 }

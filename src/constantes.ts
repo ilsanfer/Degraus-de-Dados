@@ -34,7 +34,10 @@
  * a biblioteca de fichas nos Bastidores (subguias Tokens |
  * Biblioteca): grande no aparelho, importar/exportar arquivo,
  * Guardar/Carregar do Owlbear via cena, invocar como salvou,
- * Ameaça invisível, jogador só as próprias de Jogador.
+ * Ameaça invisível, jogador só as próprias de Jogador. A
+ * v0.14.1 põe o seletor Dono em tudo nos Bastidores (inclusive
+ * Ameaça): só o dono atribuído pelo mestre acessa aquela
+ * Ameaça; sem atribuição, as travas de sempre.
  * As chaves de dados são as mesmas de sempre: a mesa não perde nada.
  */
 export const ID = "com.degraus-de-dados.recursos";
@@ -61,7 +64,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.14.0";
+export const VERSAO = "0.14.1";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no

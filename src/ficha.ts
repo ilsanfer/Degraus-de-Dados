@@ -560,9 +560,10 @@ export interface QuemAcessa { id: string; papel: "GM" | "PLAYER" }
  * dele (dono nos recursos ou criador do token sem dono definido).
  * Token oculto nunca aparece para jogador, nem o próprio — oculto é
  * ferramenta do mestre, como já vale na iniciativa.
- * Ficha de AMEAÇA é só do mestre (revisão P0 5): dono/criador
- * jogador NÃO acessa, mesmo que o token já tenha sido dele —
- * recursos/talentos de ameaça não vazam por essa porta.
+ * Ficha de AMEAÇA é só do mestre (revisão P0 5), EXCETO quando
+ * o mestre atribui explicitamente um dono jogador (v0.14.1,
+ * seletor Dono em tudo): esse dono acessa SÓ aquela Ameaça.
+ * Criador sozinho não acessa; sem dono atribuído, trava igual.
  */
 export function podeAcessarFicha(
   token: { visible: boolean; createdUserId: string },
@@ -572,7 +573,7 @@ export function podeAcessarFicha(
 ): boolean {
   if (quem.papel === "GM") return true;
   if (!token.visible) return false;
-  if (tipoFicha === "ameaca") return false;
+  if (tipoFicha === "ameaca") return donoId !== null && donoId === quem.id;
   if (donoId !== null) return donoId === quem.id;
   return token.createdUserId === quem.id;
 }

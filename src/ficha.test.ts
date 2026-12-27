@@ -433,9 +433,16 @@ describe("v0.13.1: Ameaça é só do mestre; ficha tem teto", () => {
   const token = { id: "t1", createdUserId: "jogador1", visible: true };
   const jogador = { papel: "PLAYER" as const, id: "jogador1" };
   const mestre = { papel: "GM" as const, id: "gm" };
-  it("dono/criador jogador não acessa ficha de Ameaça (P0 5)", () => {
+  it("Ameaça: só dono atribuído pelo mestre acessa (P0 5 + v0.14.1)", () => {
+    // Dono explícito (seletor Dono) acessa só aquela Ameaça.
     expect(podeAcessarFicha(token, "jogador1", jogador, "ameaca"))
-      .toBe(false);
+      .toBe(true);
+    // Sem dono atribuído: criador não acessa; outro jogador também não.
+    expect(podeAcessarFicha(token, null, jogador, "ameaca")).toBe(false);
+    expect(podeAcessarFicha(token, "outro", jogador, "ameaca")).toBe(false);
+    // Oculta: nem o dono atribuído.
+    expect(podeAcessarFicha({ ...token, visible: false },
+      "jogador1", jogador, "ameaca")).toBe(false);
     expect(podeAcessarFicha(token, "jogador1", jogador, "jogador"))
       .toBe(true);
     expect(podeAcessarFicha(token, null, mestre, "ameaca")).toBe(true);

@@ -111,9 +111,9 @@ export async function editarRecursosToken(
       const atual = normalizar(
         item.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
       if (!podeEditar(atual, quem)) return;
-      if (quem.papel !== "GM"
-          && (!item.visible
-            || tipoFichaCru(item.metadata[CHAVE_FICHA]) === "ameaca")) return;
+      if (quem.papel !== "GM" && (!item.visible
+          || (tipoFichaCru(item.metadata[CHAVE_FICHA]) === "ameaca"
+            && atual.donoId !== quem.id))) return;
       item.metadata[CHAVE_RECURSOS] = normalizar(mutacao(atual));
       aplicado = true;
     }
@@ -322,15 +322,14 @@ export async function prepararCena(): Promise<Combate | null> {
     entradas.map((e) => e.tokenId), (itens) => {
       for (const item of itens) {
         const atual = recursosDoToken(item);
-        // Ameaça não tem dono jogador (revisão P0 5): limpa dono
-        // herdado de quando o token era do jogador.
+        // Dono de Ameaça só existe por atribuição explícita do
+        // mestre (v0.14.1): Preparar não limpa mais — quem o
+        // mestre atribuiu continua dono; sem atribuição, null.
         const ehAmeaca =
           tipoFichaCru(item.metadata[CHAVE_FICHA]) === "ameaca";
         if (!atual) {
           item.metadata[CHAVE_RECURSOS] = { ...PADRAO,
             donoId: ehAmeaca ? null : donos.get(item.id) ?? null };
-        } else if (ehAmeaca && atual.donoId && !mestres.has(atual.donoId)) {
-          item.metadata[CHAVE_RECURSOS] = { ...atual, donoId: null };
         } else if (!atual.donoId && donos.has(item.id)) {
           item.metadata[CHAVE_RECURSOS] = { ...atual, donoId: donos.get(item.id)! };
         }

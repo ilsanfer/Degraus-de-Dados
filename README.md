@@ -19,6 +19,19 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.14.1 — seletor Dono em tudo
+
+Nos Bastidores/Tokens, toda linha tem o mesmo seletor **Dono**
+para o mestre — inclusive Ameaça com ficha (antes mostrava só
+“dono: mestre” em texto). Atribuir um jogador como dono de uma
+Ameaça dá acesso **só àquela** Ameaça (ficha, recursos,
+barrinhas/arcos, bandeira e comando), como decisão explícita
+do mestre; sem dono atribuído, as travas de sempre valem
+(criador sozinho não acessa, outros jogadores não veem
+recursos, oculta nem o dono vê). Criação/invocação de Ameaça
+continua nascendo sem dono. Retorno preservado:
+`manifest-0.14.0.json`.
+
 ## v0.14.0 — biblioteca de fichas nos Bastidores
 
 Bastidores ganha subguias **Tokens** (o que já estava, agora com

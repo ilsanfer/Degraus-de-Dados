@@ -346,7 +346,9 @@ function podeComandarToken(
 ): boolean {
   if (!token) return false;
   if (quem.papel === "GM") return true;
-  if (soMestreDoToken(token)) return false;
+  if (!token.visible) return false;
+  // Ameaça: só o dono atribuído explicitamente pelo mestre
+  // comanda (v0.14.1); sem dono, ninguém além do mestre.
   return podeComandar(donoIdDoToken(token), quem);
 }
 
@@ -452,6 +454,7 @@ const cacheLimitesToken = new Map<
 /** Papel do jogador em cache (varredura P2): player.onChange já é
  *  ouvido; getRole a cada reconciliação era ida-e-volta à toa. */
 let papelJogadorCache: "GM" | "PLAYER" | null = null;
+let idJogadorCache: string | null = null;
 
 /** Cache da impressão de itens deste contexto (varredura P1). */
 const cacheImpressaoFundo = criarCacheImpressao();
@@ -470,6 +473,9 @@ async function reconciliarUmaVez() {
   if (papelJogadorCache === null) {
     papelJogadorCache =
       (await OBR.player.getRole()) === "GM" ? "GM" : "PLAYER";
+  }
+  if (idJogadorCache === null) {
+    idJogadorCache = await OBR.player.getId().catch(() => null);
   }
   const papel = papelJogadorCache;
   const ehMestre = papel === "GM";
@@ -548,6 +554,7 @@ async function reconciliarUmaVez() {
       tokenVisivel: i.visible,
       tipoFicha: tipoFichaCru(i.metadata[CHAVE_FICHA]),
       grupo: participante?.grupo ?? null,
+      donoId: donoIdDoToken(i), euId: idJogadorCache ?? undefined,
     });
   });
   // Limites em paralelo, com cache por token (v0.11.0 + v0.11.3):
@@ -944,6 +951,7 @@ async function abrirEditorInterno(token: Item) {
     tipoFicha: tipoFichaCru(token.metadata[CHAVE_FICHA]),
     grupo: combate
       ? participanteDe(combate, token.id)?.grupo ?? null : null,
+    donoId: donoIdDoToken(token), euId: quem.id,
   });
   if (!podeVer) { await fecharEditorInterno(); return; }
   tokenEditorAtual = token;
@@ -2034,6 +2042,7 @@ OBR.onReady(() => {
     if (jogador.role !== ultimoPapelJogador) {
       ultimoPapelJogador = jogador.role;
       papelJogadorCache = jogador.role === "GM" ? "GM" : "PLAYER";
+      idJogadorCache = jogador.id;
       ultimaChaveSincroniaFoco = null;
       // v0.12.0: visibilidade dos indicadores locais é por
       // papel; virar GM/jogador redesenha o conjunto local.

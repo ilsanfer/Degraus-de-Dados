@@ -433,8 +433,10 @@ describe("v0.5.0: preparar, fôlego, log e visibilidade", () => {
     // Ameaça oculta de fato: nem bandeira, nome ou contagem.
     expect(podeVerBandeira(false, "PLAYER")).toBe(false);
     expect(podeVerBandeira(false, "GM")).toBe(true);
-    // Recursos exatos de Ameaça: nunca para jogador.
+    // Recursos exatos de Ameaça: só dono atribuído pelo mestre.
     expect(podeVerRecursosBandeira("ameacas", "PLAYER", true)).toBe(false);
+    expect(podeVerRecursosBandeira("ameacas", "PLAYER", true, true)).toBe(true);
+    expect(podeVerRecursosBandeira("aliados", "PLAYER", true, true)).toBe(true);
     expect(podeVerRecursosBandeira("aliados", "PLAYER", true)).toBe(false);
     expect(podeVerRecursosBandeira("aliados", "PLAYER", false)).toBe(true);
     expect(podeVerRecursosBandeira("ameacas", "GM", true)).toBe(true);

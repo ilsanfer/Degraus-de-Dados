@@ -742,9 +742,7 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
             }</span>` : ""}</div></div>
           ${talentosHtml(ficha, editavel)}`
         : subguiaFicha === "personagem"
-        ? (quem.papel === "GM" && ficha.tipo === "ameaca"
-          ? `<p class="ficha-dica">Ameaça: só o mestre acessa (sem dono).</p>`
-          : quem.papel === "GM" ? `
+        ? (quem.papel === "GM" ? `
           <label class="ficha-rotulo">Dono da ficha (quem detém e edita)</label>
           <select class="ficha-campo" id="ficha-dono">
             <option value="" ${!recursos.donoId ? "selected" : ""}>Mestre</option>
@@ -1615,14 +1613,12 @@ function desenharBastidores(
       const recursos = recursosDoToken(t);
       const participante = participanteDe(combate, t.id);
       const dono = donoIdDoToken(t);
-      // Dono do token/ficha (v0.13.8): o mestre atribui aqui nos
-      // Bastidores, entre os jogadores da sala — a ficha segue o
-      // dono (mesmo donoId dos recursos que a subguia Personagem
-      // edita). Ameaça não tem dono (só o mestre acessa, P0 5).
-      // Dono fora da sala ganha opção própria para não se perder.
+      // Dono do token/ficha (v0.13.8; em tudo na v0.14.1): o
+      // mestre atribui aqui nos Bastidores, entre os jogadores
+      // da sala — inclusive Ameaça, que só o dono atribuído
+      // acessa além do mestre. Dono fora da sala ganha opção
+      // própria para não se perder.
       const seletorDono = quem.papel !== "GM" ? ""
-        : ficha?.tipo === "ameaca"
-        ? `<span class="bastidor-dono-fixo">dono: mestre</span>`
         : `<label class="bastidor-dono">Dono
             <select data-bastidor-dono="${t.id}"
               data-dono-atual="${escapar(dono ?? "")}"
@@ -1721,10 +1717,10 @@ function ligarBastidores(
   if (subguiaBastidores === "biblioteca") {
     ligarBiblioteca(secao, tokens, quem, selecao);
   }
-  // Atribuir dono (v0.13.8): só o mestre, só jogador da sala (ou
-  // manter o dono atual fora da sala); grava no donoId dos
-  // recursos — a ficha segue o dono, sem ficha criada o dono já
-  // nasce atribuído. Ameaça não tem seletor (só mestre acessa).
+  // Atribuir dono (v0.13.8; Ameaça também na v0.14.1): só o
+  // mestre, só jogador da sala (ou manter o dono atual fora da
+  // sala); grava no donoId dos recursos — a ficha segue o dono,
+  // sem ficha criada o dono já nasce atribuído.
   if (quem.papel !== "GM") return;
   secao.querySelectorAll<HTMLSelectElement>("[data-bastidor-dono]")
     .forEach((sel) => sel.addEventListener("change", async () => {
