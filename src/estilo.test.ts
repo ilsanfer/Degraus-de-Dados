@@ -970,3 +970,30 @@ describe("v0.13.8: PAr vira PR; dono nos Bastidores", () => {
     expect(css).toContain(".bastidor-dono select");
   });
 });
+
+describe("v0.14.0: biblioteca de fichas nos Bastidores", () => {
+  it("subguias Tokens | Biblioteca; lista só ao abrir a subguia", () => {
+    expect(painel).toContain('data-bastidor-subguia="tokens"');
+    expect(painel).toContain('data-bastidor-subguia="biblioteca"');
+    expect(painel).toContain('subguiaBastidores === "biblioteca"');
+    expect(painel).toContain("entradasBiblioteca: EntradaBiblioteca[] | null = null");
+    expect(css).toContain(".bib-subguias");
+  });
+
+  it("criar ficha, salvar selecionado, invocar/editar/apagar", () => {
+    for (const trecho of [
+      "data-bastidor-criar=", "Salvar ficha do token selecionado",
+      "data-bib-invocar=", "data-bib-editar-abrir=", "data-bib-apagar=",
+      "data-bib-salvar-substituir", "data-bib-salvar-copia",
+      "prepararInvocacao(", "OBR.scene.items.addItems",
+    ]) expect(painel).toContain(trecho);
+  });
+
+  it("arquivo importar/exportar e Owlbear guardar/carregar", () => {
+    for (const trecho of [
+      "data-bib-importar", "data-bib-exportar",
+      "OBR.assets.uploadScenes", "OBR.assets.downloadScenes",
+      "Biblioteca Degraus", "multiple hidden",
+    ]) expect(painel).toContain(trecho);
+  });
+});

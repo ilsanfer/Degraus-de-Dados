@@ -1,7 +1,8 @@
-import OBR, { type Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildImage, isImage, type Item } from "@owlbear-rodeo/sdk";
 import "./estilo.css";
 import {
-  CANAL_UI, CHAVE_INDICADOR, CHAVE_INICIATIVA,
+  CANAL_UI, CHAVE_FICHA, CHAVE_INDICADOR, CHAVE_INICIATIVA,
+  CHAVE_RECURSOS,
 } from "./constantes";
 import {
   criarCacheImpressao, criarDesenhoCoalescido, impressaoGrupo,
@@ -9,8 +10,16 @@ import {
 } from "./reconciliacao";
 import {
   PADRAO, ajustar, aplicarEntrada, clicarPip, deveIgnorarRedesenho, fracao,
+  normalizar as normalizarRecursos,
   type Recursos, type Recurso,
 } from "./recursos";
+import {
+  filtrarBiblioteca, gravarBibliotecaLocal, lerArquivoBiblioteca,
+  lerBibliotecaLocal, mesclarBiblioteca, normalizarEntrada,
+  podeVerEntrada, prepararInvocacao, salvarEntrada,
+  serializarBiblioteca,
+  type EntradaBiblioteca, type FiltroBiblioteca,
+} from "./biblioteca";
 import {
   participanteDe, recursoCustoTeste, rotuloGrupo, type Combate,
 } from "./iniciativa";
@@ -28,7 +37,7 @@ import {
   MAX_EQUIPAMENTOS, MAX_NOTAS, MAX_TALENTOS, MAX_TEXTO_CURTO,
   MAX_TEXTO_LONGO, atributoRestritoCriacao, atributosCriacaoValidos,
   atributosParesAte,
-  cdAtributo, criacaoPermitidaParaPapel, fichaDaCriacao,
+  cdAtributo, compactarFicha, criacaoPermitidaParaPapel, fichaDaCriacao,
   nivelParAoSubir, novoId, podeAcessarFicha,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   tokenDadosSeguindoSelecao, tokenFichaSeguindoSelecao,
@@ -185,6 +194,17 @@ type Quem = { id: string; papel: "GM" | "PLAYER" };
 let subguiaFicha: "jogo" | "personagem" | "itens" | "notas" = "jogo";
 let mensagemFicha = "";
 let buscaBastidores = "";
+/** Bastidores (v0.14.0): subguias Tokens | Biblioteca. A lista
+ *  da biblioteca só é lida/montada ao abrir a subguia dela
+ *  (performance): `entradasBiblioteca` null = ainda não lida. */
+let subguiaBastidores: "tokens" | "biblioteca" = "tokens";
+let entradasBiblioteca: EntradaBiblioteca[] | null = null;
+let buscaBiblioteca = "";
+let filtroBiblioteca: FiltroBiblioteca = "tudo";
+let mensagemBiblioteca = "";
+let editandoBibliotecaId: string | null = null;
+let apagandoBibliotecaId: string | null = null;
+let salvarPendenteBiblioteca: EntradaBiblioteca | null = null;
 /**
  * Rolador nativo (v0.13.0): resultado nasce local e
  * pronto; os dados 3D rolam sobre a mesa (modal do fundo, física
@@ -1338,11 +1358,253 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
   });
 }
 
+/* ================= Biblioteca de fichas (v0.14.0) ================= */
+
+function armazenamentoLocal() {
+  try { return window.localStorage; } catch { return null; }
+}
+function garantirBiblioteca(): EntradaBiblioteca[] {
+  if (entradasBiblioteca === null) {
+    entradasBiblioteca = lerBibliotecaLocal(armazenamentoLocal());
+  }
+  return entradasBiblioteca;
+}
+function persistirBiblioteca(): boolean {
+  const ok = gravarBibliotecaLocal(
+    armazenamentoLocal(), entradasBiblioteca ?? []);
+  if (!ok) {
+    mensagemBiblioteca =
+      "Não deu para guardar no aparelho (armazenamento cheio ou bloqueado). "
+      + "Exporte o arquivo para não perder.";
+  }
+  return ok;
+}
+function redesenharBastidores() {
+  ultimoHtmlBastidores = "";
+  desenhar();
+}
+
+function entradaDoToken(token: Item, quem: Quem): EntradaBiblioteca | null {
+  const ficha = fichaDoToken(token);
+  if (!ficha) return null;
+  const recursos = recursosDoToken(token) ?? { ...PADRAO };
+  return normalizarEntrada({
+    id: novoId("biblioteca"),
+    nome: token.name || "Token",
+    ficha,
+    recursos: {
+      ...recursos,
+      donoId: ficha.tipo === "ameaca" ? null
+        : quem.papel === "PLAYER" ? quem.id : recursos.donoId,
+    },
+    imagem: isImage(token) ? token.image : null,
+    grade: isImage(token) ? token.grid : null,
+    escala: token.scale,
+    rotacao: token.rotation,
+  });
+}
+
+function entradaDoItemCena(item: Item): EntradaBiblioteca | null {
+  return normalizarEntrada({
+    id: novoId("biblioteca"),
+    nome: item.name || "Token",
+    ficha: item.metadata[CHAVE_FICHA],
+    recursos: item.metadata[CHAVE_RECURSOS],
+    imagem: isImage(item) ? item.image : null,
+    grade: isImage(item) ? item.grid : null,
+    escala: item.scale,
+    rotacao: item.rotation,
+  });
+}
+
+const IMAGEM_PADRAO_BIBLIOTECA = {
+  url: "https://ilsanfer.github.io/Degraus-de-Dados/icon.png",
+  mime: "image/png", width: 200, height: 200,
+};
+
+function itemDaEntrada(
+  entrada: EntradaBiblioteca,
+  nome: string,
+  ficha: Ficha,
+  recursos: Recursos,
+  visivel: boolean,
+  posicao: { x: number; y: number },
+): Item {
+  const construtor = buildImage(
+    entrada.imagem ?? IMAGEM_PADRAO_BIBLIOTECA,
+    entrada.grade ?? { dpi: 200, offset: { x: 0, y: 0 } },
+  )
+    .name(nome)
+    .layer("CHARACTER")
+    .position(posicao)
+    .scale(entrada.escala)
+    .rotation(entrada.rotacao)
+    .visible(visivel);
+  const item = construtor.build();
+  item.metadata[CHAVE_FICHA] = compactarFicha(
+    { ...ficha, tokenId: item.id });
+  item.metadata[CHAVE_RECURSOS] = normalizarRecursos(recursos);
+  return item;
+}
+
+function retratoEntrada(entrada: EntradaBiblioteca) {
+  return entrada.imagem
+    ? `<img class="retrato" src="${escapar(entrada.imagem.url)}" alt="" loading="lazy" decoding="async" />`
+    : `<span class="retrato retrato-letra">${escapar(entrada.nome.slice(0, 1).toUpperCase())}</span>`;
+}
+
+function editorBibliotecaHtml(entrada: EntradaBiblioteca) {
+  const f = entrada.ficha;
+  const r = entrada.recursos;
+  const numero = (id: string, rotulo: string, valor: number,
+    min: number, max: number) => `
+    <label class="bib-campo">${rotulo}
+      <input type="number" data-bib-editar="${id}" value="${valor}"
+        min="${min}" max="${max}" /></label>`;
+  return `<div class="ficha-cartao bib-editor">
+    <div class="linha-espaco"><strong>Editar guardada</strong>
+      <span class="chip">${f.tipo === "jogador" ? "Jogador"
+        : `Ameaça · ${ROTULO_CATEGORIA[f.categoria ?? "comum"]}`}</span></div>
+    <p class="ficha-dica">Editar a guardada não mexe nos tokens já em cena.
+      Talentos, equipamentos e notas ficam como estão — ajuste-os
+      invocando, editando na ficha e salvando de novo.</p>
+    <label class="ficha-rotulo">Nome</label>
+    <input class="ficha-campo" data-bib-editar="nome"
+      maxlength="${MAX_TEXTO_CURTO}" value="${escapar(entrada.nome)}" />
+    <div class="bib-grade">
+      ${numero("nivel", "N", f.nivel, 1, 12)}
+      ${numero("xp", "XP", f.xp, 0, 999)}
+      ${numero("exaustao", "Exaustão", f.exaustao, 0, 99)}
+      ${ATRIBUTOS.map((a) =>
+        numero(`atributo-${a}`, a, f.atributos[a], -1, 4)).join("")}
+    </div>
+    ${(["ancestralidade", "origem", "profissao"] as const).map((id) => `
+      <label class="ficha-rotulo">${id === "ancestralidade" ? "Ancestralidade"
+        : id === "origem" ? "Origem" : "Profissão"}</label>
+      <input class="ficha-campo" data-bib-editar="${id}"
+        maxlength="${MAX_TEXTO_CURTO}" value="${escapar(f[id])}" />`).join("")}
+    <div class="bib-grade">
+      ${numero("pv", "PV", r.pv, 0, 999)}${numero("pvMax", "PV máx.", r.pvMax, 1, 999)}
+      ${numero("pm", "PM", r.pm, 0, 999)}${numero("pmMax", "PM máx.", r.pmMax, 1, 999)}
+      ${numero("pa", "PA", r.pa, 0, 999)}${numero("paMax", "PA máx.", r.paMax, 0, 999)}
+      ${numero("par", "PR", r.par, 0, 999)}${numero("parMax", "PR máx.", r.parMax, 0, 999)}
+    </div>
+    <div class="ficha-acoes">
+      <button class="controle" data-bib-editar-cancelar>Cancelar</button>
+      <button class="controle principal" data-bib-editar-salvar="${entrada.id}">Salvar guardada</button>
+    </div>
+  </div>`;
+}
+
+function bibliotecaHtml(
+  tokens: Map<string, Item>, quem: Quem, selecao: string[] | undefined,
+): string {
+  const entradas = garantirBiblioteca();
+  const visiveis = filtrarBiblioteca(
+    entradas, quem, buscaBiblioteca, filtroBiblioteca);
+  const selecionado = selecao?.length === 1
+    ? tokens.get(selecao[0]) : undefined;
+  const podeSalvar = !!selecionado
+    && tokensAcessiveis(tokens, quem).some((t) => t.id === selecionado.id)
+    && !!fichaDoToken(selecionado);
+  const filtros: [FiltroBiblioteca, string][] = [
+    ["tudo", "Tudo"], ["jogadores", "Jogadores"],
+    ["ameacas", "Ameaças"], ["chefes", "Chefes"],
+  ];
+  const lista = visiveis.map((e) => {
+    const f = e.ficha;
+    const r = e.recursos;
+    return `<div class="bastidor-linha bib-linha">
+      ${retratoEntrada(e)}
+      <span class="bastidor-textos">
+        <span class="nome">${escapar(e.nome)}</span>
+        <span class="sub">${f.tipo === "jogador" ? "Jogador"
+          : `Ameaça · ${ROTULO_CATEGORIA[f.categoria ?? "comum"]}`} · N ${f.nivel}
+          · PV ${r.pv}/${r.pvMax} · PM ${r.pm}/${r.pmMax}
+          · PA ${r.pa}/${r.paMax} · PR ${r.par}/${r.parMax}</span>
+      </span>
+      <span class="bib-acoes">
+        <button class="controle principal" data-bib-invocar="${e.id}">Invocar</button>
+        <button class="controle" data-bib-editar-abrir="${e.id}">Editar</button>
+        ${apagandoBibliotecaId === e.id
+          ? `<button class="controle bib-apagar" data-bib-apagar-confirmar="${e.id}">Apagar mesmo</button>
+             <button class="controle" data-bib-apagar-cancelar>Não</button>`
+          : `<button class="controle" data-bib-apagar="${e.id}">Apagar</button>`}
+      </span>
+    </div>${editandoBibliotecaId === e.id ? editorBibliotecaHtml(e) : ""}`;
+  }).join("");
+  return `
+    <button class="controle principal bib-largo" data-bib-salvar-selecionado
+      ${podeSalvar ? "" : "disabled"}>
+      Salvar ficha do token selecionado</button>
+    ${podeSalvar ? "" : `<p class="ficha-dica">Selecione um token com ficha
+      na mesa para salvar aqui.</p>`}
+    ${salvarPendenteBiblioteca ? `<div class="ficha-cartao">
+      <p class="ficha-dica">Já existe “${escapar(salvarPendenteBiblioteca.nome)}”
+        na biblioteca. Substituir a guardada ou salvar nova cópia?</p>
+      <div class="ficha-acoes">
+        <button class="controle" data-bib-salvar-cancelar>Cancelar</button>
+        <button class="controle" data-bib-salvar-copia>Nova cópia</button>
+        <button class="controle principal" data-bib-salvar-substituir>Substituir</button>
+      </div></div>` : ""}
+    <input class="ficha-campo" id="busca-biblioteca" placeholder="Buscar na biblioteca…"
+      maxlength="${MAX_TEXTO_CURTO}"
+      value="${escapar(buscaBiblioteca)}" autocomplete="off" />
+    <div class="subguias bib-filtros">${filtros.map(([id, nome]) =>
+      `<button data-bib-filtro="${id}"
+        class="${filtroBiblioteca === id ? "on" : ""}">${nome}</button>`).join("")}
+    </div>
+    <div class="bib-ferramentas">
+      <button class="controle" data-bib-importar>Importar arquivo(s)</button>
+      <button class="controle" data-bib-exportar>Exportar arquivo</button>
+      <button class="controle" data-bib-owlbear-guardar>Guardar no Owlbear</button>
+      <button class="controle" data-bib-owlbear-carregar>Carregar do Owlbear</button>
+      <input type="file" id="bib-arquivos" accept=".json,application/json"
+        multiple hidden />
+    </div>
+    <p class="ficha-dica">${visiveis.length} de ${entradas.length} ficha(s)
+      neste aparelho. Importe várias bibliotecas para montar um bestiário;
+      invocar aparece como salvou${quem.papel === "GM"
+        ? "; Ameaça surge invisível" : ""}.</p>
+    ${mensagemBiblioteca
+      ? `<div class="mensagem">${escapar(mensagemBiblioteca)}</div>` : ""}
+    <div id="lista-biblioteca">${lista
+      || `<p class="vazio grande">Nenhuma ficha aqui ainda. Salve a do
+        token selecionado, importe um arquivo ou carregue do Owlbear.</p>`}</div>`;
+}
+
 function desenharBastidores(
   tokens: Map<string, Item>, quem: Quem, combate: Combate,
   jogadores: { id: string; name: string; role: string }[],
+  selecao?: string[],
 ) {
   const secao = containerGuia("bastidores");
+  const cabecalho = `<div class="subguias bib-subguias">
+    <button data-bastidor-subguia="tokens"
+      class="${subguiaBastidores === "tokens" ? "on" : ""}">Tokens</button>
+    <button data-bastidor-subguia="biblioteca"
+      class="${subguiaBastidores === "biblioteca" ? "on" : ""}">Biblioteca</button>
+  </div>`;
+  if (subguiaBastidores === "biblioteca") {
+    // Só aqui a biblioteca é lida/montada (performance).
+    const html = `<div class="bastidores">${cabecalho}${
+      bibliotecaHtml(tokens, quem, selecao)}</div>`;
+    if (html === ultimoHtmlBastidores) return;
+    ultimoHtmlBastidores = html;
+    const ativo = document.activeElement as HTMLInputElement | null;
+    const focoBusca = ativo?.id === "busca-biblioteca"
+      ? ativo.selectionStart : null;
+    const rolagem = secao.scrollTop;
+    secao.innerHTML = html;
+    secao.scrollTop = rolagem;
+    ligarBastidores(secao, tokens, quem, jogadores, selecao);
+    if (focoBusca !== null) {
+      const busca = secao.querySelector<HTMLInputElement>("#busca-biblioteca");
+      busca?.focus();
+      busca?.setSelectionRange(focoBusca, focoBusca);
+    }
+    return;
+  }
   const acessiveis = tokensAcessiveis(tokens, quem);
   const nomes = new Map(jogadores.map((j) => [j.id, j.name]));
   const lista = acessiveis
@@ -1379,17 +1641,19 @@ function desenharBastidores(
           <span class="nome">${escapar(t.name || "Token")}</span>
           <span class="sub">${ficha
             ? `${ficha.tipo === "jogador" ? "Jogador" : `Ameaça · ${ROTULO_CATEGORIA[ficha.categoria ?? "comum"]}`} · N ${ficha.nivel}`
-            : "Sem ficha — clique para criar"}
+            : "Sem ficha"}
           ${participante ? ` · ${rotuloGrupo(participante.grupo)}` : ""}
           ${quem.papel === "GM" ? "" : dono ? ` · dono: ${escapar(nomes.get(dono) ?? "jogador")}` : " · dono: mestre"}
           ${t.visible ? "" : " · oculto"}</span>
           ${recursos ? `<span class="sub">PV ${recursos.pv}/${recursos.pvMax} · PM ${recursos.pm}/${recursos.pmMax} · PA ${recursos.pa}/${recursos.paMax} · PR ${recursos.par}/${recursos.parMax}</span>` : ""}
         </span>
         </button>
+        ${ficha ? "" : `<button class="controle principal"
+          data-bastidor-criar="${t.id}">Criar ficha</button>`}
         ${seletorDono}
       </div>`;
     }).join("");
-  const html = `<div class="bastidores">
+  const html = `<div class="bastidores">${cabecalho}
     <input class="ficha-campo" id="busca-bastidores" placeholder="Buscar token…"
       maxlength="${MAX_TEXTO_CURTO}"
       value="${escapar(buscaBastidores)}" autocomplete="off" />
@@ -1407,7 +1671,7 @@ function desenharBastidores(
       && listaExistente) {
     listaExistente.innerHTML = lista
       || `<p class="vazio grande">Nenhum token acessível.</p>`;
-    ligarBastidores(secao, quem, jogadores);
+    ligarBastidores(secao, tokens, quem, jogadores, selecao);
     return;
   }
   const rolagem = secao.scrollTop;
@@ -1422,22 +1686,41 @@ function desenharBastidores(
       // ramo com foco na busca só troca a lista, sem roubá-lo.
       desenhar();
     });
-  ligarBastidores(secao, quem, jogadores);
+  ligarBastidores(secao, tokens, quem, jogadores, selecao);
 }
 
 function ligarBastidores(
-  secao: HTMLElement, quem: Quem,
+  secao: HTMLElement,
+  tokens: Map<string, Item>,
+  quem: Quem,
   jogadores: { id: string; name: string; role: string }[],
+  selecao?: string[],
 ) {
-  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-token]").forEach((b) =>
-    b.addEventListener("click", () => {
-      tokenFichaId = b.dataset.bastidorToken!;
-      criacao = null; subida = null; mensagemFicha = "";
-      guiaAtual = "ficha";
-      mostrarGuia();
-      ultimaAlturaPedida = 0;
-      redesenharFichaForcado();
+  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-subguia]")
+    .forEach((b) => b.addEventListener("click", () => {
+      subguiaBastidores = b.dataset.bastidorSubguia as typeof subguiaBastidores;
+      mensagemBiblioteca = "";
+      redesenharBastidores();
     }));
+  const abrirFicha = (tokenId: string) => {
+    tokenFichaId = tokenId;
+    criacao = null; subida = null; mensagemFicha = "";
+    guiaAtual = "ficha";
+    mostrarGuia();
+    ultimaAlturaPedida = 0;
+    redesenharFichaForcado();
+  };
+  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-token]")
+    .forEach((b) => b.addEventListener("click", () =>
+      abrirFicha(b.dataset.bastidorToken!)));
+  // Criar ficha para token sem ficha anexada (v0.14.0): abre a
+  // criação guiada daquele token na guia Ficha.
+  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-criar]")
+    .forEach((b) => b.addEventListener("click", () =>
+      abrirFicha(b.dataset.bastidorCriar!)));
+  if (subguiaBastidores === "biblioteca") {
+    ligarBiblioteca(secao, tokens, quem, selecao);
+  }
   // Atribuir dono (v0.13.8): só o mestre, só jogador da sala (ou
   // manter o dono atual fora da sala); grava no donoId dos
   // recursos — a ficha segue o dono, sem ficha criada o dono já
@@ -1456,6 +1739,281 @@ function ligarBastidores(
       ultimoHtmlBastidores = "";
       desenhar();
     }));
+}
+
+function ligarBiblioteca(
+  secao: HTMLElement,
+  tokens: Map<string, Item>,
+  quem: Quem,
+  selecao?: string[],
+) {
+  const on = (seletor: string, fn: (el: HTMLElement) => void) =>
+    secao.querySelectorAll<HTMLElement>(seletor)
+      .forEach((el) => el.addEventListener("click", () => fn(el)));
+
+  secao.querySelector<HTMLInputElement>("#busca-biblioteca")
+    ?.addEventListener("input", (e) => {
+      buscaBiblioteca = (e.target as HTMLInputElement).value;
+      redesenharBastidores();
+    });
+  on("[data-bib-filtro]", (el) => {
+    filtroBiblioteca = el.dataset.bibFiltro as FiltroBiblioteca;
+    redesenharBastidores();
+  });
+
+  on("[data-bib-salvar-selecionado]", () => {
+    const token = selecao?.length === 1 ? tokens.get(selecao[0]) : undefined;
+    if (!token || !tokensAcessiveis(tokens, quem)
+      .some((t) => t.id === token.id)) return;
+    const entrada = entradaDoToken(token, quem);
+    if (!entrada) return;
+    const existente = garantirBiblioteca().find((e) =>
+      podeVerEntrada(e, quem)
+      && e.nome.trim().toLowerCase() === entrada.nome.trim().toLowerCase());
+    if (existente) {
+      salvarPendenteBiblioteca = entrada;
+      mensagemBiblioteca = "";
+    } else {
+      entradasBiblioteca = salvarEntrada(garantirBiblioteca(), entrada);
+      if (persistirBiblioteca()) {
+        mensagemBiblioteca = `“${entrada.nome}” guardada na biblioteca.`;
+      }
+    }
+    redesenharBastidores();
+  });
+  on("[data-bib-salvar-substituir]", () => {
+    const pendente = salvarPendenteBiblioteca;
+    if (!pendente) return;
+    const existente = garantirBiblioteca().find((e) =>
+      podeVerEntrada(e, quem)
+      && e.nome.trim().toLowerCase() === pendente.nome.trim().toLowerCase());
+    entradasBiblioteca = salvarEntrada(
+      garantirBiblioteca(), pendente, existente?.id);
+    salvarPendenteBiblioteca = null;
+    if (persistirBiblioteca()) {
+      mensagemBiblioteca = `“${pendente.nome}” substituída na biblioteca.`;
+    }
+    redesenharBastidores();
+  });
+  on("[data-bib-salvar-copia]", () => {
+    const pendente = salvarPendenteBiblioteca;
+    if (!pendente) return;
+    entradasBiblioteca = salvarEntrada(garantirBiblioteca(), pendente);
+    salvarPendenteBiblioteca = null;
+    if (persistirBiblioteca()) {
+      mensagemBiblioteca = `Nova cópia de “${pendente.nome}” guardada.`;
+    }
+    redesenharBastidores();
+  });
+  on("[data-bib-salvar-cancelar]", () => {
+    salvarPendenteBiblioteca = null;
+    redesenharBastidores();
+  });
+
+  on("[data-bib-invocar]", async (el) => {
+    const entrada = garantirBiblioteca()
+      .find((e) => e.id === el.dataset.bibInvocar);
+    if (!entrada) return;
+    const invocacao = prepararInvocacao(
+      entrada, [...tokens.values()].map((t) => t.name || ""), quem);
+    if (!invocacao) {
+      mensagemBiblioteca = "Você só invoca as suas fichas de Jogador.";
+      redesenharBastidores();
+      return;
+    }
+    try {
+      const [largura, altura] = await Promise.all([
+        OBR.viewport.getWidth(), OBR.viewport.getHeight(),
+      ]);
+      const centro = await OBR.viewport.inverseTransformPoint(
+        { x: largura / 2, y: altura / 2 });
+      const item = itemDaEntrada(entrada, invocacao.nome,
+        invocacao.ficha, invocacao.recursos, invocacao.visivel, centro);
+      await OBR.scene.items.addItems([item]);
+      await OBR.player.select([item.id], true).catch(() => undefined);
+      mensagemBiblioteca = invocacao.visivel
+        ? `“${invocacao.nome}” invocada no centro da vista, como salvou.`
+        : `“${invocacao.nome}” invocada invisível, como salvou.`;
+    } catch {
+      mensagemBiblioteca = "Não deu para invocar nesta cena.";
+    }
+    redesenharBastidores();
+  });
+
+  on("[data-bib-editar-abrir]", (el) => {
+    editandoBibliotecaId = el.dataset.bibEditarAbrir!;
+    apagandoBibliotecaId = null;
+    redesenharBastidores();
+  });
+  on("[data-bib-editar-cancelar]", () => {
+    editandoBibliotecaId = null;
+    redesenharBastidores();
+  });
+  on("[data-bib-editar-salvar]", (el) => {
+    const entrada = garantirBiblioteca()
+      .find((e) => e.id === el.dataset.bibEditarSalvar);
+    if (!entrada || !podeVerEntrada(entrada, quem)) return;
+    const campo = (id: string) =>
+      secao.querySelector<HTMLInputElement>(
+        `[data-bib-editar="${id}"]`)?.value ?? "";
+    const numeroCampo = (id: string, atual: number) => {
+      const n = Number(campo(id));
+      return Number.isFinite(n) ? n : atual;
+    };
+    const editada = normalizarEntrada({
+      ...entrada,
+      nome: campo("nome").trim() || entrada.nome,
+      ficha: {
+        ...entrada.ficha,
+        nivel: numeroCampo("nivel", entrada.ficha.nivel),
+        xp: numeroCampo("xp", entrada.ficha.xp),
+        exaustao: numeroCampo("exaustao", entrada.ficha.exaustao),
+        ancestralidade: campo("ancestralidade"),
+        origem: campo("origem"),
+        profissao: campo("profissao"),
+        atributos: Object.fromEntries(ATRIBUTOS.map((a) =>
+          [a, numeroCampo(`atributo-${a}`, entrada.ficha.atributos[a])])),
+      },
+      recursos: {
+        ...entrada.recursos,
+        pv: numeroCampo("pv", entrada.recursos.pv),
+        pvMax: numeroCampo("pvMax", entrada.recursos.pvMax),
+        pm: numeroCampo("pm", entrada.recursos.pm),
+        pmMax: numeroCampo("pmMax", entrada.recursos.pmMax),
+        pa: numeroCampo("pa", entrada.recursos.pa),
+        paMax: numeroCampo("paMax", entrada.recursos.paMax),
+        par: numeroCampo("par", entrada.recursos.par),
+        parMax: numeroCampo("parMax", entrada.recursos.parMax),
+        donoId: entrada.ficha.tipo === "ameaca" ? null
+          : quem.papel === "PLAYER" ? quem.id : entrada.recursos.donoId,
+      },
+    });
+    if (!editada) return;
+    entradasBiblioteca = salvarEntrada(
+      garantirBiblioteca(), editada, entrada.id);
+    editandoBibliotecaId = null;
+    if (persistirBiblioteca()) {
+      mensagemBiblioteca = `“${editada.nome}” atualizada na biblioteca.`;
+    }
+    redesenharBastidores();
+  });
+
+  on("[data-bib-apagar]", (el) => {
+    apagandoBibliotecaId = el.dataset.bibApagar!;
+    redesenharBastidores();
+  });
+  on("[data-bib-apagar-cancelar]", () => {
+    apagandoBibliotecaId = null;
+    redesenharBastidores();
+  });
+  on("[data-bib-apagar-confirmar]", (el) => {
+    const entrada = garantirBiblioteca()
+      .find((e) => e.id === el.dataset.bibApagarConfirmar);
+    if (!entrada || !podeVerEntrada(entrada, quem)) return;
+    entradasBiblioteca = garantirBiblioteca()
+      .filter((e) => e.id !== entrada.id);
+    apagandoBibliotecaId = null;
+    if (editandoBibliotecaId === entrada.id) editandoBibliotecaId = null;
+    if (persistirBiblioteca()) {
+      mensagemBiblioteca = `“${entrada.nome}” apagada da biblioteca.`;
+    }
+    redesenharBastidores();
+  });
+
+  const arquivos = secao.querySelector<HTMLInputElement>("#bib-arquivos");
+  on("[data-bib-importar]", () => arquivos?.click());
+  arquivos?.addEventListener("change", async () => {
+    const listaArquivos = [...(arquivos.files ?? [])];
+    if (!listaArquivos.length) return;
+    let adicionadas = 0;
+    let repetidas = 0;
+    let recusadas = 0;
+    for (const arquivo of listaArquivos) {
+      if (arquivo.size > 20 * 1024 * 1024) { recusadas += 1; continue; }
+      const lidas = lerArquivoBiblioteca(await arquivo.text());
+      const permitidas = lidas.filter((e) => podeVerEntrada(e, quem));
+      recusadas += lidas.length - permitidas.length;
+      const resultado = mesclarBiblioteca(garantirBiblioteca(), permitidas);
+      entradasBiblioteca = resultado.entradas;
+      adicionadas += resultado.adicionadas;
+      repetidas += resultado.repetidas;
+    }
+    if (persistirBiblioteca()) {
+      mensagemBiblioteca = `Importação: ${adicionadas} ficha(s) nova(s)`
+        + (repetidas ? `, ${repetidas} repetida(s)` : "")
+        + (recusadas ? `, ${recusadas} recusada(s)` : "") + ".";
+    }
+    redesenharBastidores();
+  });
+  on("[data-bib-exportar]", () => {
+    const visiveis = filtrarBiblioteca(
+      garantirBiblioteca(), quem, "", "tudo");
+    const blob = new Blob([serializarBiblioteca(visiveis)],
+      { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "degraus-de-dados-biblioteca.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    mensagemBiblioteca =
+      `Arquivo exportado com ${visiveis.length} ficha(s).`;
+    redesenharBastidores();
+  });
+
+  on("[data-bib-owlbear-guardar]", async () => {
+    const visiveis = filtrarBiblioteca(
+      garantirBiblioteca(), quem, "", "tudo");
+    if (!visiveis.length) {
+      mensagemBiblioteca = "Biblioteca vazia: nada para guardar no Owlbear.";
+      redesenharBastidores();
+      return;
+    }
+    try {
+      const itens = visiveis.map((entrada, i) => itemDaEntrada(
+        entrada, entrada.nome, entrada.ficha, entrada.recursos, true,
+        { x: (i % 5) * 300, y: Math.floor(i / 5) * 300 }));
+      await OBR.assets.uploadScenes([{
+        name: "Biblioteca Degraus",
+        grid: { dpi: 150,
+          style: { lineType: "SOLID" as const, lineOpacity: 0.4,
+            lineColor: "LIGHT", lineWidth: 1 },
+          type: "SQUARE" as const, measurement: "CHEBYSHEV" as const,
+          scale: "5ft" },
+        fog: { filled: false, style: { color: "#000" } },
+        items: itens,
+      }]);
+      mensagemBiblioteca =
+        `Biblioteca guardada no Owlbear (${visiveis.length} ficha(s)). `
+        + "Guardar de novo gera cena nova: apague a antiga no drive.";
+    } catch {
+      mensagemBiblioteca = "Não deu para guardar no Owlbear.";
+    }
+    redesenharBastidores();
+  });
+  on("[data-bib-owlbear-carregar]", async () => {
+    try {
+      const cenas = await OBR.assets.downloadScenes(
+        false, "Biblioteca Degraus");
+      if (!cenas.length) {
+        mensagemBiblioteca = "Nenhuma cena escolhida.";
+      } else {
+        const lidas = cenas[0].items
+          .map(entradaDoItemCena)
+          .filter((e): e is EntradaBiblioteca => !!e);
+        const permitidas = lidas.filter((e) => podeVerEntrada(e, quem));
+        const resultado = mesclarBiblioteca(garantirBiblioteca(), permitidas);
+        entradasBiblioteca = resultado.entradas;
+        if (persistirBiblioteca()) {
+          mensagemBiblioteca = `Do Owlbear: ${resultado.adicionadas} `
+            + `ficha(s) nova(s), ${resultado.repetidas} repetida(s).`;
+        }
+      }
+    } catch {
+      mensagemBiblioteca = "Não deu para carregar do Owlbear.";
+    }
+    redesenharBastidores();
+  });
 }
 
 /**
@@ -1654,7 +2212,7 @@ async function desenharUmaVez() {
   // aberta (e vice-versa via subguias) — esconder/colapsar não
   // economiza nada se o DOM já foi montado; não montar, sim.
   if (guiaAtual === "ficha") desenharFicha(tokens, quem, selecao, jogadores);
-  if (guiaAtual === "bastidores") desenharBastidores(tokens, quem, combate, jogadores);
+  if (guiaAtual === "bastidores") desenharBastidores(tokens, quem, combate, jogadores, selecao);
   if (guiaAtual === "dados") desenharDados(tokens, quem, selecao, combate);
   // Medir altura força layout (desliga overflow, mede, restaura —
   // com a rolagem guardada, v0.10.2): só quando o HTML da guia
@@ -1772,6 +2330,8 @@ OBR.onReady(() => {
       cacheImpressaoPainel.limpar();
       // Cena nova: estado da cena anterior não vaza (P0 8/P1 22).
       criacao = null; subida = null; mensagemFicha = "";
+      mensagemBiblioteca = ""; editandoBibliotecaId = null;
+      apagandoBibliotecaId = null; salvarPendenteBiblioteca = null;
       ultimoHtmlFicha = ""; ultimoHtmlBastidores = "";
       ultimoHtmlDados = ""; tokenDadosAtual = null;
       menuDados = null; menuDadosTokenId = null;

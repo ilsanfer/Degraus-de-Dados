@@ -19,6 +19,34 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.14.0 — biblioteca de fichas nos Bastidores
+
+Bastidores ganha subguias **Tokens** (o que já estava, agora com
+botão **Criar ficha** para token sem ficha anexada) e
+**Biblioteca**. A biblioteca é grande e mora no aparelho
+(localStorage, lida/montada só ao abrir a subguia), com busca e
+filtros Tudo/Jogadores/Ameaças/Chefes, **Salvar ficha do token
+selecionado** (mesmo nome pergunta substituir ou nova cópia),
+**Invocar / Editar / Apagar** e cópias numeradas ao invocar.
+**Importar arquivo(s)** aceita várias bibliotecas montando um
+bestiário (idênticas não duplicam); **Exportar arquivo** baixa o
+JSON. **Guardar/Carregar do Owlbear** usa uma cena no drive da
+conta via `OBR.assets` (protótipo confirmou que a ficha nos
+metadados sobrevive à ida e volta); guardar de novo gera cena
+nova, para limpar a antiga no drive. Invocado aparece **como
+salvou** (recursos guardados, não cheios), no centro da vista;
+**Ameaça surge invisível** e sem dono; jogador só vê, salva,
+importa e invoca as próprias fichas de Jogador. Editar a
+guardada não mexe nos tokens em cena. Retorno preservado:
+`manifest-0.13.9.json`.
+
+## v0.13.9 — menu de contexto do token removido
+
+Menu obsoleto removido inteiro (Adicionar à iniciativa, Passar,
+Opções, Abrir ficha, Recursos): as funções vivem melhores na
+roda de bandeiras, no painel e nas barrinhas. Retorno
+preservado: `manifest-0.13.8.json`.
+
 ## v0.13.8 — PR (Pontos de Reação) e dono nos Bastidores
 
 Atualização da v1.10 do sistema, na ordem do Mestre: PAr

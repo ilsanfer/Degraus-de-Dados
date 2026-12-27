@@ -259,3 +259,27 @@ textarea.ficha-campo.notas { min-height:56px; }
 .chip-desvantagem { background: #6e2434; color: #fff; }
 .chip-vantagem button, .chip-desvantagem button { background: transparent; border: 0; color: #fff;
   cursor: pointer; font-weight: 800; }
+
+/* Biblioteca de fichas (v0.14.0): subguias Tokens | Biblioteca
+   nos Bastidores, lista só montada ao abrir a subguia. */
+.bib-subguias { grid-template-columns:1fr 1fr; margin-top:0; }
+.bib-filtros { grid-template-columns:repeat(4,1fr); }
+.bib-largo { width:100%; min-height:32px; }
+.bib-ferramentas { display:grid; grid-template-columns:1fr 1fr;
+  gap:6px; margin-top:8px; }
+.bib-ferramentas .controle { min-height:30px; }
+.bib-linha { flex-wrap:wrap; }
+.bib-linha .retrato { width:34px; height:34px; flex:none; }
+.bib-linha .bastidor-textos { flex:1; }
+.bib-acoes { display:flex; gap:5px; flex-wrap:wrap; }
+.bib-acoes .controle { padding:5px 9px; }
+.bib-apagar { background:rgba(180,40,60,.55); }
+.bib-editor { margin-bottom:8px; }
+.bib-grade { display:grid; grid-template-columns:repeat(4,1fr);
+  gap:6px; margin-top:8px; }
+.bib-campo { display:flex; flex-direction:column; gap:2px;
+  font-size:10px; color:#cfc3ee; min-width:0; }
+.bib-campo input { width:100%; box-sizing:border-box; padding:5px 4px;
+  font:inherit; font-size:12px; color:#fff; text-align:center;
+  background:rgba(20,16,36,.55);
+  border:1px solid rgba(255,255,255,.22); border-radius:7px; }
