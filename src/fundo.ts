@@ -7,7 +7,7 @@ import {
   CHAVE_FICHA, CHAVE_INDICADOR, CHAVE_INDICADOR_LOCAL,
   CHAVE_INDICADOR_LOCAL_PROTO,
   CHAVE_INDICADOR_LOCAL_PROTO_ROLADOR,
-  CHAVE_INICIATIVA, CHAVE_RECURSOS, ID, LARGURA_BARRA_ACOES,
+  CHAVE_INICIATIVA, CHAVE_RECURSOS, LARGURA_BARRA_ACOES,
   LARGURA_BARRA_RECURSO, LARGURA_PAINEL, LARGURA_PAINEL_FICHA,
   FOLGA_INFERIOR_LOG, LARGURA_LOG, MODAL_MESA, MODAL_POPUP_ROLAGEM,
   POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_BALAO, POPOVER_BANDEIRAS, POPOVER_LOG, POPOVER_PAINEL,
@@ -25,7 +25,7 @@ import {
   segmentosArcosAcoes, PADRAO, type Recursos, aplicarDanoPv,
   consumirCustoTeste } from "./recursos";
 import {
-  adicionarParticipantes, agindoEfetivo,
+  agindoEfetivo,
   chaveSincroniaFoco,
   devePreservarFocoPainel, focoRecenteValido,
   encerrarCombate, esgotouPaPar, geometriaChevronIniciativa,
@@ -645,8 +645,7 @@ async function reconciliarUmaVez() {
   if (adicionar.length) await OBR.scene.local.addItems(adicionar);
 }
 
-// O embed do menu de contexto só aparece no clique direito / menu "…";
-// selecionar com clique simples não o abre. Para o editor abrir junto ao
+// Para o editor abrir junto ao
 // token ao selecionar, ouvimos a seleção e abrimos TRÊS popovers
 // ancorados nas posições de tela do token, conversando com o desenho dos
 // indicadores: PV no topo, PM na base e PA/PR como pips na borda
@@ -936,7 +935,7 @@ async function fecharEditorInterno() {
 async function abrirEditorInterno(token: Item) {
   // Portão de privacidade (revisão P0 1): barrinha de Ameaça/
   // oculto/grupo Ameaças não abre para jogador — nem pela
-  // seleção, nem pelo menu de contexto, nem ao reposicionar.
+  // seleção, nem ao reposicionar.
   const [quem, combate] = await Promise.all([
     quemAtual(), lerCombate().catch(() => null),
   ]);
@@ -1046,18 +1045,6 @@ function enfileirarSelecao(selecao: string[] | undefined) {
   }).catch(() => undefined);
 }
 
-async function concluirPeloMenu(token: Item) {
-  const quem = await quemAtual();
-  if (!podeComandarToken(token, quem)) {
-    await OBR.notification.show("Só o dono do token ou o mestre comanda este turno.", "WARNING");
-    return;
-  }
-  const novo = await concluirComFolego(token.id, undefined, token.name || "Token");
-  if (!novo) {
-    await OBR.notification.show(
-      "Este token não pode concluir o turno agora (sem iniciativa ou já agiu).", "WARNING");
-  }
-}
 
 /* Popup condensado de rolagem (0.0.8): modal centralizado sobre
  * todos os menus. Abrir fecha os outros menus de quem rola
@@ -2008,9 +1995,7 @@ OBR.onReady(() => {
     .catch(() => undefined);
   // Listeners PRIMEIRO (revisão P0 10): nada de await sequencial
   // antes de registrar — uma rejeição não mata o plugin em
-  // silêncio. Log/bandeiras/menus/reconciliação vão em paralelo,
-  // com allSettled e catch individual no fim.
-  const menusContexto: Promise<unknown>[] = [];
+  // silêncio. Log/bandeiras/reconciliação vão em paralelo.
   void abrirLogFlutuante().catch(() => undefined);
   void abrirBandeiras().catch(() => undefined);
   // Sem evento de redimensionar janela na API: a âncora do log é
@@ -2038,86 +2023,10 @@ OBR.onReady(() => {
     // Rolagem de outro cliente: só mostra, não retransmite.
     void mostrarRolagemNaMesa(evento.data as RolagemMesa | null, false);
   });
-  // Menu nativo do Owlbear: adicionar seleção à iniciativa (mestre),
-  // passar/perder do token selecionado e ☰ opções do plugin.
-  menusContexto.push(OBR.contextMenu.create({
-    id: `${ID}/iniciativa-adicionar`,
-    icons: [{
-      icon: "/Degraus-de-Dados/icon.svg",
-      label: "Adicionar à iniciativa",
-      filter: { roles: ["GM"], every: [{ key: "layer", value: "CHARACTER" }] },
-    }],
-    onClick: (contexto) => enfileirarUI(async () => {
-      const ids = contexto.items.filter((i) => i.layer === "CHARACTER").map((i) => i.id);
-      const antes = await lerCombate();
-      const chefeIds = contexto.items.filter((i) => {
-        const ficha = i.metadata[CHAVE_FICHA] as
-          { tipo?: unknown; categoria?: unknown } | undefined;
-        return ficha?.tipo === "ameaca" && ficha.categoria === "chefe";
-      }).map((i) => i.id);
-      const novo = await atualizarCombate(
-        (atual) => adicionarParticipantes(atual, ids, chefeIds));
-      if (novo) {
-        const entraram = novo.participantes.length - antes.participantes.length;
-        await OBR.notification.show(
-          `${entraram} token(s) entraram como Ameaças. Mova os personagens para Aliados nas opções das bandeiras.`,
-          "SUCCESS");
-      } else {
-        await OBR.notification.show("Estes tokens já estão na iniciativa.", "INFO");
-      }
-      await abrirPainelInterno();
-    }),
-  }));
-  // Botão único Passar (0.0.8): o destino vem dos testes do
-  // turno; passar/perder analógicos ficaram obsoletos.
-  menusContexto.push(OBR.contextMenu.create({
-    id: `${ID}/iniciativa-passar`,
-    icons: [{
-      icon: "/Degraus-de-Dados/icon.svg",
-      label: "Passar",
-      filter: { max: 1, every: [{ key: "layer", value: "CHARACTER" }] },
-    }],
-    onClick: async (contexto) => {
-      const token = contexto.items.find((i) => i.layer === "CHARACTER");
-      if (token) await concluirPeloMenu(token);
-    },
-  }));
-  menusContexto.push(OBR.contextMenu.create({
-    id: `${ID}/opcoes`,
-    icons: [{
-      icon: "/Degraus-de-Dados/icon.svg",
-      label: "☰ Opções do plugin",
-      filter: { every: [{ key: "layer", value: "CHARACTER" }] },
-    }],
-    onClick: () => enfileirarUI(abrirPainelInterno),
-  }));
-  menusContexto.push(OBR.contextMenu.create({
-    id: `${ID}/ficha-abrir`,
-    icons: [{
-      icon: "/Degraus-de-Dados/icon.svg",
-      label: "Abrir ficha",
-      filter: { max: 1, every: [{ key: "layer", value: "CHARACTER" }] },
-    }],
-    // Cada token tem sua ficha: abre o painel já na guia Ficha dele
-    // (criação guiada se ainda não tiver ficha).
-    onClick: (contexto) => enfileirarUI(async () => {
-      const token = contexto.items.find((i) => i.layer === "CHARACTER");
-      if (token) await abrirPainelInterno({ guia: "ficha", token: token.id });
-    }),
-  }));
-  menusContexto.push(OBR.contextMenu.create({
-    id: `${ID}/editor`,
-    icons: [{
-      icon: "/Degraus-de-Dados/icon.svg",
-      label: "Recursos (PV/PM/PA/PR)",
-      filter: { every: [{ key: "layer", value: "CHARACTER" }] },
-    }],
-    // Sem embed: clicar no item abre as mesmas três barrinhas junto ao token.
-    onClick: (contexto) => enfileirarUI(async () => {
-      const token = contexto.items.find((i) => i.layer === "CHARACTER");
-      if (token) await abrirEditorInterno(token);
-    }),
-  }));
+  // v0.13.9: menu de contexto do token removido por decisão do
+  // Mestre — tudo obsoleto. Iniciativa/Passar/opções vivem na roda
+  // de bandeiras, ficha no painel (segue o token selecionado) e
+  // recursos nas barrinhas ao selecionar.
   let ultimoPapelJogador: string | null = null;
   OBR.player.onChange((jogador) => {
     // Papel mudou (GM <-> jogador): quem pode comandar muda sem
@@ -2562,14 +2471,6 @@ OBR.onReady(() => {
     void abrirLogFlutuante();
     void abrirBandeiras();
     reconciliar();
-  });
-  // Inicialização em paralelo, sem bloquear os listeners acima.
-  void Promise.allSettled(menusContexto).then((resultados) => {
-    for (const r of resultados) {
-      if (r.status === "rejected") {
-        console.error("Degraus: item de menu não criou", r.reason);
-      }
-    }
   });
   lerCombate().then((c) => aoMudarCombate(c)).catch(() => undefined);
 });

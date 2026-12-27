@@ -138,8 +138,14 @@ describe("guias Ficha | Bastidores | Dados (iniciativa nas bandeiras)", () => {
     expect(fundo).toContain("OBR.popover.setWidth(idPainelAtual,");
     expect(css).toContain(".guia-conteudo[hidden] { display:none; }");
   });
-  it("abrir ficha pelo menu do token; token na ficha só imagem", () => {
-    expect(fundo).toContain('label: "Abrir ficha"');
+  it("sem menu de contexto do token (v0.13.9); token na ficha só imagem", () => {
+    // Mestre removeu as opções obsoletas: iniciativa/Passar/opções
+    // na roda, ficha no painel, recursos nas barrinhas.
+    expect(fundo).not.toContain("contextMenu");
+    for (const rotulo of ["Adicionar à iniciativa", "Abrir ficha",
+      "Opções do plugin", "Recursos (PV/PM/PA/PR)"]) {
+      expect(fundo).not.toContain(rotulo);
+    }
     expect(painel).toContain('class="ficha-token"');
     expect(css).not.toMatch(/\.ficha-token \{[^}]*border:3px/);
   });
@@ -344,7 +350,8 @@ describe("v0.11.2: rolagem sem esperas em fila", () => {
     expect(bandeiras).toContain('botao("passar", "Passar ▶"');
     expect(bandeiras).not.toContain("perder");
     expect(fundo).not.toContain("Perder iniciativa");
-    expect(fundo).toContain('label: "Passar"');
+    // v0.13.9: Passar só na roda de bandeiras, sem menu do token.
+    expect(bandeiras).toContain('botao("passar", "Passar ▶"');
     expect(fundo).toContain("esgotouPaPar(antes, recursos)");
     expect(fundo).toContain("passarSeEsgotou");
   });
@@ -889,7 +896,6 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
   it("reset de cena e listeners primeiro (P0 8/10)", () => {
     expect(fundo).toContain("function resetarEstadoCena()");
     expect(fundo).toContain("resetarEstadoCena();");
-    expect(fundo).toContain("Promise.allSettled(menusContexto)");
     expect(fundo).toContain("if (fundoIniciado) return;");
   });
   it("mesa validada com geração; ficha com teto na UI (P0 9/12, P1 19)", () => {
@@ -953,7 +959,6 @@ describe("v0.13.8: PAr vira PR; dono nos Bastidores", () => {
     expect(painel).toContain('pips("par", r.par, r.parMax, "PR")');
     expect(popup).toContain('"PA" | "PR"');
     expect(bandeiras).toContain("· PR ${recursos.par}/${recursos.parMax}");
-    expect(fundo).toContain('"Recursos (PV/PM/PA/PR)"');
   });
 
   it("mestre atribui dono nos Bastidores; Ameaça sem dono", () => {

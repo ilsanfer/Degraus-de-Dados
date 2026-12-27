@@ -73,7 +73,7 @@ const cacheImpressaoPainel = criarCacheImpressao();
 document.body.classList.add("painel-plugin");
 
 // Estado visual vem na URL quando o fundo reabre o popover (levantar
-// camada, abrir ficha pelo menu do token): reabrir não pode perder
+// camada, ficha do token selecionado): reabrir não pode perder
 // guia nem token da ficha.
 const parametrosPainel = new URLSearchParams(location.search);
 type Guia = "ficha" | "bastidores" | "dados";

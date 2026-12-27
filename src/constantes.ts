@@ -22,12 +22,15 @@
  * acessível e com ficha, o menu completo de rolagem pelo token
  * (tipos, custo, iniciativa e privacidade dele); sem token, a
  * rolagem avulsa continua como antes.
- * A v0.13.8 põe esse menu NA guia Dados (capturas do Mestre):
+ * A v0.13.7 põe esse menu NA guia Dados (capturas do Mestre):
  * com token selecionado, a guia é o menu completo — tipos,
  * atributo escolhido no Teste, CD editável (−/+, digitar,
  * padrão 9, também no popup e no teste de macro) — rolando
  * direto dela; sem token, avulsa como antes. Menu
  * compartilhado popup/guia (src/menu-rolagem.ts).
+ * A v0.13.8 troca PAr por PR na interface e põe seletor de dono
+ * nos Bastidores. A v0.13.9 remove o menu de contexto do token
+ * (obsoleto: roda/painel/barrinhas cobrem tudo).
  * As chaves de dados são as mesmas de sempre: a mesa não perde nada.
  */
 export const ID = "com.degraus-de-dados.recursos";
@@ -54,7 +57,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.13.8";
+export const VERSAO = "0.13.9";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
