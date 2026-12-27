@@ -71,7 +71,7 @@ describe("criação: cálculos", () => {
     expect(cdAtributo(2)).toBe(11);
     expect(cdAtributo(-1)).toBe(8);
   });
-  it("PA/PAr por categoria, chefe sem PAr", () => {
+  it("PA/PR por categoria, chefe sem PR", () => {
     expect(acoesPorCategoria("jogador", null)).toEqual({ pa: 2, par: 1 });
     expect(acoesPorCategoria("ameaca", "comum")).toEqual({ pa: 2, par: 1 });
     expect(acoesPorCategoria("ameaca", "elite")).toEqual({ pa: 3, par: 1 });
@@ -83,7 +83,7 @@ describe("criação: cálculos", () => {
       pontosPv: 0, pontosPm: 0, kit: null,
     }, { pv: 0, pm: 0 }, null);
     expect(chefe.parMax).toBe(0);
-    // Fôlego não devolve PAr a quem não tem PAr próprio.
+    // Fôlego não devolve PR a quem não tem PR próprio.
     expect(restaurarFolego({ ...chefe, pa: 0 }).par).toBe(0);
     expect(segmentosArcosAcoes(chefe).some((s) => s.recurso === "par")).toBe(false);
     expect(normalizar({ parMax: 0 }).parMax).toBe(0);

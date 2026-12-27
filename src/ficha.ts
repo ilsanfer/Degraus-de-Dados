@@ -3,7 +3,7 @@ import { normalizar, type Recursos } from "./recursos";
 /**
  * Etapa 3 — ficha (lógica pura).
  *
- * A ficha mora nos metadados do token (CHAVE_FICHA), mas PV/PM/PA/PAr
+ * A ficha mora nos metadados do token (CHAVE_FICHA), mas PV/PM/PA/PR
  * NÃO moram nela: continuam na fonte única dos recursos do token
  * (CHAVE_RECURSOS), que token, iniciativa e ficha leem/escrevem.
  * Criação e subida de N seguem a Beta v1.9 (fornecida pelo Mestre
@@ -388,7 +388,7 @@ export const pvBase = (a: Atributos) => 15 + Math.max(0, a.FOR, a.DES);
 export const pmBase = (a: Atributos) => 8 + Math.max(0, a.INT, a.VON);
 export const cdAtributo = (valor: number) => 9 + valor;
 
-/** PA/PAr por tipo/categoria (Beta v1.9, 1.4 e 5.2). */
+/** PA/PR por tipo/categoria (Beta v1.9, 1.4 e 5.2). */
 export function acoesPorCategoria(
   tipo: TipoFicha, categoria: CategoriaAmeaca | null,
 ): { pa: number; par: number } {

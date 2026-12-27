@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ESTILO_ARCO_RECURSO, PADRAO, ajustar, aplicarDanoPv, aplicarEntrada, clicarPip, consumirCustoTeste, fracao, normalizar, podeEditar, recursosDosMetadados } from "./recursos";
 
 describe("cálculo ao digitar no número", () => {
-  it("padrão é 15 PV, 8 PM, 2 PA, 1 PAr", () => {
+  it("padrão é 15 PV, 8 PM, 2 PA, 1 PR", () => {
     expect(PADRAO).toMatchObject({ pv: 15, pvMax: 15, pm: 8, pmMax: 8, pa: 2, par: 1 });
   });
   it("-3 tira 3 do PV", () => expect(aplicarEntrada(PADRAO, "pv", "-3")?.pv).toBe(12));
@@ -71,7 +71,7 @@ import {
   raioRodaIndicativa,
 } from "./recursos";
 describe("v0.10.0: círculo inteiro = 100% (35/35/20/10)", () => {
-  it("PV 35%, PM 35%, PA 20%, PAr 10% somam 360°, colados sem sobra", () => {
+  it("PV 35%, PM 35%, PA 20%, PR 10% somam 360°, colados sem sobra", () => {
     const extensao = (s: { inicio: number; fim: number }) => s.fim - s.inicio;
     expect(extensao(SETOR_ARCO_PV)).toBe(126);
     expect(extensao(SETOR_ARCO_PM)).toBe(126);
@@ -80,7 +80,7 @@ describe("v0.10.0: círculo inteiro = 100% (35/35/20/10)", () => {
     expect(extensao(SETOR_ARCO_PV) + extensao(SETOR_ARCO_PM)
       + extensao(SETOR_ARCO_PA) + extensao(SETOR_ARCO_PAR)).toBe(360);
     // Um pedaço colado no outro, na ordem do desenho aprovado
-    // (0° = direita, horário): PA -54..18, PAr 18..54, PM 54..180,
+    // (0° = direita, horário): PA -54..18, PR 18..54, PM 54..180,
     // PV 180..306 (= -54, fechando o círculo).
     expect(SETOR_ARCO_PA).toEqual({ inicio: -54, fim: 18 });
     expect(SETOR_ARCO_PAR.inicio).toBe(SETOR_ARCO_PA.fim);
@@ -142,8 +142,8 @@ describe("auditoria v0.3.6: metadado corrompido não quebra nem explode", () => 
 });
 
 import { segmentosArcosAcoes } from "./recursos";
-describe("v0.10.0: PA 20% cortado em 2, PAr 10%, à direita", () => {
-  it("padrão: 2 arcos laranja de PA e 1 verde de PAr, à direita", () => {
+describe("v0.10.0: PA 20% cortado em 2, PR 10%, à direita", () => {
+  it("padrão: 2 arcos laranja de PA e 1 verde de PR, à direita", () => {
     const segs = segmentosArcosAcoes(PADRAO);
     expect(segs).toHaveLength(3);
     expect(segs.filter((x) => x.recurso === "pa")).toHaveLength(2);
@@ -155,7 +155,7 @@ describe("v0.10.0: PA 20% cortado em 2, PAr 10%, à direita", () => {
       expect(seg.aceso).toBe(true);
     }
     // PA à direita em cima (-54..18) cortado em 2 (10% cada do
-    // setor); PAr à direita embaixo (18..54).
+    // setor); PR à direita embaixo (18..54).
     expect(segs[0].inicio).toBe(SETOR_ARCO_PA.inicio);
     expect(segs[1].fim).toBe(SETOR_ARCO_PA.fim);
     // v0.10.1: corte VISÍVEL entre os 2 PA (com 3° ele sumia e

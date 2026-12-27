@@ -128,7 +128,7 @@ async function desenharUmaVez() {
     ).join("");
     const tituloRecursos = recursos
       ? `PV ${recursos.pv}/${recursos.pvMax} · PM ${recursos.pm}/${recursos.pmMax}`
-        + ` · PA ${recursos.pa}/${recursos.paMax} · PAr ${recursos.par}/${recursos.parMax}`
+        + ` · PA ${recursos.pa}/${recursos.paMax} · PR ${recursos.par}/${recursos.parMax}`
       : nome;
     return `<button class="bandeira ${grupo} estado-${estado}`
       + `${estado === "agindo" ? " agindo" : ""}`
@@ -162,7 +162,7 @@ async function desenharUmaVez() {
     ? botao("voltar", "↩", ehMestre && combate.pilha.length > 0,
         "Voltar turno: desfaz a última transição")
       + botao("passar", "Passar ▶", podePassar,
-        "Encerra o turno: os testes do turno decidem o grupo e o fôlego recupera PA/PAr",
+        "Encerra o turno: os testes do turno decidem o grupo e o fôlego recupera PA/PR",
         "principal")
       + botao("reiniciar", "⟳",
         ehMestre && combate.participantes.length > 0,

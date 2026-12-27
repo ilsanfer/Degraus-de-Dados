@@ -20,7 +20,7 @@ button.controle.principal { background:rgba(91,62,168,.65); border-color:rgba(16
 .vazio { font-size:11.5px; color:#cfc3ee; padding:2px 4px; }
 .vazio.grande { font-size:11.5px; line-height:1.45; padding:6px 4px; }
 /* Recursos editáveis na ficha: PV/PM com trilha e número,
-   PA/PAr como pips. */
+   PA/PR como pips. */
 .mini-recurso { display:grid; grid-template-columns:20px 16px minmax(0,1fr) 16px;
   align-items:center; gap:3px; min-width:0; }
 button.mini-passo { width:16px; height:16px; padding:0; cursor:pointer;
@@ -111,7 +111,7 @@ textarea.ficha-campo { resize:vertical; min-height:34px; }
   background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:6px; }
 .ficha-recursos { display:grid; gap:4px; margin-top:8px; }
 .ficha-recursos .mini-recurso { grid-template-columns:24px 18px minmax(0,1fr) 18px; }
-/* PA e PAr em linha, lado a lado (0.0.25): sem isto os
+/* PA e PR em linha, lado a lado (0.0.25): sem isto os
    .mini-pips (flex) empilhavam um embaixo do outro. */
 .linha-pips { display:flex; align-items:center; gap:14px; }
 .ficha-atributos { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-top:8px; }
@@ -160,11 +160,21 @@ button.iconbtn:disabled { opacity:.35; cursor:default; }
 .riqueza-linha select { font:inherit; font-size:12px; color:#fff;
   background:rgba(20,16,36,.7); border:1px solid rgba(255,255,255,.22);
   border-radius:8px; padding:5px 6px; }
-.bastidor-linha { display:flex; gap:8px; align-items:center; width:100%; text-align:left;
-  padding:6px; margin-top:4px; cursor:pointer; color:#fff;
+.bastidor-linha { display:flex; gap:8px; align-items:center; width:100%;
+  box-sizing:border-box; text-align:left;
+  padding:6px; margin-top:4px; color:#fff;
   background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.14);
   border-radius:10px; font:inherit; }
 .bastidor-linha:hover { background:rgba(255,255,255,.10); }
+.bastidor-abrir { display:flex; gap:8px; align-items:center; flex:1;
+  min-width:0; padding:0; cursor:pointer; color:#fff; text-align:left;
+  background:transparent; border:0; font:inherit; }
+.bastidor-dono { flex:none; display:flex; flex-direction:column; gap:2px;
+  font-size:10px; color:#cfc3ee; }
+.bastidor-dono select { max-width:118px; padding:4px; font:inherit;
+  font-size:11px; color:#fff; background:rgba(20,16,36,.75);
+  border:1px solid rgba(255,255,255,.22); border-radius:7px; }
+.bastidor-dono-fixo { flex:none; font-size:10px; color:#cfc3ee; }
 .bastidor-linha .retrato { width:34px; height:34px; }
 .bastidor-textos { display:flex; flex-direction:column; min-width:0; }
 .bastidor-textos .nome { font-size:13px; font-weight:700; overflow-wrap:anywhere; }

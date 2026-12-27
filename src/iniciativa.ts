@@ -7,7 +7,7 @@
  * Os testes do turno decidem o destino (PDF Beta v1.9 §1.5):
  * todos bem-sucedidos (ou nenhum teste) mantém a iniciativa no
  * grupo; pelo menos uma falha entrega ao outro. Botão único
- * "Passar" encerra o turno quando ainda há PA/PAr; PA e PAr
+ * "Passar" encerra o turno quando ainda há PA/PR; PA e PR
  * esgotados passam automaticamente (fundo.ts).
  */
 
@@ -26,7 +26,7 @@ export interface Participante {
   chefe?: boolean;
 }
 
-/** PA/PAr de antes do fôlego, para o voltar turno desfazer a recuperação. */
+/** PA/PR de antes do fôlego, para o voltar turno desfazer a recuperação. */
 export interface FolegoAntes { tokenId: string; pa: number; par: number; }
 
 /** Testes já rolados no turno atual (0.0.8): é o que decide para
@@ -842,8 +842,8 @@ export function noProprioTurno(c: Combate, tokenId: string): boolean {
 }
 
 /** Custo do Teste de Dificuldade (0.0.12): no próprio turno
- *  consome 1 PA; fora dele consome primeiro 1 PAr e, sem PAr,
- *  1 PA (resolve o Chefe, sem PAr próprio). Sem nenhum dos
+ *  consome 1 PA; fora dele consome primeiro 1 PR e, sem PR,
+ *  1 PA (resolve o Chefe, sem PR próprio). Sem nenhum dos
  *  dois fora do turno — ou sem PA no turno — retorna null:
  *  o popup avisa e não rola. */
 export function recursoCustoTeste(
@@ -854,7 +854,7 @@ export function recursoCustoTeste(
   return saldos.pa > 0 ? "pa" : null;
 }
 
-/** PA e PAr esgotados agora (transição, não estado herdado):
+/** PA e PR esgotados agora (transição, não estado herdado):
  *  é o gatilho da passagem automática do turno. */
 export function esgotouPaPar(
   antes: { pa: number; par: number }, depois: { pa: number; par: number },
@@ -863,7 +863,7 @@ export function esgotouPaPar(
 }
 
 /**
- * Concluir o turno (botão Passar ou esgotamento de PA/PAr): o
+ * Concluir o turno (botão Passar ou esgotamento de PA/PR): o
  * destino vem dos testes do turno; sem testes, mesmo grupo.
  * Se era o último da rodada, a rodada vira sozinha e o detentor
  * da nova rodada segue o mesmo destino. Grupo desejado sem

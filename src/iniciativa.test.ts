@@ -374,14 +374,14 @@ describe("v0.5.0: preparar, fôlego, log e visibilidade", () => {
     expect(prepararParticipantes(COMBATE_VAZIO, [])).toBeNull();
   });
 
-  it("fôlego recupera PA/PAr cheios sem tocar PV/PM", () => {
+  it("fôlego recupera PA/PR cheios sem tocar PV/PM", () => {
     const gasto = { ...PADRAO, pv: 7, pm: 3, pa: 0, par: 0 };
     expect(restaurarFolego(gasto)).toEqual({ ...gasto, pa: 2, par: 1 });
     const maior = { ...PADRAO, pa: 1, paMax: 3, par: 0, parMax: 2 };
     expect(restaurarFolego(maior)).toMatchObject({ pa: 3, par: 2 });
   });
 
-  it("concluir guarda PA/PAr de antes para o voltar desfazer o fôlego", () => {
+  it("concluir guarda PA/PR de antes para o voltar desfazer o fôlego", () => {
     const c = concluirTurno(emCombate(), "a1", "passar", "A1",
       { tokenId: "a1", pa: 0, par: 0 })!;
     expect(c.pilha[c.pilha.length - 1].folegoAntes)
@@ -606,7 +606,7 @@ describe("0.0.8: testes do turno decidem a iniciativa (PDF §1.5)", () => {
     expect(semFoco.testesTurno).toEqual(
       { tokenId: "a2", testes: 1, falhas: 1 });
   });
-  it("esgotar PA e PAr é transição para 0/0", () => {
+  it("esgotar PA e PR é transição para 0/0", () => {
     expect(esgotouPaPar({ pa: 1, par: 0 }, { pa: 0, par: 0 })).toBe(true);
     expect(esgotouPaPar({ pa: 0, par: 1 }, { pa: 0, par: 0 })).toBe(true);
     expect(esgotouPaPar({ pa: 0, par: 0 }, { pa: 0, par: 0 })).toBe(false);
@@ -623,7 +623,7 @@ describe("0.0.8: ícone do log por tipo de rolagem", () => {
   });
 });
 
-describe("0.0.12: custo do Teste — PA no turno; fora, PAr depois PA", () => {
+describe("0.0.12: custo do Teste — PA no turno; fora, PR depois PA", () => {
   const cheio = { pa: 2, par: 1 };
   it("agindo e elegível sem foco pagam PA; sem PA não rola", () => {
     const c = emCombate();
@@ -634,10 +634,10 @@ describe("0.0.12: custo do Teste — PA no turno; fora, PAr depois PA", () => {
     expect(recursoCustoTeste(focado, "a1", cheio)).toBe("pa");
     expect(recursoCustoTeste(focado, "a1", { pa: 0, par: 1 })).toBeNull();
   });
-  it("fora do turno paga primeiro PAr", () => {
+  it("fora do turno paga primeiro PR", () => {
     const c = emCombate();
     // Outro grupo (reação), colega com outro agindo, já agiu,
-    // fora de combate e token fora da iniciativa: tudo PAr.
+    // fora de combate e token fora da iniciativa: tudo PR.
     expect(recursoCustoTeste(c, "m1", cheio)).toBe("par");
     const focado = selecionarAgindo(c, "a1")!;
     expect(recursoCustoTeste(focado, "a2", cheio)).toBe("par");
@@ -646,13 +646,13 @@ describe("0.0.12: custo do Teste — PA no turno; fora, PAr depois PA", () => {
     expect(recursoCustoTeste(COMBATE_VAZIO, "a1", cheio)).toBe("par");
     expect(recursoCustoTeste(c, "desconhecido", cheio)).toBe("par");
   });
-  it("fora do turno sem PAr paga PA (Chefe sem PAr próprio)", () => {
+  it("fora do turno sem PR paga PA (Chefe sem PR próprio)", () => {
     const c = emCombate();
     expect(recursoCustoTeste(c, "m1", { pa: 2, par: 0 })).toBe("pa");
     expect(recursoCustoTeste(COMBATE_VAZIO, "a1", { pa: 1, par: 0 }))
       .toBe("pa");
   });
-  it("fora do turno sem PAr e sem PA não rola", () => {
+  it("fora do turno sem PR e sem PA não rola", () => {
     const c = emCombate();
     expect(recursoCustoTeste(c, "m1", { pa: 0, par: 0 })).toBeNull();
     expect(recursoCustoTeste(COMBATE_VAZIO, "a1", { pa: 0, par: 0 }))
@@ -836,7 +836,7 @@ describe("v0.13.4: iniciativa especial do Chefe (Beta v1.9 §5.2)", () => {
     c = iniciarCombate(c, "aliados")!;
     return c;
   }
-  it("PJ gastou PA/PAr e concluiu: iniciativa vira para o Chefe, mesmo sem falha", () => {
+  it("PJ gastou PA/PR e concluiu: iniciativa vira para o Chefe, mesmo sem falha", () => {
     // Cenário relatado pelo Mestre: testes todos bem-sucedidos
     // manteriam Aliados pela regra geral (§1.5); contra Chefe,
     // PJ agiu -> vez do Chefe, independente dos testes.

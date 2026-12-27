@@ -17,7 +17,7 @@ import {
  * Editor dividido em três barrinhas, uma por popover (?parte=...):
  *  pv    -> barrinha no topo da roda indicativa interna
  *  pm    -> barrinha na base, acima do menu nativo
- *  acoes -> PA/PAr como pips clicáveis na borda direita.
+ *  acoes -> PA/PR como pips clicáveis na borda direita.
  * Sem submenu ☰: atribuir dono ficou obsoleto com o Preparar.
  * Cada popover é um iframe próprio; todos leem o mesmo token selecionado
  * e salvam nos mesmos metadados, então qualquer edição reflete nas três.
@@ -102,11 +102,11 @@ function barrinha(rotulo: string, recurso: "pv" | "pm", r: Recursos, editavel: b
   </div>`;
 }
 
-/** PA/PAr: só pips clicáveis, sem selo nem contagem. */
+/** PA/PR: só pips clicáveis, sem selo nem contagem. */
 function barrinhaPips(rotulo: string, recurso: "pa" | "par", r: Recursos, editavel: boolean) {
   const max = recurso === "pa" ? r.paMax : r.parMax;
   // Teto de pips desenhados (revisão P2 33): máximo corrompido
-  // não gera centenas de botões; PA/PAr reais são ≤3.
+  // não gera centenas de botões; PA/PR reais são ≤3.
   const pips = Array.from({ length: Math.min(max, 12) }, (_, i) =>
     `<button class="pip-mini ${recurso} ${i < r[recurso] ? "aceso" : ""}" data-pip="${recurso}:${i}"
       ${editavel ? "" : "disabled"}
@@ -167,7 +167,7 @@ async function desenhar() {
     ? `<div class="barrinhas">${barrinha(parte.toUpperCase(), parte, r, editavel)}</div>`
     : `<div class="barrinhas acoes">
         ${barrinhaPips("PA", "pa", r, editavel)}
-        ${barrinhaPips("PAr", "par", r, editavel)}
+        ${barrinhaPips("PR", "par", r, editavel)}
       </div>`;
   // Redesenho idêntico não substitui o DOM: eventos repetidos (ex.:
   // eventos repetidos) faziam os pips/ícones piscarem sem mudança real.

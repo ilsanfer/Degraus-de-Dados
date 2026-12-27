@@ -31,7 +31,7 @@ export function normalizar(r: Partial<Recursos> | undefined): Recursos {
   const base = { ...PADRAO, ...(r ?? {}) };
   for (const k of ["pv", "pm", "pa", "par"] as Recurso[]) {
     const maxKey = MAX[k];
-    // PA/PAr podem ter máximo 0 (Chefe não tem PAr próprio, v1.9 5.2);
+    // PA/PR podem ter máximo 0 (Chefe não tem PR próprio, v1.9 5.2);
     // PV/PM sempre têm pelo menos 1.
     const pisoMax = k === "pa" || k === "par" ? 0 : 1;
     const brutoMax = Number(base[maxKey]);
@@ -141,10 +141,10 @@ export const ESTILO_ARCO_RECURSO = {
 /**
  * Roda indicativa única (desenho aprovado pelo Mestre na v0.10.0):
  * o círculo inteiro é 100% — PV 35% (126°), PM 35% (126°), PA 20%
- * cortado em 2 arcos de 10% (36° cada) e PAr 10% (36°), um pedaço
+ * cortado em 2 arcos de 10% (36° cada) e PR 10% (36°), um pedaço
  * colado no outro, sem sobra nem respiro entre setores. Convenção
  * de ângulo: 0° = direita, sentido horário. PA à direita em cima
- * (−54°..18°), PAr à direita embaixo (18°..54°), PM base/esquerda
+ * (−54°..18°), PR à direita embaixo (18°..54°), PM base/esquerda
  * (54°..180°) e PV esquerda/topo (180°..306°). Cada arco esvazia
  * dentro do seu pedaço conforme o recurso.
  *
@@ -203,7 +203,7 @@ export function raioRodaIndicativa(larguraToken: number): number {
 /**
  * Layout em pixels de TELA das três barrinhas ao redor do token,
  * sobre a roda indicativa interna: PV no topo, PM na base (recuada
- * para não cair atrás do menu nativo) e PA/PAr na borda direita.
+ * para não cair atrás do menu nativo) e PA/PR na borda direita.
  * anchorOrigin/transformOrigin CENTER nos popovers (docs Popover API).
  */
 export function layoutEditorTela(
@@ -232,7 +232,7 @@ export function deveIgnorarRedesenho(editando: boolean, tagElementoAtivo: string
 }
 
 /**
- * Fôlego de combate: ao passar/perder o turno, PA e PAr de quem acabou
+ * Fôlego de combate: ao passar/perder o turno, PA e PR de quem acabou
  * de agir voltam CHEIOS na hora. Não renova na virada de rodada — só
  * no fim do turno do próprio personagem (quem chama garante o momento).
  */
@@ -250,13 +250,13 @@ export interface SegmentoArcoAcao {
 }
 
 /**
- * PA/PAr na mesma roda de PV/PM (v0.10.0): PA ocupa 20% do círculo
+ * PA/PR na mesma roda de PV/PM (v0.10.0): PA ocupa 20% do círculo
  * cortado em segmentos iguais (2 de 10% no padrão; Elite com 3 PA
- * divide os mesmos 20% em 3) e PAr ocupa 10%. O corte entre
+ * divide os mesmos 20% em 3) e PR ocupa 10%. O corte entre
  * segmentos é um respiro visível (v0.10.1: com 3° o corte sumia —
  * as pontas arredondadas da curva fecham ~3° de cada lado; 9° no
  * padrão deixa o corte legível com os dois PA cheios ou gastos),
- * dentro dos mesmos 20% do setor. Chefe sem PAr não gera segmento (quem
+ * dentro dos mesmos 20% do setor. Chefe sem PR não gera segmento (quem
  * desenha mantém só a trilha do pedaço). Os menus do editor seguem
  * com pips clicáveis.
  */
@@ -265,7 +265,7 @@ export function segmentosArcosAcoes(r: Recursos): SegmentoArcoAcao[] {
     recurso: "pa" | "par", atual: number, max: number,
     setor: { inicio: number; fim: number }, cor: string,
   ): SegmentoArcoAcao[] => {
-    if (max <= 0) return []; // Chefe sem PAr: nenhum arco/pip
+    if (max <= 0) return []; // Chefe sem PR: nenhum arco/pip
     const total = Math.max(1, Math.min(12, Math.round(max) || 1));
     const extensao = setor.fim - setor.inicio;
     const respiro = total > 1 ? Math.min(9, extensao / (total * 4)) : 0;
@@ -309,7 +309,7 @@ export function editorPrecisaReposicionar(
 }
 
 /** Custo do Teste de Dificuldade (0.0.12): desconta da fonte
- *  única o recurso escolhido (PA no turno; fora dele PAr
+ *  única o recurso escolhido (PA no turno; fora dele PR
  *  primeiro, depois PA); sem o recurso retorna null. */
 export function consumirCustoTeste(
   r: Recursos, recurso: "pa" | "par",

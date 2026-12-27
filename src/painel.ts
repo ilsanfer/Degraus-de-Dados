@@ -198,7 +198,7 @@ let buscaBastidores = "";
  *  selecionado acessível e com ficha (v0.13.7), a própria guia
  *  vira o menu completo de rolagem do popup — tipos
  *  Comum/Teste/Dano/Riqueza, atributo escolhido no Teste, CD
- *  editável, custo PA/PAr — rolando direto da guia, com as
+ *  editável, custo PA/PR — rolando direto da guia, com as
  *  automações do token (passagem ao esgotar, destino da
  *  iniciativa/Chefe, privacidade) revalidadas no fundo.
  *  Estado sobrevive à troca de guia e a redesenhos. */
@@ -444,7 +444,7 @@ function desenharCriacao(token: Item, quem: Quem) {
     <div class="resumo-calc">
       <div>N<b>${c.nivel}</b></div><div>PV<b>${recursos.pvMax}</b></div>
       <div>PM<b>${recursos.pmMax}</b></div><div>PA<b>${recursos.paMax}</b></div>
-      <div>PAr<b>${recursos.parMax}</b></div>
+      <div>PR<b>${recursos.parMax}</b></div>
     </div>
     <p class="ficha-dica">${talentosNoNivel(c.tipo, c.categoria, c.nivel)} espaços de talento editáveis
     ${c.tipo === "jogador" ? `· kit: ${escapar(KITS_INICIAIS[c.kit].rotulo)} · Riqueza 2 (d4)` : ""}.</p>`;
@@ -513,7 +513,7 @@ function recursosFichaHtml(tokenId: string, r: Recursos, editavel: boolean) {
     </span>`;
   return `<div class="ficha-recursos">
     ${barra("pv", r.pv, r.pvMax, "PV")}${barra("pm", r.pm, r.pmMax, "PM")}
-    <span class="linha-pips">${pips("pa", r.pa, r.paMax, "PA")}${pips("par", r.par, r.parMax, "PAr")}</span>
+    <span class="linha-pips">${pips("pa", r.pa, r.paMax, "PA")}${pips("par", r.par, r.parMax, "PR")}</span>
   </div>`;
 }
 
@@ -1340,7 +1340,7 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
 
 function desenharBastidores(
   tokens: Map<string, Item>, quem: Quem, combate: Combate,
-  jogadores: { id: string; name: string }[],
+  jogadores: { id: string; name: string; role: string }[],
 ) {
   const secao = containerGuia("bastidores");
   const acessiveis = tokensAcessiveis(tokens, quem);
@@ -1353,7 +1353,27 @@ function desenharBastidores(
       const recursos = recursosDoToken(t);
       const participante = participanteDe(combate, t.id);
       const dono = donoIdDoToken(t);
-      return `<button class="bastidor-linha" data-bastidor-token="${t.id}">
+      // Dono do token/ficha (v0.13.8): o mestre atribui aqui nos
+      // Bastidores, entre os jogadores da sala — a ficha segue o
+      // dono (mesmo donoId dos recursos que a subguia Personagem
+      // edita). Ameaça não tem dono (só o mestre acessa, P0 5).
+      // Dono fora da sala ganha opção própria para não se perder.
+      const seletorDono = quem.papel !== "GM" ? ""
+        : ficha?.tipo === "ameaca"
+        ? `<span class="bastidor-dono-fixo">dono: mestre</span>`
+        : `<label class="bastidor-dono">Dono
+            <select data-bastidor-dono="${t.id}"
+              data-dono-atual="${escapar(dono ?? "")}"
+              aria-label="Dono de ${escapar(t.name || "Token")}">
+              <option value="" ${!dono ? "selected" : ""}>Mestre</option>
+              ${dono && !nomes.has(dono)
+                ? `<option value="${escapar(dono)}" selected>Jogador (fora da sala)</option>` : ""}
+              ${jogadores.filter((j) => j.role !== "GM").map((j) =>
+                `<option value="${escapar(j.id)}" ${dono === j.id ? "selected" : ""}>${escapar(j.name)}</option>`).join("")}
+            </select>
+          </label>`;
+      return `<div class="bastidor-linha">
+        <button class="bastidor-abrir" data-bastidor-token="${t.id}">
         ${retrato(t, t.name || "Token")}
         <span class="bastidor-textos">
           <span class="nome">${escapar(t.name || "Token")}</span>
@@ -1361,11 +1381,13 @@ function desenharBastidores(
             ? `${ficha.tipo === "jogador" ? "Jogador" : `Ameaça · ${ROTULO_CATEGORIA[ficha.categoria ?? "comum"]}`} · N ${ficha.nivel}`
             : "Sem ficha — clique para criar"}
           ${participante ? ` · ${rotuloGrupo(participante.grupo)}` : ""}
-          ${dono ? ` · dono: ${escapar(nomes.get(dono) ?? "jogador")}` : " · dono: mestre"}
+          ${quem.papel === "GM" ? "" : dono ? ` · dono: ${escapar(nomes.get(dono) ?? "jogador")}` : " · dono: mestre"}
           ${t.visible ? "" : " · oculto"}</span>
-          ${recursos ? `<span class="sub">PV ${recursos.pv}/${recursos.pvMax} · PM ${recursos.pm}/${recursos.pmMax} · PA ${recursos.pa}/${recursos.paMax} · PAr ${recursos.par}/${recursos.parMax}</span>` : ""}
+          ${recursos ? `<span class="sub">PV ${recursos.pv}/${recursos.pvMax} · PM ${recursos.pm}/${recursos.pmMax} · PA ${recursos.pa}/${recursos.paMax} · PR ${recursos.par}/${recursos.parMax}</span>` : ""}
         </span>
-      </button>`;
+        </button>
+        ${seletorDono}
+      </div>`;
     }).join("");
   const html = `<div class="bastidores">
     <input class="ficha-campo" id="busca-bastidores" placeholder="Buscar token…"
@@ -1385,7 +1407,7 @@ function desenharBastidores(
       && listaExistente) {
     listaExistente.innerHTML = lista
       || `<p class="vazio grande">Nenhum token acessível.</p>`;
-    ligarBastidores(secao);
+    ligarBastidores(secao, quem, jogadores);
     return;
   }
   const rolagem = secao.scrollTop;
@@ -1400,10 +1422,13 @@ function desenharBastidores(
       // ramo com foco na busca só troca a lista, sem roubá-lo.
       desenhar();
     });
-  ligarBastidores(secao);
+  ligarBastidores(secao, quem, jogadores);
 }
 
-function ligarBastidores(secao: HTMLElement) {
+function ligarBastidores(
+  secao: HTMLElement, quem: Quem,
+  jogadores: { id: string; name: string; role: string }[],
+) {
   secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-token]").forEach((b) =>
     b.addEventListener("click", () => {
       tokenFichaId = b.dataset.bastidorToken!;
@@ -1413,6 +1438,24 @@ function ligarBastidores(secao: HTMLElement) {
       ultimaAlturaPedida = 0;
       redesenharFichaForcado();
     }));
+  // Atribuir dono (v0.13.8): só o mestre, só jogador da sala (ou
+  // manter o dono atual fora da sala); grava no donoId dos
+  // recursos — a ficha segue o dono, sem ficha criada o dono já
+  // nasce atribuído. Ameaça não tem seletor (só mestre acessa).
+  if (quem.papel !== "GM") return;
+  secao.querySelectorAll<HTMLSelectElement>("[data-bastidor-dono]")
+    .forEach((sel) => sel.addEventListener("change", async () => {
+      const tokenId = sel.dataset.bastidorDono!;
+      const donoId = sel.value || null;
+      const valido = donoId === null
+        || donoId === sel.dataset.donoAtual
+        || jogadores.some((j) => j.id === donoId && j.role !== "GM");
+      if (!valido) { desenhar(); return; }
+      await editarRecursosToken(tokenId,
+        (r) => ({ ...r, donoId }), quem).catch(() => false);
+      ultimoHtmlBastidores = "";
+      desenhar();
+    }));
 }
 
 /**
@@ -1420,7 +1463,7 @@ function ligarBastidores(secao: HTMLElement) {
  * com ficha (v0.13.7), a guia É o menu completo de rolagem —
  * o mesmo do popup (src/menu-rolagem.ts): tipos
  * Comum/Teste/Dano/Riqueza, atributo escolhido no Teste, CD
- * editável, custo PA/PAr, rolando direto da guia com as
+ * editável, custo PA/PR, rolando direto da guia com as
  * automações do token revalidadas no fundo. Sem token (grupo,
  * vazio, inacessível, sem ficha), rolagem avulsa como antes:
  * seletor aparente, modificador +/− e Rolar abre o popup
@@ -1454,7 +1497,7 @@ function desenharDados(
           .map(([c, d]) => [Number(c), Number(d.slice(1))] as
             [number, number])),
         custo: custoRecurso
-          ? { recurso: custoRecurso === "par" ? "PAr" as const : "PA" as const,
+          ? { recurso: custoRecurso === "par" ? "PR" as const : "PA" as const,
               saldo: saldos[custoRecurso] }
           : null,
         soMestre: !token.visible || ficha.tipo === "ameaca",

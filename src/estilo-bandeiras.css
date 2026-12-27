@@ -3,7 +3,7 @@
    seguras das bordas. Bandeira menor do desenho aprovado
    (~54×92, encolhendo via --bw/--bh quando são muitas):
    imagem do token como fundo, nome/estado sobre ela, barras
-   PV/PM e pips PA/PAr embaixo. Sem sombra projetada, sem
+   PV/PM e pips PA/PR embaixo. Sem sombra projetada, sem
    intermitência, sem luz — leitura por halo de texto. Sem
    barra de rolagem nenhuma: o popover é dimensionado pelo
    conteúdo exato (tamanhoBarraBandeiras) e nada transborda. */

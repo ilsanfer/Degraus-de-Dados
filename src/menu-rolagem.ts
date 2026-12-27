@@ -71,9 +71,9 @@ export interface ConfigMenuRolagem {
    *  no popup ele veio montado da guia/ficha. */
   mostrarModificador: boolean;
   selecaoInicial: SelecaoDados;
-  /** Custo do Teste: 1 PA no próprio turno; fora dele PAr
-   *  primeiro, depois PA. Null = sem PAr e sem PA. */
-  custo: { recurso: "PA" | "PAr"; saldo: number } | null;
+  /** Custo do Teste: 1 PA no próprio turno; fora dele PR
+   *  primeiro, depois PA. Null = sem PR e sem PA. */
+  custo: { recurso: "PA" | "PR"; saldo: number } | null;
   confirmacaoRiqueza: ConfirmacaoRiqueza | null;
   /** Guia: a confirmação de Riqueza volta pelo popup do fundo
    *  depois que os dados assentam; o menu limpa o resultado. */
@@ -252,7 +252,7 @@ export function montarMenuRolagem(
         </span></div>` : ""}
       ${pedeTeste ? `<div class="popup-nota">${custo && custo.saldo > 0
         ? `Teste consome 1 ${custo.recurso} (restam ${custo.saldo})`
-        : "Sem PAr e sem PA: o teste não pode rolar (decisão manual do mestre fora do popup)"}</div>` : ""}
+        : "Sem PR e sem PA: o teste não pode rolar (decisão manual do mestre fora do popup)"}</div>` : ""}
       ${pedeTeste ? `<div class="popup-linha"><span class="popup-rotulo">CD</span>
         <span class="popup-cd">
           <button data-cd="-1" ${rolando ? "disabled" : ""} aria-label="Diminuir CD">−</button>
@@ -528,7 +528,7 @@ export function montarMenuRolagem(
     teste?: { total: number; cd: number },
   ) {
     // Resultado ao fundo ANTES de fechar: registra teste/log e, se
-    // PA/PAr já esgotaram, passa o turno automaticamente.
+    // PA/PR já esgotaram, passa o turno automaticamente.
     await OBR.broadcast.sendMessage(CANAL_UI, {
       tipo: "popup-rolagem-resultado", tokenId: config.tokenId,
       nome: config.nome, atributo,

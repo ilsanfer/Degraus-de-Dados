@@ -22,7 +22,7 @@
  * acessível e com ficha, o menu completo de rolagem pelo token
  * (tipos, custo, iniciativa e privacidade dele); sem token, a
  * rolagem avulsa continua como antes.
- * A v0.13.7 põe esse menu NA guia Dados (capturas do Mestre):
+ * A v0.13.8 põe esse menu NA guia Dados (capturas do Mestre):
  * com token selecionado, a guia é o menu completo — tipos,
  * atributo escolhido no Teste, CD editável (−/+, digitar,
  * padrão 9, também no popup e no teste de macro) — rolando
@@ -48,17 +48,17 @@ export const CHAVE_INDICADOR_LOCAL_PROTO_ROLADOR =
   `${ID}/indicador-local-proto-rolador`;
 /** Estado da iniciativa (Etapa 2) nos metadados da cena, como JSON. */
 export const CHAVE_INICIATIVA = `${ID}/iniciativa`;
-/** Ficha (Etapa 3) nos metadados do token. PV/PM/PA/PAr NÃO moram
+/** Ficha (Etapa 3) nos metadados do token. PV/PM/PA/PR NÃO moram
  *  aqui: continuam na fonte única de CHAVE_RECURSOS. */
 export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.13.7";
+export const VERSAO = "0.13.8";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
- * topo, PM na base acima do menu nativo e PA/PAr como pips clicáveis
+ * topo, PM na base acima do menu nativo e PA/PR como pips clicáveis
  * na borda direita. Sem submenu ☰ de dono: atribuir dono ficou
  * obsoleto com o Preparar (dono = quem detém a ficha).
  */
@@ -71,7 +71,7 @@ export const POPOVERS_EDITOR = [POPOVER_PV, POPOVER_PM, POPOVER_ACOES] as const;
 export const LARGURA_BARRA_RECURSO = 86;
 export const ALTURA_BARRA_RECURSO = 17;
 
-/** Direita: só pips clicáveis em coluna (2 PA + 1 PAr no padrão). */
+/** Direita: só pips clicáveis em coluna (2 PA + 1 PR no padrão). */
 export const LARGURA_BARRA_ACOES = 24;
 export const ALTURA_BARRA_ACOES = 52;
 

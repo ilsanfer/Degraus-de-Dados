@@ -19,6 +19,21 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.13.8 — PR (Pontos de Reação) e dono nos Bastidores
+
+Atualização da v1.10 do sistema, na ordem do Mestre: PAr
+virou **PR (Pontos de Reação)** em toda a interface — ficha,
+editores do token, popup, guia Dados, log, bandeiras e menu
+de contexto. Só o nome: regras iguais e o campo salvo
+continua o mesmo, então fichas/tokens antigos leem sem
+migração. Nos **Bastidores**, o mestre agora seleciona o
+dono de cada token/ficha entre os jogadores da sala (ou
+Mestre), na própria linha; a ficha segue o dono, token sem
+ficha já nasce atribuído e Ameaça continua sem dono (só o
+mestre acessa). Talentos/macros ficam por último, por
+decisão do Mestre. Retorno preservado:
+`manifest-0.13.7.json`.
+
 ## v0.13.7 — menu completo NA guia Dados, CD editável
 
 Esclarecimento do Mestre com capturas: a imagem do popup

@@ -109,7 +109,7 @@ function descritoresIndicadores(
   const cy = (limites.min.y + limites.max.y) / 2;
   const largura = limites.max.x - limites.min.x;
   // Roda indicativa única (v0.10.0): círculo inteiro = 100%
-  // (PV 35, PM 35, PA 20 em 2, PAr 10), face externa terminando
+  // (PV 35, PM 35, PA 20 em 2, PR 10), face externa terminando
   // exatamente na borda do token.
   const raio = raioRodaIndicativa(largura);
   const espessura = espessuraArcoRecurso(largura);
@@ -151,7 +151,7 @@ function descritoresIndicadores(
 
   if (r) {
   // Trilhas + arcos de valor na mesma roda: PV no topo (vermelho),
-  // PM na base (azul), PA/PAr nos quadrantes direitos. Valor sempre
+  // PM na base (azul), PA/PR nos quadrantes direitos. Valor sempre
   // acima da trilha e opaco; trilha apagada só marca o gasto. Sem
   // números sobre os arcos (redundantes com tantos indicativos).
   const extensaoPv = SETOR_ARCO_PV.fim - SETOR_ARCO_PV.inicio;
@@ -162,7 +162,7 @@ function descritoresIndicadores(
   // PM esvazia a partir da esquerda (180°) em direção à base/direita,
   // espelhando o PV no topo.
   if (r.pm > 0) itens.push(arco("pm-arco", SETOR_ARCO_PM.fim, SETOR_ARCO_PM.fim - extensaoPm * fracao(r.pm, r.pmMax), ESTILO_ARCO_RECURSO.pm, espessura, sig(`pm${r.pm}/${r.pmMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
-  // Chefe sem PAr: o pedaço de 10% continua na roda como trilha.
+  // Chefe sem PR: o pedaço de 10% continua na roda como trilha.
   if (r.parMax <= 0) {
     itens.push(arco("par-arco", SETOR_ARCO_PAR.inicio, SETOR_ARCO_PAR.fim, ESTILO_ARCO_RECURSO.trilha, espessura, sig("par-sem"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
   }
@@ -649,7 +649,7 @@ async function reconciliarUmaVez() {
 // selecionar com clique simples não o abre. Para o editor abrir junto ao
 // token ao selecionar, ouvimos a seleção e abrimos TRÊS popovers
 // ancorados nas posições de tela do token, conversando com o desenho dos
-// indicadores: PV no topo, PM na base e PA/PAr como pips na borda
+// indicadores: PV no topo, PM na base e PA/PR como pips na borda
 // direita, todos sobre a roda indicativa interna do token.
 // hidePaper: só as barrinhas aparecem sobre o mapa, sem cartão do Owlbear.
 // disableClickAway: clicar numa barrinha não fecha as outras; quem fecha
@@ -1163,7 +1163,7 @@ async function abrirPopupRolagem(pedido: PedidoPopup) {
       if (riquezas) params.set("riquezas", riquezas);
     }
     // Custo do Teste com saldos frescos: próprio turno = 1 PA;
-    // fora dele = PAr primeiro, depois PA.
+    // fora dele = PR primeiro, depois PA.
     const combatePopup = await lerCombate().catch(() => null);
     const saldos = { pa: recursos?.pa ?? 0, par: recursos?.par ?? 0 };
     const custo = combatePopup
@@ -1200,7 +1200,7 @@ async function abrirPopupRolagem(pedido: PedidoPopup) {
  * Gastar PM desconta da fonte única; Comum/Dano abrem o popup
  * já montado; Teste pergunta o alvo clicando nos tokens da
  * mesa (Shift para vários) e resolve UM de cada vez — o alvo
- * rola o teste (custo PA/PAr dele, conta na iniciativa dele),
+ * rola o teste (custo PA/PR dele, conta na iniciativa dele),
  * o dano ligado rola nele na falha e é aplicado no PV dele
  * (0.0.19), e sucesso/falha crítica perguntam vantagem/
  * desvantagem ou maximizar dano. */
@@ -1560,7 +1560,7 @@ async function escolhaCriticoMacro(escolha: string) {
 
 /** Desconta o custo do Teste (0.0.12) da fonte única, com o
  *  recurso escolhido pelos saldos frescos do token: 1 PA no
- *  próprio turno; fora dele PAr primeiro, depois PA. Sem
+ *  próprio turno; fora dele PR primeiro, depois PA. Sem
  *  nenhum não desconta nada — o popup já avisou e não rolou. */
 async function consumirCustoDoTeste(
   tokenId: string, combateAntes: Combate | null,
@@ -1587,9 +1587,9 @@ async function consumirCustoDoTeste(
   return aplicado;
 }
 
-/** Passagem automática: PA e PAr esgotados encerram o turno sem
+/** Passagem automática: PA e PR esgotados encerram o turno sem
  *  esperar o botão Passar. Guarda contra reentrada: o fôlego
- *  restaura PA/PAr e o evento seguinte não passa de novo. */
+ *  restaura PA/PR e o evento seguinte não passa de novo. */
 let passandoAutomatico: string | null = null;
 let filaDetectorPaPar: Promise<void> = Promise.resolve();
 let paParAnterior: { tokenId: string; pa: number; par: number } | null = null;
@@ -1787,7 +1787,7 @@ async function executarAcaoBandeiras(dados: {
       }
     }).catch(() => undefined);
     await mensagemBandeiras(acao === "ativar-recursos"
-      ? "Recursos ativados: 15 PV, 8 PM, 2 PA, 1 PAr."
+      ? "Recursos ativados: 15 PV, 8 PM, 2 PA, 1 PR."
       : "Recursos removidos do token.");
   }
 }
@@ -2109,7 +2109,7 @@ OBR.onReady(() => {
     id: `${ID}/editor`,
     icons: [{
       icon: "/Degraus-de-Dados/icon.svg",
-      label: "Recursos (PV/PM/PA/PAr)",
+      label: "Recursos (PV/PM/PA/PR)",
       filter: { every: [{ key: "layer", value: "CHARACTER" }] },
     }],
     // Sem embed: clicar no item abre as mesmas três barrinhas junto ao token.
@@ -2166,7 +2166,7 @@ OBR.onReady(() => {
     // sincronizado): o pulso suave local não dispara evento
     // nenhum neste ou em outro cliente — era o custo que o
     // v0.12.0 elimina.
-    // Passagem automática (0.0.8): PA e PAr do agindo esgotaram
+    // Passagem automática (0.0.8): PA e PR do agindo esgotaram
     // agora (transição) = turno passa sem botão. Só o cliente do
     // dono/mestre conclui; os demais só observam a transição.
     // Balão/barra cujo token apagou não fica flutuando (P0 11).

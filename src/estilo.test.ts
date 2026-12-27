@@ -55,7 +55,7 @@ describe("v0.7.0: painel resumido, recursos editáveis e log interno", () => {
     expect(painel).not.toContain('id="alternar-lista"');
   });
 
-  it("bandeiras mostram PV/PM/PA/PAr respeitando visibilidade", () => {
+  it("bandeiras mostram PV/PM/PA/PR respeitando visibilidade", () => {
     expect(bandeiras).toContain("podeVerRecursosBandeira(grupo, papel, ehAmeaca(token))");
     expect(bandeiras).toContain("trilha pv");
     expect(bandeiras).toContain("trilha pm");
@@ -581,14 +581,14 @@ describe("0.0.10: log afastado, sem botão Teste, teste consome PA", () => {
   });
   it("teste consome recurso; sem ele avisa e não rola", () => {
     expect(popup).toContain("Teste consome 1 ${custo.recurso}");
-    expect(popup).toContain("Sem PAr e sem PA: o teste não pode rolar");
+    expect(popup).toContain("Sem PR e sem PA: o teste não pode rolar");
     expect(popup).toContain("!config.custo || config.custo.saldo <= 0");
     expect(fundo).toContain("consumirCustoDoTeste(tokenId, combateAntes)");
     expect(fundo).toContain("consumirCustoTeste(atuais, recurso)");
   });
 });
 
-describe("0.0.12: ficha segue seleção; fora do turno PAr depois PA", () => {
+describe("0.0.12: ficha segue seleção; fora do turno PR depois PA", () => {
   it("painel troca a ficha pelo token selecionado, grupo mantém", () => {
     expect(painel).toContain("tokenFichaSeguindoSelecao(");
     expect(painel).toContain("par: recursosDoToken(tokenDesenhado)?.par ?? 0");
@@ -598,7 +598,7 @@ describe("0.0.12: ficha segue seleção; fora do turno PAr depois PA", () => {
       "recursoCustoTeste(combatePopup, tokenIdPopup, saldos)");
     expect(fundo).toContain(
       "recursoCustoTeste(combateAntes, tokenId, atuais)");
-    expect(popup).toContain('custoParam === "par" ? "PAr"');
+    expect(popup).toContain('custoParam === "par" ? "PR"');
   });
 });
 
@@ -636,7 +636,7 @@ describe("0.0.14: números das barrinhas do token sem corte", () => {
     expect(cssEditor).toMatch(
       /input\.valor-mini\{[^}]*height:14px;[^}]*line-height:14px;[^}]*font-size:9\.5px;[^}]*text-align:center;/);
   });
-  it("PA/PAr do editor seguem só pips, sem número para cortar", () => {
+  it("PA/PR do editor seguem só pips, sem número para cortar", () => {
     expect(editor).toContain("só pips clicáveis, sem selo nem contagem");
     expect(cssEditor).toMatch(/button\.pip-mini\{width:13px;height:13px;/);
   });
@@ -841,10 +841,10 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
     expect(bandeiras).not.toContain('"↩ Voltar"');
     expect(bandeiras).not.toContain('"⏹ Encerrar", ehMestre,');
   });
-  it("0.0.25: PA e PAr em linha na ficha, lado a lado", () => {
+  it("0.0.25: PA e PR em linha na ficha, lado a lado", () => {
     expect(css).toMatch(/\.linha-pips \{ display:flex;[^}]*\}/);
     expect(css).not.toMatch(/\.linha-pips \{[^}]*flex-direction:column/);
-    // Bandeiras: pips PA/PAr já numa linha só.
+    // Bandeiras: pips PA/PR já numa linha só.
     expect(bandeiras).toContain('class="pips"');
   });
 });
@@ -942,5 +942,26 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
     expect(popup).toContain("definirCd(Number(campoCd.value))");
     expect(popup).not.toContain('data-cd="-1" ${rolando || travado');
     expect(painel).toContain("atributoDefinido: null");
+  });
+});
+
+describe("v0.13.8: PAr vira PR; dono nos Bastidores", () => {
+  it("nenhuma superfície mostra o nome antigo; campo par intacto", () => {
+    for (const fonte of [painel, fundo, editor, popup, bandeiras, css, cssBandeiras]) {
+      expect(fonte).not.toContain("PAr");
+    }
+    expect(painel).toContain('pips("par", r.par, r.parMax, "PR")');
+    expect(popup).toContain('"PA" | "PR"');
+    expect(bandeiras).toContain("· PR ${recursos.par}/${recursos.parMax}");
+    expect(fundo).toContain('"Recursos (PV/PM/PA/PR)"');
+  });
+
+  it("mestre atribui dono nos Bastidores; Ameaça sem dono", () => {
+    expect(painel).toContain("data-bastidor-dono=");
+    expect(painel).toContain('quem.papel !== "GM" ? ""');
+    expect(painel).toContain("bastidor-dono-fixo");
+    expect(painel).toContain("Jogador (fora da sala)");
+    expect(painel).toContain("(r) => ({ ...r, donoId })");
+    expect(css).toContain(".bastidor-dono select");
   });
 });

@@ -73,10 +73,10 @@ const confirmacaoRiqueza = parametros.get("confirmacao-riqueza") === "1"
     mudou: parametros.get("riqueza-mudou") === "1",
   } : null;
 /** Custo do Teste (0.0.12): 1 PA no próprio turno; fora dele
- *  PAr primeiro, depois PA — recurso e saldo vêm do fundo, que
- *  lê o combate ao abrir; sem PAr e sem PA, avisa e não rola. */
+ *  PR primeiro, depois PA — recurso e saldo vêm do fundo, que
+ *  lê o combate ao abrir; sem PR e sem PA, avisa e não rola. */
 const custoParam = parametros.get("custo");
-const recursoCusto = custoParam === "par" ? "PAr"
+const recursoCusto = custoParam === "par" ? "PR"
   : custoParam === "pa" ? "PA" : null;
 const saldoCusto = Math.max(0, Number(parametros.get("saldo")) || 0);
 

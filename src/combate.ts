@@ -184,7 +184,7 @@ async function gravarRecursos(tokenId: string, mutacao: (r: Recursos) => Recurso
 }
 
 /**
- * Concluir turno + fôlego de combate: PA/PAr de quem acabou de agir
+ * Concluir turno + fôlego de combate: PA/PR de quem acabou de agir
  * voltam cheios imediatamente. O destino da iniciativa vem dos
  * testes do turno (modo omitido = automático). A virada
  * de rodada NÃO renova ninguém — só o fim do turno do próprio
