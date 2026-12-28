@@ -244,10 +244,6 @@ textarea.ficha-campo.notas { min-height:56px; }
 .macro-teste { background: #7a4b12; }
 .macro-dano { background: #8f2727; }
 .macro-comum { background: #3a3f4d; }
-.macro-menu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;
-  align-items: center; }
-.macro-mais { background: #ffd95e; color: #222; border: 0; border-radius: 9px;
-  padding: 6px 10px; font-weight: 800; cursor: pointer; }
 .chip-vantagem { background: #1d5c38; color: #fff; }
 .chip-desvantagem { background: #6e2434; color: #fff; }
 .chip-vantagem button, .chip-desvantagem button { background: transparent; border: 0; color: #fff;

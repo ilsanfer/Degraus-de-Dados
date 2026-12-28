@@ -55,7 +55,8 @@ import {
   grauResultado, rolarDado, trajetoriaDado, validarDadosMesa,
 } from "./rolador";
 import {
-  danoParaGrau, danoParaMaximizar, danosLigadosAoTeste, ehCritico,
+  danoComBloqueio, danoParaGrau, danoParaMaximizar,
+  danosLigadosAoTeste, ehCritico, escolherFonteBloqueio,
   estadoDoCritico, grauMacro, macroValido, maximizarDano, rotuloMacro,
   selecaoMacro, type GrauMacro, type Macro,
 } from "./macros";
@@ -1337,16 +1338,20 @@ interface FilaMacro {
   contextoCasas?: ContextoCasas;
   contextoItem?: ContextoItem;
   grauAtual: GrauMacro | null;
+  /** Defesa escolhida para o alvo atual (esquiva/bloqueio). */
+  defesaAtual?: "esquiva" | "bloqueio";
+  defesaIndice?: number;
   /** Travas síncronas de reentrância (revisão P0 7). */
   resolvendoTeste: boolean;
   resolvendoCritico: boolean;
+  resolvendoDefesa?: boolean;
 }
 let selecionandoAlvos: SelecaoAlvosMacro | null = null;
 let filaMacro: FilaMacro | null = null;
 /** Macro PM em execução por token: clique duplo não desconta 2x. */
 const macrosPmExecutando = new Set<string>();
 
-async function abrirBarraMacro(modo: "alvos" | "critico",
+async function abrirBarraMacro(modo: "alvos" | "critico" | "defesa",
   params: Record<string, string>) {
   const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
   const busca = new URLSearchParams({ modo, ...params });
@@ -1354,7 +1359,7 @@ async function abrirBarraMacro(modo: "alvos" | "critico",
     // Ids separados do balão (revisão P0 11): um não apaga o outro.
     id: modo === "alvos" ? POPOVER_MACRO_ALVOS : POPOVER_MACRO_CRITICO,
     url: `/Degraus-de-Dados/balao.html?v=${VERSAO}&${busca}`,
-    width: 320, height: modo === "alvos" ? 150 : 120,
+    width: 320, height: modo === "alvos" ? 150 : modo === "defesa" ? 140 : 120,
     anchorReference: "POSITION",
     anchorPosition: { left: 12, top: alturaTela - FOLGA_INFERIOR_LOG },
     anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
@@ -1798,6 +1803,170 @@ async function aplicarCondicaoCasas(alvo: Item) {
     soMestreDoToken(alvo))).catch(() => null);
 }
 
+
+/** Teste vinculado a dano é ataque (Mestre): item, talento por
+ *  casas com teste+dano e chip legado teste+dano ligado
+ *  perguntam esquiva/bloqueio ANTES de qualquer rolagem.
+ *  Sem teste, dano em área e alvo em si não perguntam. */
+function ehAtaqueMacro(fila: FilaMacro): boolean {
+  if (fila.contextoItem) return true;
+  if (fila.contextoCasas) {
+    const casas = fila.contextoCasas.casas;
+    return casas.atributo !== "sem-teste" && casas.danoFaces > 0
+      && casas.alvoTipo !== "si";
+  }
+  return fila.ligados.some((d) => !d.area);
+}
+
+function fonteBloqueioDoAlvo(alvo: Item) {
+  const ficha = fichaDoToken(alvo);
+  return escolherFonteBloqueio((ficha?.equipamentos ?? [])
+    .flatMap((e) => e.macro ? [e.macro] : []));
+}
+
+async function perguntarDefesaMacro(alvo: Item) {
+  const fila = filaMacro;
+  if (!fila) return;
+  const fonte = fonteBloqueioDoAlvo(alvo);
+  const recursos = recursosDoToken(alvo);
+  const gratuito = fonte.bloqueiosGratuitos > 0;
+  const podeBloquear = fonte.bloqueioFaces > 0
+    && (gratuito || (recursos?.par ?? 0) > 0 || (recursos?.pa ?? 0) > 0);
+  const motivo = !fonte.bloqueioFaces
+    ? "Sem Dado de Bloqueio nos itens: só esquiva."
+    : !podeBloquear ? "Sem PR/PA para bloquear: só esquiva." : "";
+  await abrirBarraMacro("defesa", {
+    nome: alvo.name || "Token",
+    ataque: fila.talentoNome || "Ataque",
+    bloqueioFaces: String(fonte.bloqueioFaces),
+    gratuito: gratuito ? "1" : "0",
+    podeBloquear: podeBloquear ? "1" : "0",
+    motivo,
+  });
+}
+
+/** Bloqueio: ataque acerta automático, sem teste nem crítico;
+ *  dano e bloqueio rolam simultâneos, dano com Piso de alvo
+ *  único menos bloqueio bruto, mínimo 1 (Mestre, §1.9). */
+async function resolverBloqueioMacro(alvo: Item): Promise<boolean> {
+  const fila = filaMacro;
+  if (!fila) return false;
+  const fonte = fonteBloqueioDoAlvo(alvo);
+  if (!fonte.bloqueioFaces) return false;
+  let custo = "grátis";
+  if (!fonte.bloqueiosGratuitos) {
+    custo = "";
+    await OBR.scene.items.updateItems<Item>([alvo.id], (rascunhos) => {
+      for (const rascunho of rascunhos) {
+        const atuais = normalizar(
+          rascunho.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
+        if (atuais.par >= 1) {
+          rascunho.metadata[CHAVE_RECURSOS] = normalizar(
+            { ...atuais, par: atuais.par - 1 });
+          custo = "1 PR";
+        } else if (atuais.pa >= 1) {
+          rascunho.metadata[CHAVE_RECURSOS] = normalizar(
+            { ...atuais, pa: atuais.pa - 1 });
+          custo = "1 PA";
+        }
+      }
+    }).catch(() => undefined);
+    if (!custo) return false;
+  }
+  const dano = fila.contextoItem || fila.contextoCasas
+    ? fila.ligados[0]
+    : danoParaGrau(fila.ligados, "falha") ?? fila.ligados[0];
+  const nomeAlvo = alvo.name || "Token";
+  if (fila.contextoCasas) {
+    await aplicarCondicaoCasas(alvo).catch(() => undefined);
+  }
+  if (!dano) {
+    await atualizarCombate((c) => registrarLog(c,
+      `${nomeAlvo} bloqueou ${fila.talentoNome} (${custo}), sem dano`,
+      soMestreDoToken(alvo))).catch(() => null);
+    return true;
+  }
+  const faces = [4, 6, 8, 10, 12].includes(dano.faces ?? 8)
+    ? dano.faces ?? 8 : 8;
+  const quantidade = Math.min(12, Math.max(1,
+    Math.round(dano.dados ?? 1) || 1));
+  const dadosDano = Array.from({ length: quantidade }, () => ({
+    faces, valor: rolarDado(faces),
+  }));
+  const dadoBloqueio = {
+    faces: fonte.bloqueioFaces, valor: rolarDado(fonte.bloqueioFaces),
+  };
+  const conta = danoComBloqueio(dadosDano, dadoBloqueio.valor);
+  let pvAntes = 0; let pvDepois = 0;
+  await OBR.scene.items.updateItems([alvo.id], (rascunhos) => {
+    for (const rascunho of rascunhos) {
+      const atuais = normalizar(
+        rascunho.metadata[CHAVE_RECURSOS] as Partial<Recursos>);
+      const aplicado = aplicarDanoPv(atuais, conta.final);
+      rascunho.metadata[CHAVE_RECURSOS] = aplicado.recursos;
+      pvAntes = aplicado.pvAntes; pvDepois = aplicado.pvDepois;
+    }
+  }).catch(() => undefined);
+  void mostrarRolagemNaMesa({
+    tokenId: alvo.id,
+    rotulo: `🛡 ${nomeAlvo} · bloqueio (${fila.talentoNome})`
+      + ` · PV ${pvAntes} → ${pvDepois}`,
+    dados: [...dadosDano, dadoBloqueio],
+    total: conta.final,
+    resumo: `dano ${conta.danoComPiso} − bloqueio ${conta.bloqueio}`
+      + ` = ${conta.final} (mínimo 1)`,
+  });
+  await atualizarCombate((c) => registrarLog(c,
+    `${nomeAlvo} bloqueou ${fila.talentoNome} (${custo}): `
+    + `dano ${quantidade}d${faces} = [${dadosDano.map((d) => d.valor).join(", ")}] `
+    + `bruto ${conta.bruto} → ${conta.danoComPiso} com Piso de Dano; `
+    + `bloqueio d${fonte.bloqueioFaces} = ${conta.bloqueio}; `
+    + `sofreu ${conta.final} (mínimo 1) · PV ${pvAntes} → ${pvDepois}`,
+    soMestreDoToken(alvo))).catch(() => null);
+  return true;
+}
+
+async function escolhaDefesaMacro(escolha: string) {
+  const fila = filaMacro;
+  if (!fila || fila.resolvendoDefesa
+      || (escolha !== "esquiva" && escolha !== "bloqueio")) return;
+  if (fila.defesaIndice === fila.atual && fila.defesaAtual) return;
+  fila.resolvendoDefesa = true;
+  const atualEsperado = fila.atual;
+  try {
+    await OBR.popover.close(POPOVER_MACRO_CRITICO).catch(() => undefined);
+    const [alvo] = await OBR.scene.items
+      .getItems<Item>([fila.alvos[fila.atual]])
+      .catch(() => [] as Item[]);
+    if (filaMacro !== fila || fila.atual !== atualEsperado || !alvo) return;
+    if (escolha === "esquiva") {
+      fila.defesaAtual = "esquiva";
+      fila.defesaIndice = fila.atual;
+      await atualizarCombate((c) => registrarLog(c,
+        `${alvo.name || "Token"} escolheu Esquiva contra ${fila.talentoNome}`,
+        soMestreDoToken(alvo))).catch(() => null);
+      await proximoAlvoMacro();
+      return;
+    }
+    fila.defesaAtual = "bloqueio";
+    fila.defesaIndice = fila.atual;
+    const ok = await resolverBloqueioMacro(alvo);
+    if (filaMacro !== fila || fila.atual !== atualEsperado) return;
+    if (!ok) {
+      fila.defesaAtual = undefined;
+      fila.defesaIndice = undefined;
+      await OBR.notification.show(
+        "Bloqueio indisponível agora: escolha a defesa de novo.",
+        "WARNING").catch(() => undefined);
+      await perguntarDefesaMacro(alvo);
+      return;
+    }
+    await avancarFilaMacro({ id: fila.id, atual: atualEsperado });
+  } finally {
+    fila.resolvendoDefesa = false;
+  }
+}
+
 async function proximoAlvoMacro() {
   const fila = filaMacro;
   if (!fila) return;
@@ -1816,6 +1985,11 @@ async function proximoAlvoMacro() {
     fila.grauAtual = null;
     fila.resolvendoTeste = false;
     fila.resolvendoCritico = false;
+    if (ehAtaqueMacro(fila)
+        && !(fila.defesaIndice === fila.atual && fila.defesaAtual)) {
+      await perguntarDefesaMacro(alvo);
+      return;
+    }
     // Sem teste: efeito direto no alvo, sem rolagem de teste
     // nem registro de iniciativa (não houve teste).
     if (fila.contextoCasas?.casas.atributo === "sem-teste") {
@@ -3328,6 +3502,14 @@ OBR.onReady(() => {
     if (tipo === "macro-alvos-cancelar") {
       selecionandoAlvos = null;
       void OBR.popover.close(POPOVER_MACRO_ALVOS).catch(() => undefined);
+      return;
+    }
+    if (tipo === "macro-defesa-escolha") {
+      const escolha = (evento.data as { escolha?: unknown } | null)?.escolha;
+      if (typeof escolha === "string") {
+        void escolhaDefesaMacro(escolha)
+          .catch((erro) => console.error("Degraus: defesa não resolveu", erro));
+      }
       return;
     }
     if (tipo === "macro-critico-escolha") {

@@ -139,8 +139,38 @@ function desenharSustentar() {
     }));
 }
 
+function desenharDefesa() {
+  const nome = parametros.get("nome") ?? "Token";
+  const ataque = parametros.get("ataque") ?? "Ataque";
+  const faces = Number(parametros.get("bloqueioFaces")) || 0;
+  const gratuito = parametros.get("gratuito") === "1";
+  const podeBloquear = parametros.get("podeBloquear") === "1";
+  const motivo = parametros.get("motivo") ?? "";
+  app.innerHTML = `<div class="balao-talento balao-barra" role="dialog"
+      aria-label="Defesa do ataque">
+    <div class="balao-nome">🛡 Defesa · ${escapar(nome)}</div>
+    <div class="balao-texto">${escapar(ataque)}: esquiva ou bloqueia?
+      Escolha antes de qualquer rolagem.${motivo
+        ? ` ${escapar(motivo)}` : ""}</div>
+    <div class="balao-acoes">
+      <button data-defesa="esquiva">Esquiva</button>
+      <button class="balao-principal" data-defesa="bloqueio"
+        ${podeBloquear ? "" : "disabled"}>Bloqueio${faces
+          ? ` d${faces}` : ""}${gratuito ? " · grátis" : " · PR/PA"}</button>
+    </div>
+  </div>`;
+  app.querySelectorAll<HTMLButtonElement>("[data-defesa]").forEach((b) =>
+    b.addEventListener("click", () => {
+      app.querySelectorAll<HTMLButtonElement>("[data-defesa]")
+        .forEach((outro) => { outro.disabled = true; });
+      void enviar({ tipo: "macro-defesa-escolha",
+        escolha: b.dataset.defesa });
+    }));
+}
+
 function desenhar() {
-  if (modo === "sustentar") desenharSustentar();
+  if (modo === "defesa") desenharDefesa();
+  else if (modo === "sustentar") desenharSustentar();
   else if (modo === "alvos") desenharAlvos();
   else if (modo === "critico") desenharCritico();
   else desenharBalao();

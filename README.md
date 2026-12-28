@@ -19,6 +19,41 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.15.7 — ícone novo (opção A aprovada) + defesa de ataque
+
+Teste vinculado a dano é ataque (Mestre): item, talento por
+casas com teste+dano e chip legado teste+dano ligado perguntam
+esquiva/bloqueio antes de qualquer rolagem, alvo a alvo.
+Esquiva segue o teste como antes (item: autor contra CD
+9+DES). Bloqueio acerta automático, sem teste nem crítico:
+dano e Dado de Bloqueio rolam simultâneos, dano com Piso de
+alvo único menos bloqueio bruto, mínimo 1, sem bloqueio
+completo; custo PR/PA do defensor, ou grátis se houver
+bloqueio gratuito nos itens. Sem Dado de Bloqueio ou sem
+PR/PA, só esquiva. Sem teste, dano em área e alvo em si não
+perguntam.
+
+Ícone redesenhado na direção do Mestre e aprovado na opção A
+(sólido/negativo): d4 mais embaixo, d12 mais em cima e escada
+na diagonal atrás entre eles, monocromático e legível pequeno
+(`public/icon.svg`, com `?v=0.15.7` no manifest para não servir
+o ícone antigo do cache). Retorno preservado:
+`manifest-0.15.6.json` (HTMLs congelados e ícone anterior em
+`icon-0.15.6.svg`).
+
+## v0.15.6 — pacote completo de macros
+
+Engrenagem ⚙ Macro pequena na linha do talento; Quando com
+própria · 2 PA; alcance curto até 6q, médio até 12q e longo
+até 18q impedindo alvo fora; número exato de alvos;
+vantagem/desvantagem mudam o degrau do dado do teste; ajuste
+PM é a única exceção ao teto pelo N; duração pelo dono do
+talento (notificação e sustentação com PM/turno); macro de
+item para ataque, dano e bloqueio. Anéis de condições ficaram
+para outro pacote (sem API nativa: serão próprios, no limite
+interior do anel de status). Retorno preservado:
+`manifest-0.15.5.json`.
+
 ## v0.15.5 — ⚙ Macro e configuração padrão
 
 Botão ⚙ Casas virou ⚙ Macro. Configuração padrão do macro

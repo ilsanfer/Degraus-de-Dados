@@ -240,3 +240,41 @@ export function macroValido(bruto: unknown): Macro | null {
 /** Seleção de dados do macro para o popup (ex.: "8:2"). */
 export const selecaoMacro = (macro: Macro): string =>
   macro.faces ? `${macro.faces}:${macro.dados ?? 1}` : "";
+
+/** Fonte de Dado de Bloqueio nos itens do defensor. */
+export interface FonteBloqueio {
+  bloqueioFaces: number;
+  bloqueiosGratuitos: number;
+}
+
+/**
+ * Melhor bloqueio do defensor: maior dado entre os itens e
+ * bloqueios gratuitos de qualquer item (escudo usa o dado da
+ * armadura/outra fonte, §1.9). Sem dado, faces 0.
+ */
+export function escolherFonteBloqueio(
+  fontes: FonteBloqueio[],
+): FonteBloqueio {
+  return {
+    bloqueioFaces: Math.max(0, ...fontes.map((f) => f.bloqueioFaces || 0)),
+    bloqueiosGratuitos: Math.max(0,
+      ...fontes.map((f) => f.bloqueiosGratuitos || 0)),
+  };
+}
+
+/**
+ * Dano bloqueado (Mestre, §1.9): dano de alvo único com Piso
+ * de Dano, menos o Dado de Bloqueio bruto (sem piso nele),
+ * mínimo 1 — não existe bloqueio completo.
+ */
+export function danoComBloqueio(
+  dadosDano: DadoRolado[], bloqueioRolado: number,
+) {
+  const piso = aplicarPisoDano(dadosDano, false);
+  return {
+    bruto: piso.bruto,
+    danoComPiso: piso.final,
+    bloqueio: bloqueioRolado,
+    final: Math.max(1, piso.final - bloqueioRolado),
+  };
+}

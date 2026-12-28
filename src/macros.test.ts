@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  danoParaGrau, danoParaMaximizar, danosLigadosAoTeste, ehCritico,
+  danoComBloqueio, danoParaGrau, danoParaMaximizar,
+  danosLigadosAoTeste, ehCritico, escolherFonteBloqueio,
   macroValido,
   estadoDoCritico, grauMacro, macrosDoTexto, maximizarDano,
   rotuloMacro, segmentosTalento, textoMacro,
@@ -115,5 +116,27 @@ describe("v0.13.1: macro validado na origem (P2 33)", () => {
       .toEqual({ tipo: "teste", atributo: "DES" });
     expect(macroValido({ tipo: "dano", faces: 8, dados: 2,
       ligacao: "qualquer" })?.ligacao).toBeUndefined();
+  });
+});
+
+describe("defesa de ataque: esquiva/bloqueio (Mestre)", () => {
+  it("bloqueio subtrai do dano com piso, mínimo 1", () => {
+    // d8 rolou 2 -> piso 4; bloqueio 3 -> sofre 1.
+    expect(danoComBloqueio([{ faces: 8, valor: 2 }], 3))
+      .toEqual({ bruto: 2, danoComPiso: 4, bloqueio: 3, final: 1 });
+    // Bloqueio maior que o dano: nunca zera.
+    expect(danoComBloqueio([{ faces: 6, valor: 6 }], 10).final).toBe(1);
+    // Sem bloqueio efetivo, piso vale inteiro.
+    expect(danoComBloqueio([{ faces: 12, valor: 1 }], 0).final).toBe(6);
+  });
+
+  it("maior dado de bloqueio e gratuito de qualquer item", () => {
+    expect(escolherFonteBloqueio([
+      { bloqueioFaces: 6, bloqueiosGratuitos: 0 },
+      { bloqueioFaces: 0, bloqueiosGratuitos: 1 },
+      { bloqueioFaces: 10, bloqueiosGratuitos: 0 },
+    ])).toEqual({ bloqueioFaces: 10, bloqueiosGratuitos: 1 });
+    expect(escolherFonteBloqueio([]))
+      .toEqual({ bloqueioFaces: 0, bloqueiosGratuitos: 0 });
   });
 });
