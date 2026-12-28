@@ -3,7 +3,8 @@ import type { Atributo } from "./ficha";
 /**
  * Talentos por casas (v0.15.0, desenho aprovado pelo Mestre):
  * a frase do Cap. 3 da v1.10 vira seletores — quando (própria
- * 1 PA / reação 1 PR), alcance, alvo tipo (em si / aliados / ameaças) + número,
+ * 1 PA / 2 PA / reação 1 PR), alcance (curto até 6q,
+ * médio até 12q, longo até 18q), alvo tipo (em si / aliados / ameaças) + número,
  * atributo testado, dano (sem dano incluso), condição (com
  * personalizada, como a ancestralidade personalizada) e
  * duração. Preço em PM somado das casas; teto pela faixa do
@@ -11,7 +12,7 @@ import type { Atributo } from "./ficha";
  * Lógica pura, sem SDK, sem polling.
  */
 
-export type QuandoTalento = "propria" | "reacao";
+export type QuandoTalento = "propria" | "propria-2pa" | "reacao";
 export type AlcanceTalento = "curto" | "medio" | "longo";
 export type AlvoTipoTalento = "si" | "aliados" | "ameacas";
 export type GravidadeCondicao = "leve" | "media" | "grave";
@@ -43,8 +44,11 @@ export interface CasasTalento {
   duracao: DuracaoTalento;
   /** Vantagem/Desvantagem aplicada (+1 PM, tabela da pesquisa). */
   efeito: EfeitoTalento;
-  /** Ajuste manual do custo final: + ou − PM sobre a conta. */
+  /** Ajuste manual do custo final: + ou − PM sobre a conta.
+   *  Só ele pode passar do teto pelo N (Mestre). */
   ajustePm: number;
+  /** PM cobrado a cada turno sustentado (0 = sem custo). */
+  sustentacaoPm: number;
   /** Sub macro de efeito secundário (segunda parte). */
   segundaParte: SegundaParteTalento;
   /** Texto escrito do efeito da segunda parte. */
@@ -62,6 +66,12 @@ export interface CondicaoAtiva {
    *  turno do alvo (não no turno em que foi aplicada nele). */
   aplicadaRodada: number;
   aplicadaAgindoId: string | null;
+  /** Dono/autor do talento: duração conta pelo turno dele. */
+  autorId: string;
+  autorNome: string;
+  sustentacaoPm: number;
+  aplicadaRevisao: number;
+  ultimaSustentacaoRevisao: number;
 }
 
 /** Configuração padrão do macro (captura do Mestre): própria
@@ -71,7 +81,7 @@ export interface CondicaoAtiva {
 export const CASAS_PADRAO: CasasTalento = {
   nivel: 1, quando: "propria", alcance: "curto", alvoTipo: "si", alvoNumero: 1,
   atributo: "sem-teste", danoFaces: 0, condicao: "sem",
-  condicaoNome: "", gravidade: "leve", duracao: "instantanea", efeito: "nenhum", ajustePm: 0,
+  condicaoNome: "", gravidade: "leve", duracao: "instantanea", efeito: "nenhum", ajustePm: 0, sustentacaoPm: 0,
   segundaParte: "nenhuma", segundaParteTexto: "",
 };
 
@@ -84,7 +94,8 @@ const inteiro = (v: unknown, padrao: number, min: number, max: number) => {
 export function normalizarCasas(bruto: unknown): CasasTalento | null {
   if (!bruto || typeof bruto !== "object") return null;
   const c = bruto as Partial<CasasTalento>;
-  const quando = c.quando === "reacao" ? "reacao" : "propria";
+  const quando = c.quando === "reacao" || c.quando === "propria-2pa"
+    ? c.quando : "propria";
   const alcance = c.alcance === "medio" || c.alcance === "longo"
     ? c.alcance : "curto";
   // Legado: alvos "si"/"aliado"/1-4 vira tipo + número.
@@ -124,6 +135,7 @@ export function normalizarCasas(bruto: unknown): CasasTalento | null {
       ? c.condicaoNome.slice(0, 200) : "",
     gravidade, duracao, efeito,
     ajustePm: inteiro(c.ajustePm, 0, -5, 5),
+    sustentacaoPm: inteiro(c.sustentacaoPm, 0, 0, 5),
     segundaParte,
     segundaParteTexto: "",
   };
@@ -133,6 +145,16 @@ export const tetoDoNivel = (nivel: number) =>
   nivel <= 4 ? 3 : nivel <= 8 ? 5 : 7;
 export const faixaDoNivel = (nivel: number) =>
   nivel <= 4 ? "N1–4" : nivel <= 8 ? "N5–8" : "N9–12";
+
+/** Rótulo do custo de ação do Quando (Mestre: 2 PA incluso). */
+export const rotuloAcaoCasas = (quando: QuandoTalento) =>
+  quando === "reacao" ? "1 PR" : quando === "propria-2pa" ? "2 PA" : "1 PA";
+
+/** Limite de cada alcance em quadrados (Mestre). */
+export const LIMITE_ALCANCE: Record<AlcanceTalento, number> =
+  { curto: 6, medio: 12, longo: 18 };
+export const rotuloAlcance = (alcance: AlcanceTalento) =>
+  `${alcance === "medio" ? "médio" : alcance} (até ${LIMITE_ALCANCE[alcance]}q)`;
 
 const PRECO_DANO: Record<number, number> =
   { 0: 0, 4: 1, 6: 2, 8: 3, 10: 4, 12: 5 };
@@ -167,12 +189,15 @@ export function contaCasas(casas: CasasTalento): ContaTalento {
     ? efeitosAntes >= 2 ? 2 : 1
     : casas.segundaParte === "condicional" ? 1 : 0;
   const ajuste = inteiro(casas.ajustePm, 0, -5, 5);
-  const custo = Math.max(0,
-    dano + condicao + alcance + alvos + efeito + segundaParte + ajuste);
+  const custoBase = Math.max(0,
+    dano + condicao + alcance + alvos + efeito + segundaParte);
+  const custo = Math.max(0, custoBase + ajuste);
   const teto = tetoDoNivel(casas.nivel);
   return { dano, condicao, alcance, alvos, efeito, segundaParte, ajuste,
     custo, teto,
-    dentroDoTeto: custo <= teto };
+    // Ajuste PM é a única exceção ao teto (Mestre): a conta
+    // sem o ajuste positivo precisa caber; o excesso dele passa.
+    dentroDoTeto: custo <= teto || (ajuste > 0 && custoBase <= teto) };
 }
 
 export const custoPmCasas = (casas: CasasTalento) =>
@@ -202,10 +227,10 @@ export const rotuloDuracao = (duracao: DuracaoTalento) =>
 
 /** Frase montada das casas, como no mockup aprovado. */
 export function fraseCasas(nome: string, casas: CasasTalento): string {
-  const acao = casas.quando === "reacao" ? "1 PR" : "1 PA";
+  const acao = rotuloAcaoCasas(casas.quando);
   const cabeca = `${nome.trim() || "Talento"} (${acao}, `
     + `${custoPmCasas(casas)} PM) — `;
-  const alcanceTxt = casas.alcance === "medio" ? "médio" : casas.alcance;
+  const alcanceTxt = rotuloAlcance(casas.alcance);
   const semTeste = casas.atributo === "sem-teste";
   const quem = casas.alvoTipo === "si"
     ? semTeste ? "em si, sem teste" : `em si testa ${casas.atributo}`
@@ -219,7 +244,9 @@ export function fraseCasas(nome: string, casas: CasasTalento): string {
   }
   const condicao = nomeCondicaoCasas(casas);
   if (condicao) {
-    efeitos.push(`fica ${condicao} (${rotuloDuracao(casas.duracao)})`);
+    efeitos.push(`fica ${condicao} (${rotuloDuracao(casas.duracao)}`
+      + `${casas.duracao === "sustentado"
+        ? `, sustentar ${casas.sustentacaoPm ?? 0} PM/turno` : ""})`);
   }
   const principal = cabeca + quem + (efeitos.length
     ? semTeste ? `: ${efeitos.join(" e ")}`
@@ -249,16 +276,14 @@ export function sucessoDoAutor(
 }
 
 /**
- * Alcance que impede (Mestre): curto é até 6q — distância em
- * quadrados (centros/dpi) acima disso impede o alvo. Médio/
- * longo não têm medida definida no desenho aprovado, então
- * não inventamos limite para eles.
+ * Alcance que impede (Mestre): curto até 6q, médio até 12q,
+ * longo até 18q — distância em quadrados (centros/dpi) acima
+ * do limite impede o alvo (tolerância de meia célula).
  */
 export function dentroDoAlcance(
   alcance: AlcanceTalento, distanciaQuadrados: number,
 ): boolean {
-  if (alcance !== "curto") return true;
-  return distanciaQuadrados <= 6.5;
+  return distanciaQuadrados <= LIMITE_ALCANCE[alcance] + 0.5;
 }
 
 export const distanciaQuadrados = (
@@ -266,16 +291,19 @@ export const distanciaQuadrados = (
 ) => dpi > 0
   ? Math.hypot(a.x - b.x, a.y - b.y) / dpi : 0;
 
-/** Condição expira no início do próximo turno do alvo. */
+/** Condição expira no início do próximo turno do DONO do
+ *  talento (autor), que é notificado então (Mestre). Legado
+ *  sem autor conta pelo turno do alvo. */
 export function condicaoExpirou(
   condicao: CondicaoAtiva, rodada: number, agindoId: string | null,
   tokenId: string,
 ): boolean {
   if (condicao.duracao !== "proximo-turno") return false;
-  if (agindoId !== tokenId) return false;
-  // Aplicada nele durante o próprio turno: só no próximo.
+  const donoTurno = condicao.autorId || tokenId;
+  if (agindoId !== donoTurno) return false;
+  // Aplicada durante o turno do dono: só no próximo dele.
   return !(rodada === condicao.aplicadaRodada
-    && condicao.aplicadaAgindoId === tokenId);
+    && condicao.aplicadaAgindoId === donoTurno);
 }
 
 export function normalizarCondicoes(bruto: unknown): CondicaoAtiva[] {
@@ -296,6 +324,14 @@ export function normalizarCondicoes(bruto: unknown): CondicaoAtiva[] {
       aplicadaRodada: inteiro(item.aplicadaRodada, 0, 0, 9999),
       aplicadaAgindoId: typeof item.aplicadaAgindoId === "string"
         ? item.aplicadaAgindoId.slice(0, 200) : null,
+      autorId: typeof item.autorId === "string"
+        ? item.autorId.slice(0, 200) : "",
+      autorNome: typeof item.autorNome === "string"
+        ? item.autorNome.slice(0, 200) : "",
+      sustentacaoPm: inteiro(item.sustentacaoPm, 0, 0, 5),
+      aplicadaRevisao: inteiro(item.aplicadaRevisao, -1, -1, 999999),
+      ultimaSustentacaoRevisao: inteiro(
+        item.ultimaSustentacaoRevisao, -1, -1, 999999),
     }];
   });
 }

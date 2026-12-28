@@ -64,18 +64,20 @@ function desenharBalao() {
 
 function desenharAlvos() {
   const quantidade = Number(parametros.get("quantidade")) || 0;
+  const esperado = Number(parametros.get("esperado")) || 0;
   const nomes = parametros.get("nomes") ?? "";
   app.innerHTML = `<div class="balao-talento balao-barra" role="dialog"
       aria-label="Selecionar alvos do teste">
     <div class="balao-nome">🎯 Alvos do teste</div>
     <div class="balao-texto">Clique nos tokens da mesa (Shift para
-      vários). ${quantidade
+      vários). ${esperado ? `Escolha exatamente ${esperado}. ` : ""}${quantidade
         ? `Selecionados: <b>${escapar(nomes)}</b>`
         : "Nenhum alvo ainda."}</div>
     <div class="balao-acoes">
       <button data-cancelar>Cancelar</button>
       <button class="balao-principal" data-resolver
-        ${quantidade ? "" : "disabled"}>Resolver ${quantidade || ""}</button>
+        ${quantidade && (!esperado || quantidade === esperado)
+          ? "" : "disabled"}>Resolver ${quantidade || ""}</button>
     </div>
   </div>`;
   app.querySelector("[data-cancelar]")?.addEventListener("click", () =>
@@ -113,8 +115,33 @@ function desenharCritico() {
     }));
 }
 
+function desenharSustentar() {
+  const nome = parametros.get("nome") ?? "Talento";
+  const condicao = parametros.get("condicao") ?? "condição";
+  const alvo = parametros.get("alvo") ?? "alvo";
+  const custo = Number(parametros.get("custo")) || 0;
+  app.innerHTML = `<div class="balao-talento balao-barra" role="dialog"
+      aria-label="Sustentar talento">
+    <div class="balao-nome">Sustentar ${escapar(nome)}?</div>
+    <div class="balao-texto">${escapar(condicao)} em ${escapar(alvo)}.
+      Sustentar consome ${custo} PM.</div>
+    <div class="balao-acoes">
+      <button data-sustentar="nao">Encerrar</button>
+      <button class="balao-principal" data-sustentar="sim">Sustentar · ${custo} PM</button>
+    </div>
+  </div>`;
+  app.querySelectorAll<HTMLButtonElement>("[data-sustentar]").forEach((b) =>
+    b.addEventListener("click", () => {
+      app.querySelectorAll<HTMLButtonElement>("[data-sustentar]")
+        .forEach((outro) => { outro.disabled = true; });
+      void enviar({ tipo: "sustentacao-escolha",
+        sustentar: b.dataset.sustentar === "sim" });
+    }));
+}
+
 function desenhar() {
-  if (modo === "alvos") desenharAlvos();
+  if (modo === "sustentar") desenharSustentar();
+  else if (modo === "alvos") desenharAlvos();
   else if (modo === "critico") desenharCritico();
   else desenharBalao();
 }

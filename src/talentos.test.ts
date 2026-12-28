@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   CASAS_PADRAO, condicaoExpirou, contaCasas, dentroDoAlcance,
   distanciaQuadrados, fraseCasas, normalizarCasas, podeSalvarCasas,
-  sucessoDoAutor, tetoDoNivel, type CasasTalento,
+  rotuloAcaoCasas, rotuloAlcance, sucessoDoAutor, tetoDoNivel,
+  type CasasTalento,
 } from "./talentos";
 import { compactarFicha, fichaDaCriacao, normalizarFicha } from "./ficha";
 
@@ -100,7 +101,11 @@ describe("casas do talento (v0.15.0)", () => {
     expect(contaCasas({ ...lanca, ajustePm: 2 }).custo).toBe(5);
     expect(contaCasas({ ...lanca, ajustePm: -2 }).custo).toBe(1);
     expect(contaCasas({ ...lanca, ajustePm: -5 }).custo).toBe(0);
-    expect(contaCasas({ ...lanca, ajustePm: 1 }).dentroDoTeto).toBe(false);
+    // Ajuste PM é a única exceção ao teto (Mestre).
+    expect(contaCasas({ ...lanca, ajustePm: 1 }).dentroDoTeto).toBe(true);
+    expect(podeSalvarCasas({ ...lanca, ajustePm: 5 })).toBe(true);
+    expect(podeSalvarCasas({ ...lanca, danoFaces: 8, ajustePm: 1 }))
+      .toBe(false);
     expect(fraseCasas("Lança", { ...lanca, ajustePm: -1 })).toContain("2 PM");
     expect(normalizarCasas({ ...lanca, ajustePm: 99 })?.ajustePm).toBe(5);
     expect(normalizarCasas({ ...lanca, efeito: "x" })?.efeito)
@@ -136,11 +141,24 @@ describe("casas do talento (v0.15.0)", () => {
     expect(sucessoDoAutor("si", false)).toBe(false);
   });
 
-  it("alcance curto impede além de 6q; médio/longo sem limite inventado", () => {
+  it("Quando 2 PA: normaliza, rotula e fraseia", () => {
+    const dois = { ...lanca, quando: "propria-2pa" as const };
+    expect(normalizarCasas(dois)?.quando).toBe("propria-2pa");
+    expect(rotuloAcaoCasas("propria-2pa")).toBe("2 PA");
+    expect(fraseCasas("Golpe", dois)).toContain("2 PA, 3 PM");
+  });
+
+  it("alcance impede nos três: curto 6q, médio 12q, longo 18q", () => {
     expect(dentroDoAlcance("curto", 6)).toBe(true);
     expect(dentroDoAlcance("curto", 7)).toBe(false);
-    expect(dentroDoAlcance("medio", 30)).toBe(true);
-    expect(dentroDoAlcance("longo", 30)).toBe(true);
+    expect(dentroDoAlcance("medio", 12)).toBe(true);
+    expect(dentroDoAlcance("medio", 13)).toBe(false);
+    expect(dentroDoAlcance("longo", 18)).toBe(true);
+    expect(dentroDoAlcance("longo", 19)).toBe(false);
+    expect(rotuloAlcance("medio")).toBe("médio (até 12q)");
+    expect(rotuloAlcance("longo")).toBe("longo (até 18q)");
+    expect(fraseCasas("Lança", { ...lanca, alcance: "medio" }))
+      .toContain("alcance médio (até 12q)");
     expect(distanciaQuadrados({ x: 0, y: 0 }, { x: 300, y: 400 }, 100))
       .toBe(5);
   });
@@ -148,12 +166,13 @@ describe("casas do talento (v0.15.0)", () => {
   it("condição expira no início do próximo turno, não no atual", () => {
     const base = { id: "c1", nome: "Congelado", gravidade: "leve" as const,
       duracao: "proximo-turno" as const, fonte: "Lança",
-      aplicadaRodada: 1, aplicadaAgindoId: "autor" };
-    expect(condicaoExpirou(base, 1, "alvo", "alvo")).toBe(true);
-    expect(condicaoExpirou(
-      { ...base, aplicadaAgindoId: "alvo" }, 1, "alvo", "alvo")).toBe(false);
-    expect(condicaoExpirou(
-      { ...base, aplicadaAgindoId: "alvo" }, 2, "alvo", "alvo")).toBe(true);
+      aplicadaRodada: 1, aplicadaAgindoId: "autor",
+      autorId: "autor", autorNome: "Autor", sustentacaoPm: 0,
+      aplicadaRevisao: 1, ultimaSustentacaoRevisao: -1 };
+    // Expira no turno do DONO do talento, não no do alvo.
+    expect(condicaoExpirou(base, 1, "alvo", "alvo")).toBe(false);
+    expect(condicaoExpirou(base, 1, "autor", "alvo")).toBe(false);
+    expect(condicaoExpirou(base, 2, "autor", "alvo")).toBe(true);
     expect(condicaoExpirou(
       { ...base, duracao: "manual" }, 2, "alvo", "alvo")).toBe(false);
   });
@@ -174,11 +193,30 @@ describe("casas do talento (v0.15.0)", () => {
     ficha.talentos[0] = { ...ficha.talentos[0], nome: "Lança de Gelo",
       texto: "descrição mantida", casas: lanca };
     ficha.condicoes = [{ id: "c1", nome: "Congelado",
-      gravidade: "leve", duracao: "proximo-turno", fonte: "Lança",
-      aplicadaRodada: 1, aplicadaAgindoId: null }];
+      gravidade: "leve", duracao: "sustentado", fonte: "Lança",
+      aplicadaRodada: 1, aplicadaAgindoId: null,
+      autorId: "autor", autorNome: "Autor", sustentacaoPm: 2,
+      aplicadaRevisao: 3, ultimaSustentacaoRevisao: -1 }];
+    ficha.equipamentos = [{ id: "eq1", nome: "Espada", descricao: "",
+      macro: { ataque: "FOR", alcance: "curto", danoFaces: 6,
+        bloqueioFaces: 6, bloqueiosGratuitos: 1 } }];
     const volta = normalizarFicha(compactarFicha(ficha))!;
     expect(volta.talentos[0].casas).toEqual(lanca);
     expect(volta.talentos[0].texto).toBe("descrição mantida");
-    expect(volta.condicoes[0].nome).toBe("Congelado");
+    expect(volta.condicoes[0]).toMatchObject(
+      { nome: "Congelado", autorId: "autor", sustentacaoPm: 2 });
+    expect(volta.equipamentos[0].macro).toMatchObject(
+      { ataque: "FOR", danoFaces: 6, bloqueioFaces: 6 });
+  });
+});
+
+describe("sustentação e ajuste PM (v0.15.6)", () => {
+  it("sustentado guarda PM/turno e fraseia", () => {
+    const casas = { ...lanca, duracao: "sustentado" as const,
+      sustentacaoPm: 2 };
+    expect(normalizarCasas(casas)?.sustentacaoPm).toBe(2);
+    expect(fraseCasas("Lança", casas)).toContain("sustentar 2 PM/turno");
+    expect(normalizarCasas({ ...casas, sustentacaoPm: 99 })
+      ?.sustentacaoPm).toBe(5);
   });
 });

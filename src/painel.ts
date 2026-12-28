@@ -62,7 +62,7 @@ import {
 import { escaparHtml } from "./texto";
 import {
   CASAS_PADRAO, contaCasas, faixaDoNivel, fraseCasas, podeSalvarCasas,
-  rotuloDuracao, type CasasTalento,
+  rotuloAcaoCasas, rotuloDuracao, type CasasTalento,
 } from "./talentos";
 import { INTERVALO_SINAL_PAINEL_MS } from "./camada";
 
@@ -606,16 +606,13 @@ function casasTalentoHtml(
       <p class="casas-frase">${escapar(fraseCasas(t.nome, t.casas))}</p>
       <div class="casas-acoes">
         <button class="casas-usar" data-talento-usar="${t.id}">Usar · ${
-          t.casas.quando === "reacao" ? "1 PR" : "1 PA"} + ${conta.custo} PM</button>
-        <button class="iconbtn" data-casas-abrir="${t.id}" ${dis}
-          title="Ajustar macro" aria-label="Ajustar macro">⚙</button>
+          rotuloAcaoCasas(t.casas.quando)} + ${conta.custo} PM</button>
       </div>
     </div>`;
   }
-  if (!casasAbertas.has(t.id)) {
-    return `<div class="macro-menu"><button class="macro-mais"
-      data-casas-abrir="${t.id}" ${dis}>⚙ Macro</button></div>`;
-  }
+  // Sem macro ainda: nada aqui embaixo — a engrenagem pequena
+  // na fileira do talento (tal-tools) abre o construtor.
+  if (!casasAbertas.has(t.id)) return "";
   const atual = casasAtuais(t, ficha);
   const conta = contaCasas(atual);
   const sel = (campo: string, rotulo: string,
@@ -631,11 +628,15 @@ function casasTalentoHtml(
       <span>teto <b>${conta.teto} PM</b> (${faixaDoNivel(atual.nivel)})</span>
       <span>custo <b>${conta.custo} PM</b></span>
       <span class="selo-teto ${conta.dentroDoTeto ? "ok" : "acima"}">${
-        conta.dentroDoTeto ? "✓ dentro do teto" : "⚠ acima do teto — não salva"}</span>
+        conta.dentroDoTeto
+          ? conta.custo > conta.teto
+            ? "✓ acima do teto só pelo ajuste PM"
+            : "✓ dentro do teto"
+          : "⚠ acima do teto — não salva"}</span>
     </div>
     <div class="casas-grade">
-      ${sel("quando", "Quando", [["propria", "própria · 1 PA"], ["reacao", "reação · 1 PR"]], atual.quando)}
-      ${sel("alcance", "alcance", [["curto", "curto (até 6q)"], ["medio", "médio"], ["longo", "longo"]], atual.alcance)}
+      ${sel("quando", "Quando", [["propria", "própria · 1 PA"], ["propria-2pa", "própria · 2 PA"], ["reacao", "reação · 1 PR"]], atual.quando)}
+      ${sel("alcance", "alcance", [["curto", "curto (até 6q)"], ["medio", "médio (até 12q)"], ["longo", "longo (até 18q)"]], atual.alcance)}
       ${sel("alvoTipo", "alvos", [["si", "em si"], ["aliados", "aliados"], ["ameacas", "ameaças"]], atual.alvoTipo)}
       ${sel("alvoNumero", "número de alvos", [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]], String(atual.alvoNumero))}
       ${sel("atributo", "testa", [["sem-teste", "sem teste"], ...ATRIBUTOS.map((a) => [a, a] as [string, string])], atual.atributo)}
@@ -644,6 +645,12 @@ function casasTalentoHtml(
       ${sel("efeito", "efeito", [["nenhum", "sem efeito"], ["vantagem", "vantagem"], ["desvantagem", "desvantagem"]], atual.efeito)}
       ${sel("ajustePm", "PM", Array.from({ length: 11 }, (_, i) => { const v = i - 5; return [String(v), v === 0 ? "0 PM" : `${v > 0 ? "+" : "−"}${Math.abs(v)} PM`] as [string, string]; }), String(atual.ajustePm))}
       ${sel("duracao", "duração", [["instantanea", "instantânea"], ["proximo-turno", "início do próximo turno"], ["sustentado", "sustentado"]], atual.duracao)}
+      ${atual.duracao === "sustentado"
+        ? sel("sustentacaoPm", "sustentar (PM/turno)",
+            Array.from({ length: 6 }, (_, i) =>
+              [String(i), `${i} PM`] as [string, string]),
+            String(atual.sustentacaoPm ?? 0))
+        : ""}
     </div>
     ${atual.condicao === "personalizada" ? `<div class="casas-grade">
       <label class="casa-campo">Nome da condição<input
@@ -660,11 +667,9 @@ function casasTalentoHtml(
     <div class="casas-acoes">
       <button class="balao-principal casas-usar" data-talento-usar="${t.id}"
         ${t.casas && conta.dentroDoTeto ? "" : "disabled"}>Usar · ${
-          atual.quando === "reacao" ? "1 PR" : "1 PA"} + ${conta.custo} PM</button>
+          rotuloAcaoCasas(atual.quando)} + ${conta.custo} PM</button>
       <button data-casas-pronto="${t.id}"
         ${editavel && conta.dentroDoTeto ? "" : "disabled"}>Pronto</button>
-      <button class="iconbtn" data-casas-fechar="${t.id}"
-        title="Colapsar macro" aria-label="Colapsar macro">⚙</button>
       ${t.casas ? `<button data-casas-remover="${t.id}" ${dis}>Remover macro</button>` : ""}
     </div>
   </div>`;
@@ -683,6 +688,12 @@ function talentosHtml(ficha: Ficha, editavel: boolean) {
         maxlength="${MAX_TEXTO_CURTO}"
         placeholder="Nome do talento" ${dis} />
       <span class="tal-tools">
+        ${casasAbertas.has(t.id)
+          ? `<button class="iconbtn" data-casas-fechar="${t.id}"
+          title="Colapsar macro" aria-label="Colapsar macro">⚙</button>`
+          : `<button class="iconbtn" data-casas-abrir="${t.id}" ${dis}
+          title="${t.casas ? "Ajustar macro" : "Macro"}"
+          aria-label="${t.casas ? "Ajustar macro" : "Macro"}">⚙</button>`}
         <button class="iconbtn" data-talento-mostrar="${t.id}"
           ${t.nome.trim() || t.texto.trim() ? "" : "disabled"}
           title="Mostrar no token (balão de texto) e registrar no log"
@@ -706,7 +717,17 @@ function itensHtml(ficha: Ficha, editavel: boolean) {
     <button class="iconbtn" data-equip-mais ${editavel && !noLimite ? "" : "disabled"}
       title="${noLimite ? `Limite de ${MAX_EQUIPAMENTOS} equipamentos` : "Acrescentar equipamento"}"
       aria-label="Acrescentar equipamento">+</button></div>` +
-  ficha.equipamentos.map((e) => `<div class="ficha-cartao"><div class="linha-espaco">
+  ficha.equipamentos.map((e) => {
+    const m = e.macro ?? { ataque: "sem", alcance: "curto",
+      danoFaces: 0, bloqueioFaces: 0, bloqueiosGratuitos: 0 };
+    const selItem = (campo: string, rotulo: string,
+      opcoes: [string, string][], valor: string) =>
+      `<label class="casa-campo">${rotulo}<select data-equip-macro="${e.id}:${campo}" ${dis}>${
+        opcoes.map(([v, r]) => `<option value="${v}" ${v === valor ? "selected" : ""}>${r}</option>`).join("")
+      }</select></label>`;
+    const dadosOpcoes: [string, string][] = [["0", "sem"],
+      ...DEGRAUS.map((d) => [String(d), `d${d}`] as [string, string])];
+    return `<div class="ficha-cartao"><div class="linha-espaco">
     <input class="ficha-campo" data-equip-nome="${e.id}" value="${escapar(e.nome)}"
       maxlength="${MAX_TEXTO_CURTO}" ${dis} />
     <button class="iconbtn" data-equip-excluir="${e.id}" ${dis} aria-label="Excluir equipamento">×</button>
@@ -714,7 +735,24 @@ function itensHtml(ficha: Ficha, editavel: boolean) {
   <textarea class="ficha-campo" data-equip-descricao="${e.id}"
     maxlength="${MAX_TEXTO_LONGO}"
     placeholder="Descrição do equipamento" ${dis}>${escapar(e.descricao)}</textarea>
-  </div>`).join("") +
+  <div class="casas-grade">
+    ${selItem("ataque", "ataque", [["sem", "sem ataque"],
+      ...ATRIBUTOS.map((a) => [a, a] as [string, string])], m.ataque)}
+    ${selItem("alcance", "alcance", [["curto", "curto (até 6q)"],
+      ["medio", "médio (até 12q)"], ["longo", "longo (até 18q)"]], m.alcance)}
+    ${selItem("danoFaces", "dano", dadosOpcoes, String(m.danoFaces))}
+    ${selItem("bloqueioFaces", "bloqueio", dadosOpcoes, String(m.bloqueioFaces))}
+    ${selItem("bloqueiosGratuitos", "bloq. gratuitos",
+      [["0", "0"], ["1", "1/turno"], ["2", "2/turno"]],
+      String(m.bloqueiosGratuitos))}
+  </div>
+  <div class="casas-acoes">
+    ${m.ataque !== "sem" ? `<button data-equip-usar="${e.id}:ataque" ${dis}>⚔ Ataque · 1 PA</button>` : ""}
+    ${m.danoFaces ? `<button data-equip-usar="${e.id}:dano" ${dis}>💥 Dano d${m.danoFaces}</button>` : ""}
+    ${m.bloqueioFaces ? `<button data-equip-usar="${e.id}:bloqueio" ${dis}>🛡 Bloqueio d${m.bloqueioFaces}</button>` : ""}
+  </div>
+  </div>`;
+  }).join("") +
   `<div class="ficha-secao"><strong>Riquezas</strong></div>` +
   CATEGORIAS_RIQUEZA.map(({ categoria, condicao }) => `
     <div class="riqueza-linha"><div><b>Riqueza ${categoria}</b><small>${condicao}</small></div>
@@ -1384,6 +1422,33 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
         x.id === area.dataset.equipDescricao
           ? { ...x, descricao: area.value } : x) },
     }))));
+  secao.querySelectorAll<HTMLSelectElement>("[data-equip-macro]").forEach((sel) =>
+    sel.addEventListener("change", () => {
+      const [equipId, campo] = sel.dataset.equipMacro!.split(":");
+      void salvarFicha((f) => ({
+        ficha: { ...f, equipamentos: f.equipamentos.map((x) => {
+          if (x.id !== equipId) return x;
+          const macro = { ataque: "sem" as const, alcance: "curto" as const,
+            danoFaces: 0, bloqueioFaces: 0, bloqueiosGratuitos: 0,
+            ...x.macro };
+          if (campo === "ataque") macro.ataque = sel.value as typeof macro.ataque;
+          else if (campo === "alcance") macro.alcance = sel.value as typeof macro.alcance;
+          else if (campo === "danoFaces") macro.danoFaces = Number(sel.value) || 0;
+          else if (campo === "bloqueioFaces") macro.bloqueioFaces = Number(sel.value) || 0;
+          else if (campo === "bloqueiosGratuitos") {
+            macro.bloqueiosGratuitos = Number(sel.value) || 0;
+          }
+          return { ...x, macro };
+        }) },
+      })).then(() => redesenharFichaForcado(true));
+    }));
+  on("[data-equip-usar]", async (el) => {
+    (el as HTMLButtonElement).disabled = true;
+    const [equipId, acao] = el.dataset.equipUsar!.split(":");
+    await OBR.broadcast.sendMessage(CANAL_UI, {
+      tipo: "item-macro-usar", tokenId, equipId, acao,
+    }, { destination: "LOCAL" }).catch(() => undefined);
+  });
   secao.querySelectorAll<HTMLSelectElement>("[data-riqueza]").forEach((sel) =>
     sel.addEventListener("change", () => {
       // O redesenho comum é bloqueado com o seletor focado; sem forçar,
@@ -2208,10 +2273,13 @@ function desenharDados(
               saldo: saldos[custoRecurso] }
           : null,
         soMestre: !token.visible || ficha.tipo === "ameaca",
+        efeitoTeste: ficha.vantagem ? "vantagem" as const
+          : ficha.desvantagem ? "desvantagem" as const : null,
       };
       const assinatura = JSON.stringify([
         token.id, externo.nome, externo.valores,
         [...externo.riquezasFicha], externo.custo, externo.soMestre,
+        externo.efeitoTeste,
       ]);
       if (menuDados && menuDadosTokenId === token.id) {
         // Mesmo token: só atualiza o externo se mudou — tipo,
@@ -2240,6 +2308,7 @@ function desenharDados(
         modificadorInicial: modificadorGuiaDados,
         mostrarModificador: true,
         selecaoInicial: selecaoGuiaDados,
+        cdInicial: 0,
         confirmacaoRiqueza: null,
         confirmarRiquezaExterna: true,
         envolverPopup: false,

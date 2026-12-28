@@ -246,6 +246,23 @@ export function ajustarSelecao(
   return nova;
 }
 
+/** Vantagem/desvantagem (Mestre): cada dado do teste sobe ou
+ *  desce um degrau de categoria (2d8 -> 2d10 / 2d6), travado
+ *  nas pontas d4/d12. */
+export function deslocarSelecaoDegrau(
+  selecao: SelecaoDados, delta: number,
+): SelecaoDados {
+  const nova: Record<number, number> = {};
+  for (const faces of DEGRAUS) {
+    const qtd = selecao[faces] ?? 0;
+    if (!qtd) continue;
+    const i = Math.max(0, Math.min(DEGRAUS.length - 1,
+      DEGRAUS.indexOf(faces) + delta));
+    nova[DEGRAUS[i]] = (nova[DEGRAUS[i]] ?? 0) + qtd;
+  }
+  return nova;
+}
+
 /** Conjunto da seleção ("2d8", "d8+d10"); vazio = nenhum dado. */
 export function conjuntoDaSelecao(selecao: SelecaoDados): string {
   return DEGRAUS

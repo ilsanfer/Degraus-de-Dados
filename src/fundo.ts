@@ -70,7 +70,8 @@ import {
 } from "./local";
 import {
   condicaoExpirou, contaCasas, dentroDoAlcance, distanciaQuadrados,
-  fraseCasas, nomeCondicaoCasas, podeSalvarCasas, sucessoDoAutor,
+  fraseCasas, nomeCondicaoCasas, podeSalvarCasas, rotuloAcaoCasas,
+  rotuloAlcance, sucessoDoAutor,
   type CasasTalento,
 } from "./talentos";
 import {
@@ -385,7 +386,7 @@ async function abrirBalaoHtml(
     ...(talentoId ? { talento: talentoId } : {}),
     ...(casas ? {
       frase: fraseCasas(titulo, casas),
-      usar: `Usar · ${casas.quando === "reacao" ? "1 PR" : "1 PA"}`
+      usar: `Usar · ${rotuloAcaoCasas(casas.quando)}`
         + ` + ${contaCasas(casas).custo} PM`,
     } : {}),
   });
@@ -1190,7 +1191,7 @@ interface PedidoPopup {
   dadoRiqueza?: unknown; categoriaRiqueza?: unknown;
   riquezas?: unknown; pa?: unknown; par?: unknown;
   selecao?: unknown; modificador?: unknown;
-  danoModo?: unknown; macroContexto?: unknown;
+  danoModo?: unknown; macroContexto?: unknown; cd?: unknown;
 }
 /**
  * Abre o popup REVALIDANDO o estado fresco (revisão P0 6):
@@ -1250,6 +1251,11 @@ async function abrirPopupRolagem(pedido: PedidoPopup) {
       params.set("atributo", pedido.atributo);
     }
     params.set("tipo", tipoPedido);
+    if (ficha?.vantagem) params.set("efeito", "vantagem");
+    else if (ficha?.desvantagem) params.set("efeito", "desvantagem");
+    if (Number(pedido.cd) > 0) {
+      params.set("cd", String(Math.min(99, Math.round(Number(pedido.cd)))));
+    }
     if (ehTesteMacro) params.set("trava", "1");
     // Riqueza: dado/categoria conferidos contra a ficha fresca.
     const categoriaRiqueza = Math.min(5, Math.max(1,
@@ -1314,16 +1320,22 @@ async function abrirPopupRolagem(pedido: PedidoPopup) {
 interface ContextoCasas {
   talentoId: string; casas: CasasTalento;
 }
+interface ContextoItem {
+  equipId: string; atributo: string; danoFaces: number;
+  alcance: "curto" | "medio" | "longo";
+}
 interface SelecaoAlvosMacro {
   origemId: string; macro: Macro; indice: number;
   macros: Macro[]; talentoNome: string; alvos: string[];
   /** Talento por casas (v0.15.0): autor paga, iniciativa dele. */
   contextoCasas?: ContextoCasas;
+  contextoItem?: ContextoItem;
 }
 interface FilaMacro {
   id: string; origemId: string; origemNome: string; talentoNome: string;
   atributo: string; ligados: Macro[]; alvos: string[]; atual: number;
   contextoCasas?: ContextoCasas;
+  contextoItem?: ContextoItem;
   grauAtual: GrauMacro | null;
   /** Travas síncronas de reentrância (revisão P0 7). */
   resolvendoTeste: boolean;
@@ -1357,6 +1369,9 @@ async function atualizarBarraAlvos() {
     ? await OBR.scene.items.getItems<Item>(selecionandoAlvos.alvos)
       .catch(() => [] as Item[]) : [];
   await abrirBarraMacro("alvos", {
+    esperado: String(selecionandoAlvos.contextoCasas
+      ? selecionandoAlvos.contextoCasas.casas.alvoNumero
+      : selecionandoAlvos.contextoItem ? 1 : 0),
     quantidade: String(selecionandoAlvos.alvos.length),
     nomes: tokens.map((t) => t.name || "Token").join(", "),
   });
@@ -1501,7 +1516,7 @@ async function usarTalento(tokenId: string, talentoId: string) {
     return;
   }
   await atualizarBarraAlvos();
-  const quantos = `em até ${talento.casas.alvoNumero} `
+  const quantos = `exatamente ${talento.casas.alvoNumero} `
     + `${talento.casas.alvoTipo === "aliados" ? "aliado(s)" : "ameaça(s)"}`;
   await OBR.notification.show(
     `${talento.nome || "Talento"}: clique ${quantos} `
@@ -1516,9 +1531,9 @@ async function prepararFilaCasas(
   const casas = selecao.contextoCasas!.casas;
   const alvosIds = [...new Set(selecao.alvos)];
   const maximo = casas.alvoNumero;
-  if (!alvosIds.length || alvosIds.length > maximo) {
+  if (alvosIds.length !== maximo) {
     await OBR.notification.show(
-      `Escolha de 1 a ${maximo} alvo(s) para este talento.`, "WARNING")
+      `Escolha exatamente ${maximo} alvo(s) para este talento.`, "WARNING")
       .catch(() => undefined);
     return false;
   }
@@ -1542,16 +1557,16 @@ async function prepararFilaCasas(
       return false;
     }
   }
-  // Fora de alcance impede (curto até 6q; médio/longo sem
-  // medida definida no desenho, sem limite inventado).
-  if (casas.alvoTipo !== "si" && casas.alcance === "curto") {
+  // Fora de alcance impede nos três (curto 6q, médio 12q,
+  // longo 18q) — conferido de novo ao resolver.
+  if (casas.alvoTipo !== "si") {
     const dpi = await OBR.scene.grid.getDpi().catch(() => 0);
     const fora = alvos.find((alvo) => !dentroDoAlcance(
       casas.alcance,
       distanciaQuadrados(origem.position, alvo.position, dpi)));
     if (fora) {
       await OBR.notification.show(
-        `${fora.name || "Alvo"} está fora do alcance curto (até 6q).`,
+        `${fora.name || "Alvo"} está fora do alcance ${rotuloAlcance(casas.alcance)}.`,
         "WARNING").catch(() => undefined);
       return false;
     }
@@ -1568,6 +1583,9 @@ async function prepararFilaCasas(
       if (casas.quando === "propria") {
         if (pa < 1) return;
         pa -= 1; gasto = "1 PA";
+      } else if (casas.quando === "propria-2pa") {
+        if (pa < 2) return;
+        pa -= 2; gasto = "2 PA";
       } else if (par >= 1) {
         par -= 1; gasto = "1 PR";
       } else if (pa >= 1) {
@@ -1581,7 +1599,7 @@ async function prepararFilaCasas(
     const recursos = recursosDoToken(origem);
     await OBR.notification.show(
       `${origem.name || "Token"} não tem `
-      + `${casas.quando === "reacao" ? "PR/PA" : "PA"} + ${custoPm} PM `
+      + `${casas.quando === "reacao" ? "PR/PA" : rotuloAcaoCasas(casas.quando)} + ${custoPm} PM `
       + `(restam ${recursos?.pa ?? 0} PA, ${recursos?.par ?? 0} PR, `
       + `${recursos?.pm ?? 0} PM).`, "WARNING").catch(() => undefined);
     return false;
@@ -1596,6 +1614,135 @@ async function prepararFilaCasas(
       : ""),
     soMestreDoToken(origem))).catch(() => null);
   return true;
+}
+
+/** Ataque de item: 1 alvo no alcance, 1 PA do autor; o autor
+ *  testa contra CD 9+DES do alvo e sucesso rola o dano no PV. */
+async function prepararAtaqueItem(
+  selecao: SelecaoAlvosMacro, origem: Item,
+): Promise<boolean> {
+  const item = selecao.contextoItem!;
+  if (selecao.alvos.length !== 1) {
+    await OBR.notification.show(
+      "Escolha exatamente 1 alvo para o ataque.", "WARNING")
+      .catch(() => undefined);
+    return false;
+  }
+  const [alvo] = await OBR.scene.items.getItems<Item>(selecao.alvos)
+    .catch(() => [] as Item[]);
+  if (!alvo || alvo.id === origem.id || !fichaDoToken(alvo)) {
+    await OBR.notification.show(
+      "Alvo do ataque precisa ser outro token com ficha.", "WARNING")
+      .catch(() => undefined);
+    return false;
+  }
+  const dpi = await OBR.scene.grid.getDpi().catch(() => 0);
+  if (!dentroDoAlcance(item.alcance,
+      distanciaQuadrados(origem.position, alvo.position, dpi))) {
+    await OBR.notification.show(
+      `${alvo.name || "Alvo"} está fora do alcance ${rotuloAlcance(item.alcance)}.`,
+      "WARNING").catch(() => undefined);
+    return false;
+  }
+  let gastou = false;
+  await OBR.scene.items.updateItems<Item>([origem.id], (rascunhos) => {
+    for (const rascunho of rascunhos) {
+      const atuais = normalizar(
+        rascunho.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
+      if (atuais.pa < 1) return;
+      rascunho.metadata[CHAVE_RECURSOS] = normalizar(
+        { ...atuais, pa: atuais.pa - 1 });
+      gastou = true;
+    }
+  }).catch(() => undefined);
+  if (!gastou) {
+    await OBR.notification.show(
+      `${origem.name || "Token"} não tem 1 PA para atacar.`, "WARNING")
+      .catch(() => undefined);
+  }
+  return gastou;
+}
+
+/** Macro de item: ataque (alvo + teste do autor), dano e
+ *  bloqueio abrem a rolagem já montada com o dado do item.
+ *  Bloqueio sem gratuito declarado consome PR, depois PA. */
+async function usarItemMacro(
+  tokenId: string, equipId: string, acao: string,
+) {
+  const [token] = await OBR.scene.items.getItems<Item>([tokenId])
+    .catch(() => [] as Item[]);
+  if (!token) return;
+  const ficha = fichaDoToken(token);
+  const equip = ficha?.equipamentos.find((e) => e.id === equipId);
+  if (!ficha || !equip?.macro) return;
+  if (!podeComandarToken(token, await quemAtual())) {
+    await OBR.notification.show(
+      "Só o dono do token ou o mestre usa os itens dele.", "WARNING")
+      .catch(() => undefined);
+    return;
+  }
+  const macro = equip.macro;
+  if (acao === "dano" && macro.danoFaces) {
+    await abrirPopupRolagem({
+      tokenId: token.id, nome: token.name || "Token",
+      tipoRolagem: "dano", selecao: `${macro.danoFaces}:1`,
+      danoModo: "alvo",
+    });
+    return;
+  }
+  if (acao === "bloqueio" && macro.bloqueioFaces) {
+    if (!macro.bloqueiosGratuitos) {
+      let gastou = false;
+      await OBR.scene.items.updateItems<Item>([token.id], (rascunhos) => {
+        for (const rascunho of rascunhos) {
+          const atuais = normalizar(
+            rascunho.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
+          if (atuais.par >= 1) {
+            rascunho.metadata[CHAVE_RECURSOS] = normalizar(
+              { ...atuais, par: atuais.par - 1 });
+          } else if (atuais.pa >= 1) {
+            rascunho.metadata[CHAVE_RECURSOS] = normalizar(
+              { ...atuais, pa: atuais.pa - 1 });
+          } else return;
+          gastou = true;
+        }
+      }).catch(() => undefined);
+      if (!gastou) {
+        await OBR.notification.show(
+          `${token.name || "Token"} não tem PR/PA para bloquear.`,
+          "WARNING").catch(() => undefined);
+        return;
+      }
+    }
+    await abrirPopupRolagem({
+      tokenId: token.id, nome: token.name || "Token",
+      tipoRolagem: "comum", selecao: `${macro.bloqueioFaces}:1`,
+    });
+    return;
+  }
+  if (acao !== "ataque" || macro.ataque === "sem") return;
+  if (selecionandoAlvos || filaMacro) {
+    await OBR.notification.show(
+      "Resolva o macro atual antes de começar outro.", "WARNING")
+      .catch(() => undefined);
+    return;
+  }
+  selecionandoAlvos = {
+    origemId: token.id,
+    macro: { tipo: "teste", atributo: macro.ataque },
+    indice: 0, macros: [],
+    talentoNome: equip.nome || "Item",
+    alvos: [],
+    contextoItem: {
+      equipId, atributo: macro.ataque,
+      danoFaces: macro.danoFaces, alcance: macro.alcance,
+    },
+  };
+  await atualizarBarraAlvos();
+  await OBR.notification.show(
+    `${equip.nome || "Item"}: clique exatamente 1 alvo `
+    + `(${rotuloAlcance(macro.alcance)}) e depois em Resolver.`, "INFO")
+    .catch(() => undefined);
 }
 
 /** Condição em falha vira estado ativo na ficha do alvo. */
@@ -1636,6 +1783,10 @@ async function aplicarCondicaoCasas(alvo: Item) {
           duracao: casas.duracao, fonte: fila.talentoNome,
           aplicadaRodada: combate?.rodada ?? 0,
           aplicadaAgindoId: combate?.agindoId ?? null,
+          autorId: fila.origemId, autorNome: fila.origemNome,
+          sustentacaoPm: casas.sustentacaoPm ?? 0,
+          aplicadaRevisao: combate?.revisao ?? -1,
+          ultimaSustentacaoRevisao: -1,
         });
         rascunho.metadata[CHAVE_FICHA] = compactarFicha(
           { ...ficha, condicoes });
@@ -1674,6 +1825,15 @@ async function proximoAlvoMacro() {
       fila.atual += 1;
       continue;
     }
+    if (fila.contextoItem) {
+      const fichaAlvoItem = fichaDoToken(alvo);
+      await abrirPopupRolagem({
+        tokenId: fila.origemId, tipoRolagem: "teste",
+        atributo: fila.atributo, macroContexto: fila.id,
+        cd: 9 + (fichaAlvoItem?.atributos.DES ?? 0),
+      });
+      return;
+    }
     await abrirPopupRolagem({
       tokenId: alvo.id, tipoRolagem: "teste",
       atributo: fila.atributo, macroContexto: fila.id,
@@ -1701,14 +1861,24 @@ async function resolverAlvosMacro() {
     const ok = await prepararFilaCasas(selecao, origem);
     if (!ok) return;
   }
+  if (selecao.contextoItem) {
+    const ok = await prepararAtaqueItem(selecao, origem);
+    if (!ok) return;
+  }
   filaMacro = {
     id: `macro-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     origemId: origem.id,
     origemNome: origem.name || "Token",
     contextoCasas: selecao.contextoCasas,
+    contextoItem: selecao.contextoItem,
     talentoNome: selecao.talentoNome,
     atributo: selecao.macro.atributo ?? "FOR",
-    ligados: selecao.contextoCasas
+    ligados: selecao.contextoItem
+      ? (selecao.contextoItem.danoFaces
+        ? [{ tipo: "dano" as const,
+            faces: selecao.contextoItem.danoFaces,
+            dados: 1, ligacao: "falha" as const }] : [])
+      : selecao.contextoCasas
       ? (selecao.contextoCasas.casas.danoFaces
         ? [{ tipo: "dano" as const,
             faces: selecao.contextoCasas.casas.danoFaces,
@@ -1794,7 +1964,7 @@ async function avancarFilaMacro(esperado?: { id: string; atual: number }) {
   // Fila de casas acabou: se o autor esgotou PA/PR no gasto,
   // o turno passa agora (destino já registrado nos testes),
   // nunca no meio da fila.
-  if (filaMacro === null && fila.contextoCasas) {
+  if (filaMacro === null && (fila.contextoCasas || fila.contextoItem)) {
     await passarSeEsgotou(fila.origemId, fila.origemNome)
       .catch(() => undefined);
   }
@@ -1835,6 +2005,15 @@ async function resultadoTesteMacro(total: number, cd: number) {
         await aplicarCondicaoCasas(alvo).catch(() => undefined);
       }
       if (filaMacro !== fila || fila.atual !== atualEsperado) return;
+    }
+    if (fila.contextoItem && alvo) {
+      const danoItem = fila.ligados[0];
+      if (danoItem && (grau === "sucesso"
+          || grau === "sucesso-critico")) {
+        await rolarDanoLigadoMacro(danoItem, alvo, false, true);
+      }
+      await avancarFilaMacro({ id: fila.id, atual: atualEsperado });
+      return;
     }
     if (ehCritico(grau) && alvo) {
       await abrirBarraMacro("critico", {
@@ -2254,6 +2433,198 @@ async function mostrarRolagemNaMesa(
   }
 }
 
+/* Duração pelo turno do dono do talento (Mestre): início do
+ * próximo turno notifica o dono e expira; sustentado pergunta
+ * no início do turno dele e consome o PM acrescentado nas
+ * casas. Sem polling: só na transição de agindo. Quem escreve
+ * é o cliente do mestre; decisão do jogador dono viaja por
+ * broadcast e o mestre valida dono pela conexão. */
+interface ItemSustentacao {
+  autorId: string; alvoId: string; alvoNome: string;
+  condicaoId: string; condicaoNome: string; fonte: string;
+  custo: number; revisao: number;
+}
+let filaSustentacao: ItemSustentacao[] = [];
+const sustentacoesPerguntadas = new Set<string>();
+
+async function abrirPerguntaSustentacao() {
+  const item = filaSustentacao[0];
+  if (!item) {
+    await OBR.popover.close(POPOVER_MACRO_CRITICO).catch(() => undefined);
+    return;
+  }
+  const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
+  const busca = new URLSearchParams({
+    modo: "sustentar", nome: item.fonte, condicao: item.condicaoNome,
+    alvo: item.alvoNome, custo: String(item.custo),
+  });
+  await OBR.popover.open({
+    id: POPOVER_MACRO_CRITICO,
+    url: `/Degraus-de-Dados/balao.html?v=${VERSAO}&${busca}`,
+    width: 320, height: 140,
+    anchorReference: "POSITION",
+    anchorPosition: { left: 12, top: alturaTela - FOLGA_INFERIOR_LOG },
+    anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
+    transformOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
+    hidePaper: true, disableClickAway: true, marginThreshold: 0,
+  }).catch(() => undefined);
+}
+
+/** Aplica a decisão (só cliente do mestre escreve). */
+async function aplicarDecisaoSustentacao(
+  item: ItemSustentacao, sustentar: boolean,
+) {
+  const quem = await quemAtual().catch(() => null);
+  if (!quem || quem.papel !== "GM") return;
+  const [autor, alvo] = await OBR.scene.items
+    .getItems<Item>([item.autorId, item.alvoId])
+    .catch(() => [] as Item[]);
+  if (!autor || !alvo) return;
+  const fichaAlvo = fichaDoToken(alvo);
+  const condicao = fichaAlvo?.condicoes.find(
+    (c) => c.id === item.condicaoId);
+  if (!condicao || condicao.duracao !== "sustentado") return;
+  let sustentou = false;
+  if (sustentar) {
+    await OBR.scene.items.updateItems<Item>([autor.id], (rascunhos) => {
+      for (const rascunho of rascunhos) {
+        const atuais = normalizar(
+          rascunho.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
+        if (atuais.pm < item.custo) return;
+        rascunho.metadata[CHAVE_RECURSOS] = normalizar(
+          { ...atuais, pm: atuais.pm - item.custo });
+        sustentou = true;
+      }
+    }).catch(() => undefined);
+  }
+  await OBR.scene.items.updateItems<Item>([alvo.id], (rascunhos) => {
+    for (const rascunho of rascunhos) {
+      const atual = normalizarFicha(rascunho.metadata[CHAVE_FICHA]);
+      if (!atual) return;
+      rascunho.metadata[CHAVE_FICHA] = compactarFicha({
+        ...atual,
+        condicoes: (atual.condicoes ?? []).flatMap((c) =>
+          c.id !== item.condicaoId ? [c]
+            : sustentou
+              ? [{ ...c, ultimaSustentacaoRevisao: item.revisao }]
+              : []),
+      });
+    }
+  }).catch(() => undefined);
+  await atualizarCombate((c) => registrarLog(c,
+    sustentou
+      ? `${autor.name || "Token"} sustentou ${item.fonte} `
+        + `(${item.condicaoNome} em ${item.alvoNome}): ${item.custo} PM`
+      : `${item.fonte} encerrou: ${item.condicaoNome} `
+        + `saiu de ${item.alvoNome}`
+        + `${sustentar ? " (sem PM para sustentar)" : ""}`,
+    soMestreDoToken(alvo) || soMestreDoToken(autor))).catch(() => null);
+}
+
+async function aplicarDecisaoSustentacaoRemota(
+  conexaoId: string, autorId: string, alvoId: string,
+  condicaoId: string, revisao: number, sustentar: boolean,
+) {
+  const quem = await quemAtual().catch(() => null);
+  if (!quem || quem.papel !== "GM") return;
+  const [autor, alvo] = await OBR.scene.items
+    .getItems<Item>([autorId, alvoId]).catch(() => [] as Item[]);
+  if (!autor || !alvo) return;
+  // Quem decidiu precisa ser o dono atribuído do autor.
+  const jogadores = await OBR.party.getPlayers().catch(() => []);
+  const decisor = jogadores.find((j) => j.connectionId === conexaoId);
+  if (!decisor || donoIdDoToken(autor) !== decisor.id) return;
+  const condicao = fichaDoToken(alvo)?.condicoes.find(
+    (c) => c.id === condicaoId);
+  if (!condicao) return;
+  await aplicarDecisaoSustentacao({
+    autorId, alvoId, alvoNome: alvo.name || "Token", condicaoId,
+    condicaoNome: condicao.nome, fonte: condicao.fonte,
+    custo: condicao.sustentacaoPm ?? 0, revisao,
+  }, sustentar);
+}
+
+async function escolhaSustentacao(sustentar: boolean) {
+  const item = filaSustentacao.shift();
+  if (!item) return;
+  const quem = await quemAtual().catch(() => null);
+  if (quem?.papel === "GM") {
+    await aplicarDecisaoSustentacao(item, sustentar);
+  } else {
+    await OBR.broadcast.sendMessage(CANAL_ROLAGEM, {
+      tipo: "sustentacao-decisao", autorId: item.autorId,
+      alvoId: item.alvoId, condicaoId: item.condicaoId,
+      revisao: item.revisao, sustentar,
+    }, { destination: "REMOTE" }).catch(() => undefined);
+  }
+  await abrirPerguntaSustentacao();
+}
+
+async function processarCondicoesInicioTurno(combate: Combate) {
+  const agindoId = combate.agindoId!;
+  const quem = await quemAtual().catch(() => null);
+  if (!quem) return;
+  const todos = await OBR.scene.items.getItems<Item>()
+    .catch(() => [] as Item[]);
+  const autor = todos.find((i) => i.id === agindoId);
+  if (!autor) return;
+  const donoAutor = donoIdDoToken(autor);
+  const souDono = donoAutor
+    ? donoAutor === quem.id
+    : quem.papel === "GM";
+  const expiradas: { alvo: Item; nome: string; fonte: string }[] = [];
+  for (const alvo of todos) {
+    const ficha = fichaDoToken(alvo);
+    if (!ficha?.condicoes?.length) continue;
+    for (const c of ficha.condicoes) {
+      const donoTurno = c.autorId || alvo.id;
+      if (donoTurno !== agindoId) continue;
+      if (condicaoExpirou(c, combate.rodada, agindoId, alvo.id)) {
+        expiradas.push({ alvo, nome: c.nome, fonte: c.fonte });
+        if (souDono) {
+          await OBR.notification.show(
+            `${c.fonte}: ${c.nome} em ${alvo.name || "Token"} `
+            + "expirou no início do seu turno.", "INFO")
+            .catch(() => undefined);
+        }
+      } else if (c.duracao === "sustentado"
+          && c.aplicadaRevisao !== combate.revisao
+          && c.ultimaSustentacaoRevisao !== combate.revisao) {
+        const chave = `${combate.revisao}:${c.id}`;
+        if (souDono && !sustentacoesPerguntadas.has(chave)) {
+          sustentacoesPerguntadas.add(chave);
+          filaSustentacao.push({
+            autorId: agindoId, alvoId: alvo.id,
+            alvoNome: alvo.name || "Token", condicaoId: c.id,
+            condicaoNome: c.nome, fonte: c.fonte,
+            custo: c.sustentacaoPm ?? 0, revisao: combate.revisao,
+          });
+        }
+      }
+    }
+  }
+  if (filaSustentacao.length) void abrirPerguntaSustentacao();
+  if (!expiradas.length || quem.papel !== "GM") return;
+  const alvosIds = [...new Set(expiradas.map((e) => e.alvo.id))];
+  await OBR.scene.items.updateItems<Item>(alvosIds, (rascunhos) => {
+    for (const rascunho of rascunhos) {
+      const atual = normalizarFicha(rascunho.metadata[CHAVE_FICHA]);
+      if (!atual) return;
+      rascunho.metadata[CHAVE_FICHA] = compactarFicha({
+        ...atual,
+        condicoes: (atual.condicoes ?? []).filter((c) =>
+          !condicaoExpirou(c, combate.rodada, agindoId, rascunho.id)),
+      });
+    }
+  }).catch(() => undefined);
+  for (const e of expiradas) {
+    await atualizarCombate((comb) => registrarLog(comb,
+      `${e.alvo.name || "Token"}: condição ${e.nome} expirou `
+      + `(início do turno de ${autor.name || "Token"})`,
+      soMestreDoToken(e.alvo))).catch(() => null);
+  }
+}
+
 let ultimaRodada: number | null = null;
 /** Último agindo conferido para expiração de condições. */
 let ultimoAgindoCondicoes: string | null = null;
@@ -2281,41 +2652,14 @@ async function aoMudarCombate(combate: Combate, doEvento = false) {
       "INFO").catch(() => undefined);
   }
   ultimaRodada = combate.rodada;
-  // Condição "início do próximo turno" expira quando o alvo
-  // volta a agir (só o cliente do mestre escreve; sem polling,
-  // só na transição de agindo que já processamos).
+  // Duração pelo turno do dono do talento: notifica/expira e
+  // pergunta sustentação na transição de agindo, sem polling.
   if (combate.fase === "combate" && combate.agindoId
       && combate.agindoId !== ultimoAgindoCondicoes) {
     ultimoAgindoCondicoes = combate.agindoId;
-    const agindoId = combate.agindoId;
-    const rodada = combate.rodada;
-    void (async () => {
-      const quem = await quemAtual().catch(() => null);
-      if (!quem || quem.papel !== "GM") return;
-      const [token] = await OBR.scene.items.getItems<Item>([agindoId])
-        .catch(() => [] as Item[]);
-      const ficha = token ? fichaDoToken(token) : null;
-      if (!token || !ficha?.condicoes?.length) return;
-      const expiradas = ficha.condicoes.filter((c) =>
-        condicaoExpirou(c, rodada, agindoId, agindoId));
-      if (!expiradas.length) return;
-      await OBR.scene.items.updateItems<Item>([agindoId], (rascunhos) => {
-        for (const rascunho of rascunhos) {
-          const atual = normalizarFicha(rascunho.metadata[CHAVE_FICHA]);
-          if (!atual) return;
-          rascunho.metadata[CHAVE_FICHA] = compactarFicha({
-            ...atual,
-            condicoes: (atual.condicoes ?? []).filter(
-              (c) => !condicaoExpirou(c, rodada, agindoId, agindoId)),
-          });
-        }
-      }).catch(() => undefined);
-      for (const c of expiradas) {
-        await atualizarCombate((comb) => registrarLog(comb,
-          `${token.name || "Token"}: condição ${c.nome} expirou`,
-          soMestreDoToken(token))).catch(() => null);
-      }
-    })().catch(() => undefined);
+    void processarCondicoesInicioTurno(combate)
+      .catch((erro) => console.error(
+        "Degraus: condições de início de turno falharam", erro));
   }
   // Escrita só-de-log (rolagem, talento) não reconcilia a cena
   // inteira nem sincroniza foco (v0.11.2): só fase/detentor/
@@ -2353,6 +2697,7 @@ function resetarEstadoCena() {
   geracaoCena += 1;
   selecionandoAlvos = null;
   filaMacro = null;
+  filaSustentacao = [];
   balaoAtual = null;
   macrosPmExecutando.clear();
   resultadosProcessados.clear();
@@ -2447,6 +2792,21 @@ OBR.onReady(() => {
           ? (dados as { talentoId: string }).talentoId.slice(0, 200) : "");
       return;
     }
+    if (dados?.tipo === "sustentacao-decisao") {
+      const d = evento.data as {
+        autorId?: unknown; alvoId?: unknown; condicaoId?: unknown;
+        revisao?: unknown; sustentar?: unknown;
+      };
+      if (typeof d.autorId === "string" && typeof d.alvoId === "string"
+          && typeof d.condicaoId === "string") {
+        void aplicarDecisaoSustentacaoRemota(
+          evento.connectionId, d.autorId, d.alvoId, d.condicaoId,
+          Number(d.revisao) || -1, d.sustentar === true)
+          .catch((erro) => console.error(
+            "Degraus: decisão de sustentação falhou", erro));
+      }
+      return;
+    }
     if (dados?.tipo === "balao-fechar") {
       void fecharBalaoTalento(true,
         typeof dados.tokenId === "string" ? dados.tokenId : undefined);
@@ -2476,14 +2836,89 @@ OBR.onReady(() => {
       // Escolhendo alvos do teste: clique nos tokens só monta a
       // lista — não abre barrinhas nem mexe no foco da iniciativa.
       const selecao = jogador.selection ?? [];
+      const escolhendo = selecionandoAlvos;
       void (async () => {
         const itens = selecao.length
           ? await OBR.scene.items.getItems<Item>(selecao)
             .catch(() => [] as Item[]) : [];
-        if (!selecionandoAlvos) return;
-        selecionandoAlvos.alvos = itens
-          .filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_FICHA])
-          .map((i) => i.id);
+        if (selecionandoAlvos !== escolhendo) return;
+        let candidatos = itens
+          .filter((i) => i.layer === "CHARACTER" && i.metadata[CHAVE_FICHA]);
+        // Alcance impede já na escolha (Mestre): token além do
+        // limite não entra como alvo; resolver reconfere.
+        const casas = escolhendo.contextoCasas?.casas;
+        if (casas && casas.alvoTipo !== "si" && candidatos.length) {
+          const [origem] = await OBR.scene.items
+            .getItems<Item>([escolhendo.origemId])
+            .catch(() => [] as Item[]);
+          const dpi = await OBR.scene.grid.getDpi().catch(() => 0);
+          if (selecionandoAlvos !== escolhendo) return;
+          if (origem) {
+            const fora = candidatos.filter((i) => !dentroDoAlcance(
+              casas.alcance,
+              distanciaQuadrados(origem.position, i.position, dpi)));
+            if (fora.length) {
+              candidatos = candidatos.filter((i) => !fora.includes(i));
+              await OBR.notification.show(
+                `${fora.map((i) => i.name || "Alvo").join(", ")} fora do `
+                + `alcance ${rotuloAlcance(casas.alcance)}.`, "WARNING")
+                .catch(() => undefined);
+            }
+          }
+        }
+        if (selecionandoAlvos !== escolhendo) return;
+        // Aliados mesmo lado / ameaças / item: clique inválido
+        // não entra; número determina quantos (teto na escolha).
+        const limite = escolhendo.contextoCasas
+          ? escolhendo.contextoCasas.casas.alvoNumero
+          : escolhendo.contextoItem ? 1 : 50;
+        if (escolhendo.contextoCasas || escolhendo.contextoItem) {
+          const [origemSel] = await OBR.scene.items
+            .getItems<Item>([escolhendo.origemId])
+            .catch(() => [] as Item[]);
+          if (selecionandoAlvos !== escolhendo) return;
+          const fichaOrigemSel = origemSel
+            ? fichaDoToken(origemSel) : null;
+          const validos = candidatos.filter((i) => {
+            if (i.id === escolhendo.origemId) return false;
+            const fichaI = fichaDoToken(i);
+            if (!fichaI) return false;
+            const tipoAlvo = escolhendo.contextoCasas?.casas.alvoTipo;
+            if (tipoAlvo === "aliados") {
+              return !!fichaOrigemSel
+                && fichaI.tipo === fichaOrigemSel.tipo;
+            }
+            if (tipoAlvo === "ameacas") return fichaI.tipo === "ameaca";
+            return true;
+          });
+          if (validos.length !== candidatos.length) {
+            await OBR.notification.show(
+              escolhendo.contextoCasas?.casas.alvoTipo === "aliados"
+                ? "Aliados: clique em tokens do mesmo lado."
+                : "Alvo inválido para este macro.", "WARNING")
+              .catch(() => undefined);
+          }
+          candidatos = validos;
+          if (escolhendo.contextoItem && candidatos.length) {
+            const dpiItem = await OBR.scene.grid.getDpi().catch(() => 0);
+            if (origemSel) {
+              const foraItem = candidatos.filter((i) => !dentroDoAlcance(
+                escolhendo.contextoItem!.alcance,
+                distanciaQuadrados(
+                  origemSel.position, i.position, dpiItem)));
+              if (foraItem.length) {
+                candidatos = candidatos.filter(
+                  (i) => !foraItem.includes(i));
+                await OBR.notification.show(
+                  `${foraItem.map((i) => i.name || "Alvo").join(", ")} `
+                  + `fora do alcance ${rotuloAlcance(
+                    escolhendo.contextoItem.alcance)}.`, "WARNING")
+                  .catch(() => undefined);
+              }
+            }
+          }
+        }
+        escolhendo.alvos = candidatos.slice(0, limite).map((i) => i.id);
         await atualizarBarraAlvos();
       })().catch(() => undefined);
       return;
@@ -2671,7 +3106,9 @@ OBR.onReady(() => {
         const contexto = typeof dados?.macroContexto === "string"
           ? dados.macroContexto : "";
         const ehAlvoMacro = !!contexto && filaMacro?.id === contexto
-          && filaMacro.alvos[filaMacro.atual] === tokenId;
+          && (filaMacro.alvos[filaMacro.atual] === tokenId
+            || (!!filaMacro.contextoItem
+              && filaMacro.origemId === tokenId));
         const quem = await quemAtual();
         const autorizado = ehAlvoMacro || podeAcessarFicha(
           token, donoIdDoToken(token), quem, tipoFichaCru(token));
@@ -2686,8 +3123,9 @@ OBR.onReady(() => {
           && Number.isFinite(total) && Number.isFinite(cd)
           && cd >= 0 && cd <= 99;
         const ehCasas = ehAlvoMacro && !!filaMacro?.contextoCasas;
+        const ehItem = ehAlvoMacro && !!filaMacro?.contextoItem;
         let custoAplicado = true;
-        if (conta && !ehCasas) {
+        if (conta && !ehCasas && !ehItem) {
           const combateAntes = await lerCombate().catch(() => null);
           custoAplicado = await consumirCustoDoTeste(tokenId, combateAntes)
             .catch(() => false);
@@ -2696,6 +3134,7 @@ OBR.onReady(() => {
         await atualizarCombate((c) => {
           const comTeste = conta && custoAplicado && !ehCasas
             ? registrarTesteTurno(c, tokenId, total >= cd) ?? c : c;
+          // Item: PA já gasto no ataque; teste conta p/ iniciativa.
           return entrada
             ? registrarLog(comTeste, entrada, soMestre) : comTeste;
         }).catch(() => null);
@@ -2734,7 +3173,7 @@ OBR.onReady(() => {
             }).catch(() => undefined);
           }, DURACAO_ANIMACAO_MS + 600);
         }
-        if (conta && custoAplicado && !ehCasas) {
+        if (conta && custoAplicado && !ehCasas && !ehItem) {
           await passarSeEsgotou(tokenId, nome).catch(() => undefined);
         }
         // Fila de macro avança mesmo se log/custo falharam (P1 25).
@@ -2853,6 +3292,27 @@ OBR.onReady(() => {
           .catch((erro) => console.error(
             "Degraus: talento não usou", erro));
       }
+      return;
+    }
+    if (tipo === "item-macro-usar") {
+      const dados = evento.data as {
+        tokenId?: unknown; equipId?: unknown; acao?: unknown;
+      } | null;
+      if (typeof dados?.tokenId === "string"
+          && typeof dados?.equipId === "string"
+          && typeof dados?.acao === "string") {
+        void usarItemMacro(dados.tokenId, dados.equipId, dados.acao)
+          .catch((erro) => console.error(
+            "Degraus: macro de item não usou", erro));
+      }
+      return;
+    }
+    if (tipo === "sustentacao-escolha") {
+      const sustentar = (evento.data as { sustentar?: unknown } | null)
+        ?.sustentar === true;
+      void escolhaSustentacao(sustentar)
+        .catch((erro) => console.error(
+          "Degraus: sustentação não resolveu", erro));
       return;
     }
     if (tipo === "macro-executar") {

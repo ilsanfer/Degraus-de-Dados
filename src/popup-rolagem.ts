@@ -104,6 +104,12 @@ const menu = montarMenuRolagem(app, {
     Number(parametros.get("modificador")) || 0)),
   mostrarModificador: false,
   selecaoInicial,
+  efeitoTeste: parametros.get("efeito") === "vantagem"
+    ? "vantagem" as const
+    : parametros.get("efeito") === "desvantagem"
+      ? "desvantagem" as const : null,
+  cdInicial: Math.max(0, Math.min(99,
+    Number(parametros.get("cd")) || 0)),
   custo: recursoCusto ? { recurso: recursoCusto, saldo: saldoCusto } : null,
   confirmacaoRiqueza,
   confirmarRiquezaExterna: false,

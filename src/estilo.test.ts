@@ -343,7 +343,7 @@ describe("v0.11.1: abrir opções/log não pisca retrato nem trava rolagem", () 
 describe("v0.11.2: rolagem sem esperas em fila", () => {
   it("popup rola local e resultado registra teste/log no fundo", () => {
     expect(painel).not.toContain("await OBR.player.getName()");
-    expect(popup).toContain("rolarConjunto(conjuntoDaSelecao(selecao), bonus)");
+    expect(popup).toContain("rolarConjunto(conjuntoDaSelecao(selecaoEfetiva()), bonus)");
     // Popup nunca transmite direto (v0.13.1): o fundo revalida a
     // privacidade no estado fresco antes de transmitir.
     expect(popup).not.toContain("CANAL_ROLAGEM");
@@ -545,7 +545,7 @@ describe("0.0.8: tipos no popup, só Teste alimenta a iniciativa", () => {
   it("fundo só registra teste/passagem para Teste de Dificuldade", () => {
     expect(fundo).toContain('dados?.tipoRolagem === "teste"');
     expect(fundo).toContain("const comTeste = conta && custoAplicado && !ehCasas");
-    expect(fundo).toContain("if (conta && custoAplicado && !ehCasas) {");
+    expect(fundo).toContain("if (conta && custoAplicado && !ehCasas && !ehItem) {");
     // Talento por casas: autor paga e iniciativa é dele.
     expect(fundo).toContain("sucessoDoAutor(");
     expect(fundo).toContain("anchorPosition: { left: 12");
@@ -614,8 +614,14 @@ describe("0.0.12: ficha segue seleção; fora do turno PR depois PA", () => {
     expect(fundo).toContain("podeAcessarFicha(\n    token, donoIdDoToken(token), quem, fichaDoToken(token)?.tipo ?? null)");
     // Botões das casas discretos (v0.15.4), tamanho de controle.
     expect(css).toMatch(/\.casas-acoes button \{[^}]*min-height:26px; padding:2px 6px; font-size:11px;/);
-    // Engrenagem abre/fecha as casas (identidade visual).
-    expect(painel).toContain('data-casas-fechar="${t.id}"\n        title="Colapsar casas" aria-label="Colapsar casas">⚙</button>');
+    // Engrenagem abre/fecha as casas (identidade visual), pequena
+    // na fileira do talento (💬 ↑ ↓ ×), mesmo iconbtn de 26px —
+    // sem o botão grande ⚙ Macro embaixo do texto.
+    expect(painel).toContain('data-casas-fechar="${t.id}"\n          title="Colapsar macro" aria-label="Colapsar macro">⚙</button>');
+    expect(painel).toContain('<button class="iconbtn" data-casas-abrir="${t.id}"');
+    expect(painel).not.toContain(">⚙ Macro</button>");
+    expect(painel).not.toContain("macro-mais");
+    expect(css).not.toContain(".macro-mais");
     expect(painel).not.toContain(">Colapsar</button>");
     expect(painel).toContain("par: recursosDoToken(tokenDesenhado)?.par ?? 0");
   });
@@ -1040,8 +1046,8 @@ describe("v0.14.0: biblioteca de fichas nos Bastidores", () => {
 describe("v0.14.2: painel fecha clicando fora; roda vazia sem mensagem", () => {
   it("só o painel sem disableClickAway; popup/macros/log/bandeiras mantêm", () => {
     expect(fundo).toContain("disableClickAway: false");
-    // Balão, barrinhas, barra de macro, log e bandeiras: 5 usos.
-    expect(fundo.match(/disableClickAway: true/g)).toHaveLength(5);
+    // Balão, barrinhas, barra de macro, sustentação, log e bandeiras: 6 usos.
+    expect(fundo.match(/disableClickAway: true/g)).toHaveLength(6);
     // Painel avisa ao morrer e manda sinal de vida ao fundo.
     expect(painel).toContain('"painel-fechou-nativo"');
     expect(painel).toContain('"painel-vivo"');

@@ -27,7 +27,34 @@ export interface Talento {
   /** Casas do construtor (v0.15.0); ausente = legado (chips). */
   casas?: CasasTalento;
 }
-export interface Equipamento { id: string; nome: string; descricao: string }
+/** Macro de item (Mestre): ataque, dano e bloqueio. */
+export interface MacroItem {
+  ataque: Atributo | "sem";
+  alcance: "curto" | "medio" | "longo";
+  danoFaces: number;
+  bloqueioFaces: number;
+  bloqueiosGratuitos: number;
+}
+export interface Equipamento {
+  id: string; nome: string; descricao: string; macro?: MacroItem;
+}
+export function normalizarMacroItem(bruto: unknown): MacroItem | undefined {
+  if (!bruto || typeof bruto !== "object") return undefined;
+  const m = bruto as Partial<MacroItem>;
+  const faces = (v: unknown) =>
+    [0, 4, 6, 8, 10, 12].includes(Number(v)) ? Number(v) : 0;
+  const macro: MacroItem = {
+    ataque: ATRIBUTOS.includes(m.ataque as Atributo)
+      ? m.ataque as Atributo : "sem",
+    alcance: m.alcance === "medio" || m.alcance === "longo"
+      ? m.alcance : "curto",
+    danoFaces: faces(m.danoFaces),
+    bloqueioFaces: faces(m.bloqueioFaces),
+    bloqueiosGratuitos: inteiro(m.bloqueiosGratuitos, 0, 0, 2),
+  };
+  return macro.ataque !== "sem" || macro.danoFaces
+    || macro.bloqueioFaces ? macro : undefined;
+}
 export interface Nota { id: string; titulo: string; texto: string }
 /** Caixa de RP abaixo de cada característica (exceto dono). */
 export interface RpPersonagem {
@@ -206,6 +233,7 @@ export function compactarFicha(f: Ficha): Record<string, unknown> {
       id: e.id,
       ...(e.nome ? { nome: e.nome } : {}),
       ...(e.descricao ? { descricao: e.descricao } : {}),
+      ...(e.macro ? { macro: e.macro } : {}),
     }));
   }
   const riquezas: Record<number, DadoRiqueza> = {};
@@ -333,6 +361,8 @@ export function normalizarFicha(bruto: unknown): Ficha | null {
         id: texto(e?.id, "", MAX_TEXTO_CURTO) || novoId("equipamento"),
         nome: texto(e?.nome, "", MAX_TEXTO_CURTO),
         descricao: texto(e?.descricao),
+        ...((macro) => macro ? { macro } : {})(
+          normalizarMacroItem((e as { macro?: unknown })?.macro)),
       })) : [],
     riquezas,
     notas: normalizarNotas(f.notas),

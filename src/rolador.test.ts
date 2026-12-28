@@ -4,7 +4,7 @@ import {
   TIPOS_ROLAGEM, ajustarSelecao, aplicarPisoDano, pisoDado,
   precisaPerguntarAtributo, simularCustoRiqueza,
   tipoContaIniciativa, tipoPedeAtributoCd, tipoRolagemValido,
-  conjuntoDaSelecao, ErroRolador, grauResultado,
+  conjuntoDaSelecao, deslocarSelecaoDegrau, ErroRolador, grauResultado,
   MAX_DADOS, montarNotacao, previaSelecao, rolarConjunto, rolarDado,
   AREA_DADOS, lugaresDados, selecaoPadrao, totalSelecao,
   validarDadosMesa,
@@ -393,5 +393,18 @@ describe("v0.13.1: dado da mesa validado (P0 9)", () => {
     expect(validarDadosMesa(muitos)).toHaveLength(12);
     expect(validarDadosMesa([{ faces: 4, valor: 4 }]))
       .toEqual([{ faces: 4, valor: 4 }]);
+  });
+});
+
+describe("vantagem/desvantagem por degrau (v0.15.6)", () => {
+  it("2d8 vira 2d10 com vantagem e 2d6 com desvantagem", () => {
+    expect(conjuntoDaSelecao(deslocarSelecaoDegrau(selecaoPadrao(), 1)))
+      .toBe("2d10");
+    expect(conjuntoDaSelecao(deslocarSelecaoDegrau(selecaoPadrao(), -1)))
+      .toBe("2d6");
+    expect(conjuntoDaSelecao(deslocarSelecaoDegrau({ 12: 1 }, 1)))
+      .toBe("d12");
+    expect(conjuntoDaSelecao(deslocarSelecaoDegrau({ 4: 1 }, -1)))
+      .toBe("d4");
   });
 });

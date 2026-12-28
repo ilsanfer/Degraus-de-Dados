@@ -5,7 +5,7 @@ import { escaparHtml } from "./texto";
 import {
   CD_PADRAO_POPUP, CORES_DEGRAU, DEGRAUS, TIPOS_ROLAGEM, ajustarCd,
   ajustarModificador, ajustarSelecao, aplicarPisoDano,
-  conjuntoDaSelecao, definirCd, grauResultado,
+  conjuntoDaSelecao, definirCd, deslocarSelecaoDegrau, grauResultado,
   precisaPerguntarAtributo, previaSelecao, rolarConjunto, rolarDado,
   selecaoPadrao, simularCustoRiqueza, tipoContaIniciativa,
   tipoPedeAtributoCd, tipoRolagemValido, totalSelecao,
@@ -71,6 +71,9 @@ export interface ConfigMenuRolagem {
    *  no popup ele veio montado da guia/ficha. */
   mostrarModificador: boolean;
   selecaoInicial: SelecaoDados;
+  /** Vantagem/desvantagem na ficha: teste sobe/desce um degrau. */
+  efeitoTeste: "vantagem" | "desvantagem" | null;
+  cdInicial: number;
   /** Custo do Teste: 1 PA no próprio turno; fora dele PR
    *  primeiro, depois PA. Null = sem PR e sem PA. */
   custo: { recurso: "PA" | "PR"; saldo: number } | null;
@@ -146,12 +149,16 @@ export function montarMenuRolagem(
   let resultadoRiqueza: ResultadoCustoRiqueza | null = null;
   let selecao: SelecaoDados = totalSelecao(config.selecaoInicial)
     ? config.selecaoInicial : selecaoPadrao();
+  const selecaoEfetiva = () => tipoPedeAtributoCd(tipo) && config.efeitoTeste
+    ? deslocarSelecaoDegrau(selecao,
+        config.efeitoTeste === "vantagem" ? 1 : -1)
+    : selecao;
   let modificador = Math.max(-99, Math.min(99,
     config.modificadorInicial || 0));
   let atributo: AtributoRolagem | null = atributoDefinido;
   /** CD editável (−/+, digitar), padrão 9 — destravada também
    *  no teste de macro (v0.13.7). */
-  let cd = CD_PADRAO_POPUP;
+  let cd = config.cdInicial > 0 ? config.cdInicial : CD_PADRAO_POPUP;
   let rolando = false;
 
   function desenhar() {
@@ -171,13 +178,13 @@ export function montarMenuRolagem(
       callbacks.onMudou?.(estado());
       return;
     }
-    const vazio = totalSelecao(selecao) === 0;
+    const vazio = totalSelecao(selecaoEfetiva()) === 0;
     const pedeTeste = tipoPedeAtributoCd(tipo);
     const bonus = pedeTeste && atributo ? config.valores[atributo]
       : tipo === "comum" ? modificador : 0;
     const custo = config.custo;
     const dados = DEGRAUS.map((faces) => {
-      const qtd = selecao[faces] ?? 0;
+      const qtd = selecaoEfetiva()[faces] ?? 0;
       return `<span class="seletor-dado">
       <button class="seletor-forma forma-d${faces}" data-dado="${faces}"
         style="background:${CORES_DEGRAU[faces]}" ${rolando || config.travado ? "disabled" : ""}
@@ -236,7 +243,10 @@ export function montarMenuRolagem(
       <div class="seletor-dados">${dados}</div>
       <div class="seletor-dica">${config.travado
         ? "Teste do macro: conjunto fixo, CD editável"
-        : "clique adiciona · clique direito tira"}</div>`}
+        : "clique adiciona · clique direito tira"}${pedeTeste && config.efeitoTeste
+        ? ` · ${config.efeitoTeste}: dado de categoria `
+          + `${config.efeitoTeste === "vantagem" ? "maior" : "menor"}`
+        : ""}</div>`}
       ${tipo === "comum" && config.mostrarModificador ? `
       <div class="popup-linha"><span class="popup-rotulo">Modificador</span>
         <span class="popup-cd">
@@ -263,7 +273,7 @@ export function montarMenuRolagem(
         </span></div>` : ""}
       <div class="popup-previa">${tipo === "riqueza"
         ? `Custo Riqueza ${categoriaCusto}x${quantidadeCusto}${dadoRiqueza() ? ` · d${dadoRiqueza()}` : ""}`
-        : `${escapar(previaSelecao(selecao, bonus))}${
+        : `${escapar(previaSelecao(selecaoEfetiva(), bonus))}${
           pedeTeste ? ` contra CD ${cd}` : ""}${
           tipo === "dano" ? (danoEmArea === null
             ? " · escolha Alvo ou Área"
@@ -407,7 +417,7 @@ export function montarMenuRolagem(
   async function rolar() {
     if (rolando) return;
     if (tipo === "riqueza") { await rolarRiqueza(); return; }
-    if (totalSelecao(selecao) === 0) return;
+    if (totalSelecao(selecaoEfetiva()) === 0) return;
     if (tipo === "dano" && danoEmArea === null) return;
     if (tipoPedeAtributoCd(tipo)
         && (!atributo || !config.custo || config.custo.saldo <= 0)) return;
@@ -427,7 +437,7 @@ export function montarMenuRolagem(
     const pedeTeste = tipoPedeAtributoCd(tipo);
     const bonus = pedeTeste && atributo ? config.valores[atributo]
       : tipo === "comum" ? modificador : 0;
-    const resultado = rolarConjunto(conjuntoDaSelecao(selecao), bonus);
+    const resultado = rolarConjunto(conjuntoDaSelecao(selecaoEfetiva()), bonus);
     const grau = grauResultado(resultado.total, cd);
     // Dano (§1.8): alvo único com Piso, área bruto sem piso.
     // Atributo não entra; não aplica PV sozinho.
@@ -561,7 +571,7 @@ export function montarMenuRolagem(
     reiniciar() {
       tipo = config.livre ? "comum" : config.tipoInicial;
       atributo = atributoDefinido;
-      cd = CD_PADRAO_POPUP;
+      cd = config.cdInicial > 0 ? config.cdInicial : CD_PADRAO_POPUP;
       selecao = selecaoPadrao();
       modificador = 0;
       danoEmArea = config.danoModoInicial;
