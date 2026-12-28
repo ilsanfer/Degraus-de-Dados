@@ -1211,7 +1211,14 @@ async function abrirPopupRolagem(pedido: PedidoPopup) {
   const macroContexto = typeof pedido.macroContexto === "string"
     ? pedido.macroContexto : "";
   const ehTesteMacro = !!macroContexto && filaMacro?.id === macroContexto
-    && filaMacro.alvos[filaMacro.atual] === tokenIdPopup;
+    && (filaMacro.alvos[filaMacro.atual] === tokenIdPopup
+      // Ataque de item: quem rola é o autor, não o alvo.
+      || (!!filaMacro.contextoItem
+        && filaMacro.origemId === tokenIdPopup));
+  // Casas/item: autor já pagou ao declarar (gasto único); o
+  // popup não cobra de novo nem trava sem PA/PR (v0.15.8).
+  const custoJaPago = ehTesteMacro
+    && !!(filaMacro?.contextoCasas || filaMacro?.contextoItem);
   const params = new URLSearchParams();
   if (!tokenIdPopup) {
     params.set("token", "");
@@ -1283,7 +1290,7 @@ async function abrirPopupRolagem(pedido: PedidoPopup) {
     const custo = combatePopup
       ? recursoCustoTeste(combatePopup, tokenIdPopup, saldos)
       : (saldos.par > 0 ? "par" : saldos.pa > 0 ? "pa" : null);
-    params.set("custo", custo ?? "nenhum");
+    params.set("custo", custoJaPago ? "pago" : custo ?? "nenhum");
     params.set("saldo", String(custo ? saldos[custo] : 0));
   }
   if (typeof pedido.selecao === "string" && pedido.selecao) {

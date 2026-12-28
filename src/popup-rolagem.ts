@@ -111,6 +111,7 @@ const menu = montarMenuRolagem(app, {
   cdInicial: Math.max(0, Math.min(99,
     Number(parametros.get("cd")) || 0)),
   custo: recursoCusto ? { recurso: recursoCusto, saldo: saldoCusto } : null,
+  custoJaPago: custoParam === "pago",
   confirmacaoRiqueza,
   confirmarRiquezaExterna: false,
   envolverPopup: true,

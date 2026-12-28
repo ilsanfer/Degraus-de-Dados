@@ -77,6 +77,11 @@ export interface ConfigMenuRolagem {
   /** Custo do Teste: 1 PA no próprio turno; fora dele PR
    *  primeiro, depois PA. Null = sem PR e sem PA. */
   custo: { recurso: "PA" | "PR"; saldo: number } | null;
+  /** Ataque/talento: autor já pagou PA/PR+PM ao declarar; o
+   *  teste de esquiva/ataque não cobra de novo nem trava sem
+   *  saldo (v0.15.8: segundo ataque gastava o último PA e o
+   *  popup não deixava resolver). */
+  custoJaPago?: boolean;
   confirmacaoRiqueza: ConfirmacaoRiqueza | null;
   /** Guia: a confirmação de Riqueza volta pelo popup do fundo
    *  depois que os dados assentam; o menu limpa o resultado. */
@@ -260,7 +265,9 @@ export function montarMenuRolagem(
           <button data-atributo="${a}" class="${atributo === a ? "sel" : ""}"
             ${rolando ? "disabled" : ""}>${a} ${sinal(config.valores[a])}</button>`).join("")}
         </span></div>` : ""}
-      ${pedeTeste ? `<div class="popup-nota">${custo && custo.saldo > 0
+      ${pedeTeste ? `<div class="popup-nota">${config.custoJaPago
+        ? "Custo já pago pelo autor: este teste não consome PA/PR"
+        : custo && custo.saldo > 0
         ? `Teste consome 1 ${custo.recurso} (restam ${custo.saldo})`
         : "Sem PR e sem PA: o teste não pode rolar (decisão manual do mestre fora do popup)"}</div>` : ""}
       ${pedeTeste ? `<div class="popup-linha"><span class="popup-rotulo">CD</span>
@@ -288,7 +295,8 @@ export function montarMenuRolagem(
           ${rolando || (tipo === "dano" && danoEmArea === null)
             || (tipo !== "riqueza" && vazio)
             || (tipo === "riqueza" && !dadoRiqueza())
-            || (pedeTeste && (!atributo || !custo || custo.saldo <= 0)) ? "disabled" : ""}>${rolando ? "Rolando…" : "🎲 Rolar"}</button>`}
+            || (pedeTeste && (!atributo
+              || (!config.custoJaPago && (!custo || custo.saldo <= 0)))) ? "disabled" : ""}>${rolando ? "Rolando…" : "🎲 Rolar"}</button>`}
       </div>
     </div>`);
     ligar();
@@ -420,7 +428,8 @@ export function montarMenuRolagem(
     if (totalSelecao(selecaoEfetiva()) === 0) return;
     if (tipo === "dano" && danoEmArea === null) return;
     if (tipoPedeAtributoCd(tipo)
-        && (!atributo || !config.custo || config.custo.saldo <= 0)) return;
+        && (!atributo || (!config.custoJaPago
+          && (!config.custo || config.custo.saldo <= 0)))) return;
     rolando = true;
     desenhar();
     try {

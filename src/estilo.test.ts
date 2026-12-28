@@ -601,6 +601,15 @@ describe("0.0.10: log afastado, sem botão Teste, teste consome PA", () => {
     expect(fundo).toContain("consumirCustoDoTeste(tokenId, combateAntes)");
     expect(fundo).toContain("consumirCustoTeste(atuais, recurso)");
   });
+  it("v0.15.8: esquiva/ataque com custo já pago não trava sem PA/PR", () => {
+    // Segundo ataque gastava o último PA do autor e o popup
+    // dizia "sem PR e sem PA", sem deixar resolver.
+    expect(fundo).toContain('params.set("custo", custoJaPago ? "pago"');
+    expect(fundo).toContain("filaMacro?.contextoCasas || filaMacro?.contextoItem");
+    expect(popup).toContain('custoJaPago: custoParam === "pago"');
+    expect(popup).toContain("Custo já pago pelo autor");
+    expect(popup).toContain("!config.custoJaPago && (!custo || custo.saldo <= 0)");
+  });
 });
 
 describe("0.0.12: ficha segue seleção; fora do turno PR depois PA", () => {
