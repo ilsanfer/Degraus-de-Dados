@@ -4,8 +4,8 @@ import type { Atributo } from "./ficha";
 /**
  * Macros no corpo do texto do talento (0.0.18): o chip mora no
  * texto como marcador legível — [1 PM], [Teste FOR], [Dano d8],
- * [Dano 2d8 área se falhar], [Comum d8] — inserido pelo botão
- * + Macro da ficha, sem fórmula. Na ficha e no balão o marcador
+ * [Dano 2d8 área se falhar], [Comum d8] — legado do botão antigo,
+ * sem fórmula (criar novo é pelo construtor de casas). Na ficha e no balão o marcador
  * vira chip clicável; editar continua sendo editar o texto.
  * Dano com "se falhar"/"se falha crítica" fica LIGADO ao teste
  * anterior no mesmo texto: ao resolver o alvo, o dano ligado
@@ -96,7 +96,7 @@ export const macrosDoTexto = (texto: string): Macro[] =>
       s.tipo === "macro")
     .map((s) => s.macro);
 
-/** Marcador legível que o + Macro insere no texto. */
+/** Marcador legível do chip legado no texto. */
 export function textoMacro(macro: Macro): string {
   switch (macro.tipo) {
     case "pm": return `[${macro.quantidade ?? 1} PM]`;

@@ -719,10 +719,14 @@ describe("0.0.18: macros completos", () => {
   const painel = readFileSync(new URL("./painel.ts", import.meta.url), "utf8");
   const fundo = readFileSync(new URL("./fundo.ts", import.meta.url), "utf8");
   const balao = readFileSync(new URL("./balao.ts", import.meta.url), "utf8");
-  it("chips no texto e + Macro intuitivo na ficha", () => {
-    for (const trecho of ["data-macro-menu", "data-macro-inserir",
-      "data-macro-executar", "+ Macro", "Gastar PM", "segmentosTalento"]) {
+  it("chips legados clicáveis, sem botão + Macro antigo (v0.15.1)", () => {
+    for (const trecho of ["data-macro-executar", "segmentosTalento",
+      "data-casas-abrir"]) {
       expect(painel).toContain(trecho);
+    }
+    for (const trecho of ["data-macro-menu", "data-macro-inserir",
+      "+ Macro"]) {
+      expect(painel).not.toContain(trecho);
     }
   });
   it("balão persiste até o × com chips clicáveis", () => {

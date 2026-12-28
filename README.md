@@ -19,6 +19,13 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.15.1 — sem botão + Macro antigo
+
+O botão + Macro antigo saiu da ficha: criar talento é pelo
+construtor de casas. Chips legados já existentes no texto
+continuam clicáveis na ficha e no cartão. Retorno
+preservado: `manifest-0.15.0.json`.
+
 ## v0.15.0 — talentos por casas e cartão inferior esquerdo
 
 Construtor de casas na ficha (desenho aprovado pelo Mestre):

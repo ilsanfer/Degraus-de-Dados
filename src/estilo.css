@@ -234,8 +234,8 @@ textarea.ficha-campo.notas { min-height:56px; }
 .guia-dados-menu .forma-d4 { padding-top:11px; }
 .guia-dados-menu .popup-rotulo { width:52px; }
 
-/* Macros no talento (0.0.18): chips no corpo do texto e menu
-   + Macro intuitivo, sem fórmula. */
+/* Chips legados no talento: clicáveis no corpo do texto;
+   criar é pelo construtor de casas (v0.15.1). */
 .talento-texto-macros { font-size: 13px; line-height: 1.9; margin-top: 6px; }
 .macro-chip { display: inline-block; padding: 2px 10px; border-radius: 999px;
   border: 0; font-size: 12px; font-weight: 800; color: #fff; cursor: pointer;
@@ -248,12 +248,6 @@ textarea.ficha-campo.notas { min-height:56px; }
   align-items: center; }
 .macro-mais { background: #ffd95e; color: #222; border: 0; border-radius: 9px;
   padding: 6px 10px; font-weight: 800; cursor: pointer; }
-.macro-opcoes { display: inline-flex; flex-wrap: wrap; gap: 6px;
-  align-items: center; }
-.macro-opcoes[hidden] { display: none; }
-.macro-opcoes button, .macro-opcoes select { background: #2c303c; color: #eee;
-  border: 1px solid rgba(255,255,255,.25); border-radius: 9px;
-  padding: 6px 8px; font-size: 12px; font-weight: 700; }
 .chip-vantagem { background: #1d5c38; color: #fff; }
 .chip-desvantagem { background: #6e2434; color: #fff; }
 .chip-vantagem button, .chip-desvantagem button { background: transparent; border: 0; color: #fff;

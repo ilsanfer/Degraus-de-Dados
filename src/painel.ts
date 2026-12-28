@@ -57,8 +57,7 @@ import {
   contar, exporContadoresConsole, medir, medirAsync,
 } from "./contadores";
 import {
-  macrosDoTexto, rotuloMacro, segmentosTalento, textoMacro,
-  type Macro,
+  macrosDoTexto, rotuloMacro, segmentosTalento,
 } from "./macros";
 import { escaparHtml } from "./texto";
 import {
@@ -686,32 +685,6 @@ function talentosHtml(ficha: Ficha, editavel: boolean) {
       placeholder="Texto editável do talento" ${dis}>${escapar(t.texto)}</textarea>
     ${chipsTalentoHtml(t.texto, t.id)}
     ${casasTalentoHtml(t, ficha, editavel)}
-    <div class="macro-menu">
-      <button class="macro-mais" data-macro-menu="${i}" ${dis}>+ Macro</button>
-      <span class="macro-opcoes" data-macro-opcoes="${i}" hidden>
-        <select data-macro-pm-qtd="${i}" aria-label="Quantidade de PM">
-          ${[1, 2, 3, 4, 5].map((q) => `<option value="${q}">${q} PM</option>`).join("")}
-        </select>
-        <button data-macro-inserir="${t.id}:${i}:pm" ${dis}>Gastar PM</button>
-        <select data-macro-atributo="${i}" aria-label="Atributo do teste">
-          ${ATRIBUTOS.map((a) => `<option value="${a}">${a}</option>`).join("")}
-        </select>
-        <button data-macro-inserir="${t.id}:${i}:teste" ${dis}>🎯 Teste</button>
-        <select data-macro-dado="${i}" aria-label="Dado do dano/comum">
-          ${DEGRAUS.map((d) => `<option value="${d}" ${d === 8 ? "selected" : ""}>d${d}</option>`).join("")}
-        </select>
-        <select data-macro-modo="${i}" aria-label="Dano em alvo ou área">
-          <option value="alvo">Alvo</option><option value="area">Área</option>
-        </select>
-        <select data-macro-ligacao="${i}" aria-label="Ligação do dano ao teste">
-          <option value="">sem ligação</option>
-          <option value="falha">se falhar</option>
-          <option value="falha-critica">se falha crítica</option>
-        </select>
-        <button data-macro-inserir="${t.id}:${i}:dano" ${dis}>💥 Dano</button>
-        <button data-macro-inserir="${t.id}:${i}:comum" ${dis}>🎲 Comum</button>
-      </span>
-    </div>
   </div>`).join("");
 }
 
@@ -1299,50 +1272,13 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
   });
   on("[data-talento-cima]", (el) => moverTalento(el.dataset.talentoCima!, -1));
   on("[data-talento-baixo]", (el) => moverTalento(el.dataset.talentoBaixo!, 1));
-  /* Macros no texto do talento (0.0.18): + Macro insere o
-   * marcador legível no cursor; chip clicável executa pelo fundo
-   * (gastar PM, teste com alvo, dano, comum). */
+  /* Chips legados no texto do talento continuam clicáveis
+   * (executam pelo fundo); criar macro novo é pelo construtor
+   * de casas — o botão antigo de macro saiu na v0.15.1. */
   on("[data-vantagem-remover]", () =>
     salvarFicha((f) => ({ ficha: { ...f, vantagem: false } })));
   on("[data-desvantagem-remover]", () =>
     salvarFicha((f) => ({ ficha: { ...f, desvantagem: false } })));
-  on("[data-macro-menu]", (el) => {
-    const opcoes = secao.querySelector<HTMLElement>(
-      `[data-macro-opcoes="${el.dataset.macroMenu}"]`);
-    if (opcoes) opcoes.hidden = !opcoes.hidden;
-  });
-  on("[data-macro-inserir]", (el) => {
-    const [talentoId, iTexto, tipo] = el.dataset.macroInserir!.split(":");
-    const i = Number(iTexto); // índice só dos seletores do menu (DOM)
-    const area = secao.querySelector<HTMLTextAreaElement>(
-      `[data-talento-texto="${talentoId}"]`);
-    if (!area) return;
-    const valor = (seletor: string) =>
-      secao.querySelector<HTMLSelectElement>(seletor)?.value ?? "";
-    const macro: Macro = tipo === "pm"
-      ? { tipo: "pm", quantidade: Number(valor(`[data-macro-pm-qtd="${i}"]`)) || 1 }
-      : tipo === "teste"
-        ? { tipo: "teste",
-            atributo: (valor(`[data-macro-atributo="${i}"]`) || "FOR") as Atributo }
-        : tipo === "dano"
-          ? { tipo: "dano",
-              faces: Number(valor(`[data-macro-dado="${i}"]`)) || 8, dados: 1,
-              area: valor(`[data-macro-modo="${i}"]`) === "area",
-              ligacao: (valor(`[data-macro-ligacao="${i}"]`) || undefined) as
-                Macro["ligacao"] }
-          : { tipo: "comum",
-              faces: Number(valor(`[data-macro-dado="${i}"]`)) || 8, dados: 1 };
-    const marcador = textoMacro(macro);
-    const inicio = area.selectionStart ?? area.value.length;
-    const fim = area.selectionEnd ?? inicio;
-    area.value = area.value.slice(0, inicio) + marcador
-      + area.value.slice(fim);
-    area.focus();
-    area.setSelectionRange(inicio + marcador.length,
-      inicio + marcador.length);
-    mutarTalentos((t) => t.map((x) =>
-      x.id === talentoId ? { ...x, texto: area.value } : x));
-  });
   on("[data-macro-executar]", async (el) => {
     (el as HTMLButtonElement).disabled = true; // sem clique duplo
     const [talentoId, indiceTexto] = el.dataset.macroExecutar!.split(":");
