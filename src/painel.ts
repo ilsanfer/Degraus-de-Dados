@@ -104,7 +104,7 @@ const instanciaPainel = parametrosPainel.get("instancia") || "";
 // Sinal de vida enquanto aberto + aviso ao morrer (pagehide)
 // sincronizam o estado no fundo; instância antiga (levantamento
 // já reabriu outro painel) é ignorada lá. Só broadcast local,
-// 1×/s, e só com o painel aberto.
+// 4×/s, e só com o painel aberto.
 const avisarFundoPainel = (tipo: string) => {
   try {
     void OBR.broadcast.sendMessage(CANAL_UI,

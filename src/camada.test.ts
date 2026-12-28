@@ -98,3 +98,27 @@ describe("v0.16.1: clique no ícone sem clique duplo", () => {
       .toBe("abrir");
   });
 });
+
+describe("v0.16.2: reabrir logo após fechar clicando fora", () => {
+  // Diagnóstico na sala (v0.16.1): reabrir logo após fechar no
+  // mapa falhou 2/2 terminando fechado — a janela de 350 ms,
+  // carimbada na sincronia e decidida após a fila, engolia o
+  // clique. Tempos agora são de recebimento e a janela é 150 ms.
+  it("reabertura rápida após o fechamento no mapa abre", () => {
+    expect(decidirCliqueIconePainel(false, null, 10_000, 10_200))
+      .toBe("abrir");
+    expect(decidirCliqueIconePainel(false, null, 10_000, 10_151))
+      .toBe("abrir");
+  });
+  it("mesmo clique no ícone continua fechando", () => {
+    expect(decidirCliqueIconePainel(false, null, 10_000, 10_150))
+      .toBe("fechar");
+  });
+  it("fantasma sem aviso: três sinais perdidos já abrem", () => {
+    // Sinal a cada 250 ms; 900 ms sem sinal = morreu sem avisar.
+    expect(decidirCliqueIconePainel(true, 10_000, null, 10_900))
+      .toBe("fechar");
+    expect(decidirCliqueIconePainel(true, 10_000, null, 10_901))
+      .toBe("abrir");
+  });
+});

@@ -866,13 +866,18 @@ function pararVerificadorSilencioPainel() {
  * Aviso de instância antiga (levantamento já reabriu) ou com o
  * painel já fechado pelo ícone/popup é ignorado.
  */
-function sincronizarFechamentoNativoPainel(instancia: number) {
+function sincronizarFechamentoNativoPainel(
+  instancia: number, avisoEm: number = Date.now(),
+) {
   return enfileirarPainel(async () => {
     if (!fechamentoNativoPainelValido(
       camada.painelAberto, instancia, sequenciaPainel)) return;
     camada = painelFechou(camada);
     ultimaTransicaoPainelEm = Date.now();
-    fechamentoNativoPainelEm = Date.now();
+    // Carimbo do RECEBIMENTO do aviso, não desta sincronia:
+    // a fila pode atrasar e esticar a janela do mesmo clique,
+    // engolindo a reabertura seguinte (diagnóstico v0.16.1).
+    fechamentoNativoPainelEm = avisoEm;
     idsPainelAbertos.clear();
     idPainelAtual = null;
     aberturaPainelEm = null;
@@ -989,6 +994,7 @@ async function abrirPainelSerializado(
   camada = painelAbriuNaFrente(camada);
   aberturaPainelEm = Date.now();
   ultimoSinalPainelEm = null;
+  fechamentoNativoPainelEm = null;
   iniciarVerificadorSilencioPainel();
   for (const outro of outros) {
     await OBR.popover.close(outro).catch(() => undefined);
@@ -2938,6 +2944,7 @@ function resetarEstadoCena() {
   idPainelAtual = null;
   aberturaPainelEm = null;
   ultimoSinalPainelEm = null;
+  fechamentoNativoPainelEm = null;
   pararVerificadorSilencioPainel();
   painelTokenFicha = null;
   tokenEditorAtual = null;
@@ -3239,18 +3246,21 @@ OBR.onReady(() => {
   });
   OBR.action.onOpenChange((aberto) => {
     if (!aberto) return;
+    // Decisão NA HORA do evento, com os tempos de recebimento:
+    // decidir depois da fila de UI e do action.close() atrasava
+    // o "agora" e fazia a janela do mesmo clique engolir a
+    // reabertura logo após fechar clicando fora (v0.16.1).
+    // Sem sinal ainda (iframe nascendo), a abertura faz as
+    // vezes do último sinal para o fantasma não comer o clique.
+    const decisao = decidirCliqueIconePainel(
+      camada.painelAberto,
+      ultimoSinalPainelEm ?? aberturaPainelEm,
+      fechamentoNativoPainelEm, Date.now());
     // Abrir o menu com zoom sobre token selecionado: fechar o popover
     // da ação e abrir o nosso por último, na fila, depois de qualquer
     // abertura de barrinhas já enfileirada — painel na frente.
     enfileirarUI(async () => {
       await OBR.action.close().catch(() => undefined);
-      // Clique duplo para abrir (Mestre): estado "aberto"
-      // fantasma (host fechou, aviso/sinal atrasados) comia o
-      // 1º clique. Decisão por frescor do sinal e pela janela
-      // do fechamento nativo do mesmo clique (camada.ts).
-      const decisao = decidirCliqueIconePainel(
-        camada.painelAberto, ultimoSinalPainelEm,
-        fechamentoNativoPainelEm, Date.now());
       if (decisao === "fechar") await fecharPainelInterno();
       else { await abrirPainelInterno(); await aoMudarPainel(true); }
     }).catch(() => undefined);
@@ -3266,10 +3276,8 @@ OBR.onReady(() => {
     if (tipo === "editor-pronto") return;
     // Fechar clicando fora (v0.14.2): sinal de vida e aviso de
     // morte do painel sincronizam o estado que o host fechou
-    // sem avisar o SDK. A sincronia atrasa de propósito: clique
-    // em token/bandeira levanta o painel de novo antes dela
-    // (instância antiga ignorada) e clique no ícone alterna
-    // com o estado ainda aberto, fechando em vez de reabrir.
+    // sem avisar o SDK. Aviso de instância antiga é ignorado;
+    // o carimbo é o do recebimento (janela do mesmo clique).
     if (tipo === "painel-vivo") {
       const instancia = Number(
         (evento.data as { instancia?: unknown } | null)?.instancia);
@@ -3282,7 +3290,9 @@ OBR.onReady(() => {
       const instancia = Number(
         (evento.data as { instancia?: unknown } | null)?.instancia);
       if (Number.isFinite(instancia)) {
-        void sincronizarFechamentoNativoPainel(instancia);
+        // Carimba o recebimento já aqui: é este instante que a
+        // janela do mesmo clique compara com o clique no ícone.
+        void sincronizarFechamentoNativoPainel(instancia, Date.now());
       }
       return;
     }

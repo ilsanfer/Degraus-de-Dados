@@ -96,23 +96,30 @@ export const precisaLevantarPainel = (_e: EstadoCamada): boolean =>
  * plugins. O SDK não avisa esse fechamento (Popover não tem
  * onClose/isOpen), então o próprio painel avisa ao morrer
  * (pagehide) e manda sinal de vida enquanto aberto; o fundo
- * sincroniza o estado com um atraso curto. O atraso é o que
- * separa os casos: clicar num token fecha o painel no host
- * (sem levantamento reabrindo por cima do menu nativo — bug
- * v0.14.2) e a sincronia só confirma o fechamento; clicar no
- * ícone fecha no host e o alternar do
- * ícone chega com o estado ainda "aberto", fechando de vez em
- * vez de reabrir. Popup de rolagem, macros, log e bandeiras
+ * sincroniza o estado pelo aviso/silêncio. Clicar num token
+ * fecha o painel no host (sem levantamento reabrindo por cima
+ * do menu nativo — bug v0.14.2); clicar no ícone com o painel
+ * aberto fecha de vez, e reabrir logo após fechar no mapa
+ * abre — quem separa os casos é decidirCliqueIconePainel,
+ * com tempos de recebimento dos eventos. Popup de rolagem, macros, log e bandeiras
  * seguem com disableClickAway — só o painel fecha clicando fora.
  */
 export const ATRASO_SINCRONIA_FECHAMENTO_PAINEL_MS = 500;
 /** Janela em que o fechamento nativo e o clique no ícone são o
- *  MESMO clique (fechar pelo ícone): fora dela, clicar abre. */
-export const JANELA_CLIQUE_FECHAR_PAINEL_MS = 350;
+ *  MESMO clique (fechar pelo ícone): fora dela, clicar abre.
+ *  Os tempos comparados são os de RECEBIMENTO dos eventos (aviso
+ *  de morte e abertura da ação), nunca os de processamento nas
+ *  filas — carimbar na sincronia esticava a janela e engolia a
+ *  reabertura logo após fechar clicando fora (diagnóstico
+ *  v0.16.1: 2/2 terminando fechado). 150 ms cobre o mesmo clique
+ *  (aviso já chegou antes do evento da ação) sem comer o clique
+ *  seguinte de quem fechou no mapa e reabre em seguida. */
+export const JANELA_CLIQUE_FECHAR_PAINEL_MS = 150;
 /** Sinal de vida mais velho que isto = painel já morreu no host
  *  (pagehide perdido): o clique no ícone abre, não "fecha" um
- *  painel fantasma — era o clique duplo para abrir (Mestre). */
-export const LIMITE_SINAL_PARA_ABRIR_MS = 1800;
+ *  painel fantasma — era o clique duplo para abrir (Mestre).
+ *  Com sinal a cada 250 ms, 900 ms são três sinais perdidos. */
+export const LIMITE_SINAL_PARA_ABRIR_MS = 900;
 
 export function decidirCliqueIconePainel(
   painelAberto: boolean,
@@ -131,7 +138,7 @@ export function decidirCliqueIconePainel(
   }
   return "abrir";
 }
-export const INTERVALO_SINAL_PAINEL_MS = 1000;
+export const INTERVALO_SINAL_PAINEL_MS = 250;
 /** Sem sinal por mais que isto, o painel morreu sem avisar. */
 export const LIMITE_SILENCIO_PAINEL_MS = 3000;
 /** Carência para o iframe nascer e mandar o primeiro sinal. */
