@@ -636,12 +636,21 @@ function casasTalentoHtml(
     <div class="casas-grade">
       ${sel("quando", "Quando", [["propria", "própria · 1 PA"], ["reacao", "reação · 1 PR"]], atual.quando)}
       ${sel("alcance", "alcance", [["curto", "curto (até 6q)"], ["medio", "médio"], ["longo", "longo"]], atual.alcance)}
-      ${sel("alvos", "alvos", [["si", "em si"], ["aliado", "aliado"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]], String(atual.alvos))}
-      ${sel("atributo", "testa", ATRIBUTOS.map((a) => [a, a] as [string, string]), atual.atributo)}
+      ${sel("alvoTipo", "alvos", [["si", "em si"], ["aliados", "aliados"], ["ameacas", "ameaças"]], atual.alvoTipo)}
+      ${sel("alvoNumero", "número de alvos", [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]], String(atual.alvoNumero))}
+      ${sel("atributo", "testa", [["sem-teste", "sem teste"], ...ATRIBUTOS.map((a) => [a, a] as [string, string])], atual.atributo)}
       ${sel("danoFaces", "se falhar", [["0", "sem dano"], ...DEGRAUS.map((d) => [String(d), `dano d${d}`] as [string, string])], String(atual.danoFaces))}
       ${sel("condicao", "condição", [["sem", "sem condição"], ["leve", "leve"], ["media", "média"], ["grave", "grave"], ["personalizada", "personalizada"]], atual.condicao)}
-      ${sel("duracao", "duração", [["instantanea", "instantânea"], ["proximo-turno", "início do próximo turno"], ["sustentado", "sustentado"], ["manual", "manual"]], atual.duracao)}
+      ${sel("efeito", "efeito", [["nenhum", "sem efeito"], ["vantagem", "vantagem"], ["desvantagem", "desvantagem"]], atual.efeito)}
+      ${sel("ajustePm", "PM", Array.from({ length: 11 }, (_, i) => { const v = i - 5; return [String(v), v === 0 ? "0 PM" : `${v > 0 ? "+" : "−"}${Math.abs(v)} PM`] as [string, string]; }), String(atual.ajustePm))}
+      ${sel("duracao", "duração", [["instantanea", "instantânea"], ["proximo-turno", "início do próximo turno"], ["sustentado", "sustentado"]], atual.duracao)}
+      ${sel("segundaParte", "segunda parte", [["nenhuma", "nenhuma"], ["secundaria", "secundária (sempre)"], ["condicional", "condicional (+1 PM)"], ["atenuante", "atenuante/risco"]], atual.segundaParte)}
     </div>
+    ${atual.segundaParte !== "nenhuma" ? `<div class="casas-grade">
+      <label class="casa-campo">Efeito secundário<input
+        data-casa-segunda="${t.id}" maxlength="${MAX_TEXTO_CURTO}"
+        placeholder="ex.: empurra 1 quadrado" value="${escapar(atual.segundaParteTexto)}" ${dis} /></label>
+    </div>` : ""}
     ${atual.condicao === "personalizada" ? `<div class="casas-grade">
       <label class="casa-campo">Nome da condição<input
         data-casa-nome="${t.id}" maxlength="${MAX_TEXTO_CURTO}"
@@ -650,7 +659,7 @@ function casasTalentoHtml(
     </div>` : ""}
     <p class="casas-frase">${escapar(fraseCasas(t.nome, atual))}</p>
     <p class="casas-conta">Conta aberta: dano ${conta.dano} + condição ${conta.condicao}
-      + alcance ${conta.alcance} + alvos extras ${conta.alvos} = <b>${conta.custo} PM</b>
+      + alcance ${conta.alcance} + alvos extras ${conta.alvos} + efeito ${conta.efeito} + segunda parte ${conta.segundaParte} ${conta.ajuste >= 0 ? "+" : "−"} PM ${Math.abs(conta.ajuste)} = <b>${conta.custo} PM</b>
       · teto ${faixaDoNivel(atual.nivel)}: ${conta.teto} PM
       <span class="selo-teto ${conta.dentroDoTeto ? "ok" : "acima"}">${
         conta.dentroDoTeto ? "✓ dentro do teto" : "⚠ acima do teto"}</span></p>
@@ -1253,15 +1262,22 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     const novas: CasasTalento = { ...base };
     if (campo === "nivel") novas.nivel = Number(valor) || 1;
     else if (campo === "danoFaces") novas.danoFaces = Number(valor) || 0;
-    else if (campo === "alvos") {
-      novas.alvos = valor === "si" || valor === "aliado"
-        ? valor : Number(valor) as CasasTalento["alvos"];
+    else if (campo === "ajustePm") {
+      novas.ajustePm = Math.max(-5, Math.min(5, Number(valor) || 0));
+    } else if (campo === "alvoNumero") {
+      novas.alvoNumero = Math.max(1, Math.min(4, Number(valor) || 1));
+    } else if (campo === "alvoTipo") {
+      novas.alvoTipo = valor as CasasTalento["alvoTipo"];
+      if (novas.alvoTipo === "si") novas.alvoNumero = 1;
     } else if (campo === "condicaoNome") novas.condicaoNome = valor;
     else (novas as unknown as Record<string, string>)[campo] = valor;
     if (!podeSalvarCasas(novas)) {
       casasRascunho.set(talentoId, novas);
       mensagemFicha = "Acima do teto pelo N: não salvou.";
-      redesenharFichaForcado();
+      // Ignorar foco: o SELECT recém-mexido está focado e o
+      // redesenho comum é bloqueado por campo em edição — sem
+      // isso custo/frase/teto ficam congelados (v0.15.3).
+      redesenharFichaForcado(true);
       return;
     }
     // Rascunho fica até o Pronto: frase/conta refletem o seletor
@@ -1269,7 +1285,7 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     casasRascunho.set(talentoId, novas);
     mutarTalentos((t) => t.map((x) =>
       x.id === talentoId ? { ...x, casas: novas } : x));
-    redesenharFichaForcado();
+    redesenharFichaForcado(true);
   };
   secao.querySelectorAll<HTMLSelectElement>("[data-casa]").forEach((sel) =>
     sel.addEventListener("change", () => {
@@ -1279,6 +1295,9 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
   secao.querySelectorAll<HTMLInputElement>("[data-casa-nome]").forEach((input) =>
     input.addEventListener("change", () =>
       editarCasa(input.dataset.casaNome!, "condicaoNome", input.value)));
+  secao.querySelectorAll<HTMLInputElement>("[data-casa-segunda]").forEach((input) =>
+    input.addEventListener("change", () =>
+      editarCasa(input.dataset.casaSegunda!, "segundaParteTexto", input.value)));
   on("[data-talento-mais]", () => {
     const id = novoId("talento");
     casasAbertas.add(id); // construtor só na criação

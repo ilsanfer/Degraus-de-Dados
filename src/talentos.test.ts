@@ -40,20 +40,37 @@ describe("casas do talento (v0.15.0)", () => {
   it("sem dano e sem condição custa só alcance/alvos", () => {
     const sem = { ...lanca, danoFaces: 0, condicao: "sem" as const };
     expect(contaCasas(sem).custo).toBe(0);
-    expect(contaCasas({ ...sem, alcance: "longo", alvos: 3 }).custo)
+    expect(contaCasas({ ...sem, alcance: "longo", alvoNumero: 3 }).custo)
       .toBe(4);
     expect(fraseCasas("Sopro", sem)).toContain("nenhum efeito");
   });
 
-  it("em si e aliado não pagam alcance nem alvo extra", () => {
-    expect(contaCasas({ ...lanca, alvos: "si", alcance: "longo" }).custo)
+  it("tipo + número separados: custo recalcula com número", () => {
+    expect(contaCasas({ ...lanca, alvoTipo: "si", alcance: "longo" }).custo)
       .toBe(3);
-    expect(contaCasas({ ...lanca, alvos: "aliado", alcance: "medio" }).custo)
+    expect(contaCasas({ ...lanca, alvoTipo: "aliados", alcance: "medio" }).custo)
       .toBe(4);
-    expect(fraseCasas("Bênção", { ...lanca, alvos: "aliado" }))
-      .toContain("1 aliado");
-    expect(fraseCasas("Foco", { ...lanca, alvos: "si" }))
+    expect(contaCasas({ ...lanca, alvoTipo: "aliados", alvoNumero: 3 }).custo)
+      .toBe(5);
+    expect(contaCasas({ ...lanca, alvoTipo: "ameacas", alvoNumero: 4 }).custo)
+      .toBe(6);
+    expect(fraseCasas("Bênção", { ...lanca, alvoTipo: "aliados", alvoNumero: 2 }))
+      .toContain("2 aliado(s)");
+    expect(fraseCasas("Foco", { ...lanca, alvoTipo: "si" }))
       .toContain("em si testa");
+    // Legado migra: aliado -> aliados/1, 3 -> ameaças/3.
+    expect(normalizarCasas({ ...lanca, alvoTipo: undefined, alvoNumero: undefined, alvos: "aliado" }))
+      .toMatchObject({ alvoTipo: "aliados", alvoNumero: 1 });
+    expect(normalizarCasas({ ...lanca, alvoTipo: undefined, alvoNumero: undefined, alvos: 3 }))
+      .toMatchObject({ alvoTipo: "ameacas", alvoNumero: 3 });
+  });
+
+  it("sem teste: frase direta, sem se falhar", () => {
+    const sem = { ...lanca, atributo: "sem-teste" as const };
+    expect(fraseCasas("Toque", sem)).toContain("sem teste");
+    expect(fraseCasas("Toque", sem)).not.toContain("se falhar");
+    expect(normalizarCasas(sem)?.atributo).toBe("sem-teste");
+    expect(contaCasas(sem).custo).toBe(3);
   });
 
   it("condição personalizada guarda nome e precifica gravidade", () => {
@@ -62,6 +79,50 @@ describe("casas do talento (v0.15.0)", () => {
     expect(contaCasas(casas).condicao).toBe(2);
     expect(fraseCasas("Gelo", casas)).toContain("fica Congelado");
     expect(normalizarCasas(casas)?.condicaoNome).toBe("Congelado");
+  });
+
+  it("vantagem/desvantagem custam +1 PM (tabela da pesquisa)", () => {
+    expect(contaCasas({ ...lanca, efeito: "vantagem" }).custo).toBe(4);
+    expect(contaCasas({ ...lanca, efeito: "desvantagem" }).efeito).toBe(1);
+    expect(fraseCasas("Bênção", { ...lanca, efeito: "vantagem" }))
+      .toContain("fica com vantagem");
+    expect(contaCasas({ ...lanca, ajustePm: 2 }).custo).toBe(5);
+    expect(contaCasas({ ...lanca, ajustePm: -2 }).custo).toBe(1);
+    expect(contaCasas({ ...lanca, ajustePm: -5 }).custo).toBe(0);
+    expect(contaCasas({ ...lanca, ajustePm: 1 }).dentroDoTeto).toBe(false);
+    expect(fraseCasas("Lança", { ...lanca, ajustePm: -1 })).toContain("2 PM");
+    expect(normalizarCasas({ ...lanca, ajustePm: 99 })?.ajustePm).toBe(5);
+    expect(normalizarCasas({ ...lanca, efeito: "x" })?.efeito)
+      .toBe("nenhum");
+  });
+
+  it("segunda parte: secundária conta efeito, condicional +1, atenuante 0", () => {
+    // Lança já tem dano+condição (2 efeitos): secundária é o 3º -> +2.
+    const sec = { ...lanca, nivel: 9, segundaParte: "secundaria" as const,
+      segundaParteTexto: "empurra 1 quadrado" };
+    expect(contaCasas(sec).segundaParte).toBe(2);
+    expect(contaCasas(sec).custo).toBe(5);
+    expect(fraseCasas("Lança", sec)).toContain("; e empurra 1 quadrado.");
+    // Só dano antes: secundária é o 2º efeito -> +1.
+    const dois = { ...lanca, condicao: "sem" as const,
+      segundaParte: "secundaria" as const, segundaParteTexto: "marca" };
+    expect(contaCasas(dois).segundaParte).toBe(1);
+    const cond = { ...lanca, nivel: 5, segundaParte: "condicional" as const,
+      segundaParteTexto: "cai" };
+    expect(contaCasas(cond).segundaParte).toBe(1);
+    expect(fraseCasas("Lança", cond)).toContain("se a condição se cumprir, cai");
+    const aten = { ...lanca, segundaParte: "atenuante" as const,
+      segundaParteTexto: "fica exposto" };
+    expect(contaCasas(aten).segundaParte).toBe(0);
+    expect(contaCasas(aten).custo).toBe(3);
+    expect(fraseCasas("Lança", aten)).toContain("quem usa paga o risco");
+    // Acima do teto não salva; normaliza legado/inválido.
+    expect(podeSalvarCasas({ ...lanca, segundaParte: "condicional" })).toBe(false);
+    expect(normalizarCasas(lanca)?.segundaParte).toBe("nenhuma");
+    expect(normalizarCasas({ ...sec, segundaParte: "x" })?.segundaParte)
+      .toBe("nenhuma");
+    expect(normalizarCasas(sec)?.segundaParteTexto)
+      .toBe("empurra 1 quadrado");
   });
 
   it("duração instantânea e início do próximo turno na frase", () => {
@@ -75,8 +136,8 @@ describe("casas do talento (v0.15.0)", () => {
   it("iniciativa do autor: alvo falhar mantém, sucesso entrega", () => {
     expect(sucessoDoAutor(1, false)).toBe(true);
     expect(sucessoDoAutor(1, true)).toBe(false);
-    expect(sucessoDoAutor("aliado", false)).toBe(true);
-    expect(sucessoDoAutor("aliado", true)).toBe(false);
+    expect(sucessoDoAutor("aliados", false)).toBe(true);
+    expect(sucessoDoAutor("aliados", true)).toBe(false);
     expect(sucessoDoAutor("si", true)).toBe(true);
     expect(sucessoDoAutor("si", false)).toBe(false);
   });

@@ -3,7 +3,7 @@ import type { Atributo } from "./ficha";
 /**
  * Talentos por casas (v0.15.0, desenho aprovado pelo Mestre):
  * a frase do Cap. 3 da v1.10 vira seletores — quando (própria
- * 1 PA / reação 1 PR), alcance, alvos (em si / aliado / 1–4),
+ * 1 PA / reação 1 PR), alcance, alvo tipo (em si / aliados / ameaças) + número,
  * atributo testado, dano (sem dano incluso), condição (com
  * personalizada, como a ancestralidade personalizada) e
  * duração. Preço em PM somado das casas; teto pela faixa do
@@ -13,9 +13,14 @@ import type { Atributo } from "./ficha";
 
 export type QuandoTalento = "propria" | "reacao";
 export type AlcanceTalento = "curto" | "medio" | "longo";
-export type AlvosTalento = "si" | "aliado" | 1 | 2 | 3 | 4;
+export type AlvoTipoTalento = "si" | "aliados" | "ameacas";
 export type GravidadeCondicao = "leve" | "media" | "grave";
 export type CondicaoTalento = "sem" | GravidadeCondicao | "personalizada";
+export type EfeitoTalento = "nenhum" | "vantagem" | "desvantagem";
+/** Segunda parte do talento (v1.10 Cap. 3): sub macro de
+ *  efeito secundário no fim da frase. */
+export type SegundaParteTalento =
+  | "nenhuma" | "secundaria" | "condicional" | "atenuante";
 export type DuracaoTalento =
   | "instantanea" | "proximo-turno" | "sustentado" | "manual";
 
@@ -24,8 +29,10 @@ export interface CasasTalento {
   nivel: number;
   quando: QuandoTalento;
   alcance: AlcanceTalento;
-  alvos: AlvosTalento;
-  atributo: Atributo;
+  /** Tipo do alvo e número de alvos, opções separadas. */
+  alvoTipo: AlvoTipoTalento;
+  alvoNumero: number;
+  atributo: Atributo | "sem-teste";
   /** Faces do dano em falha; 0 = sem dano. */
   danoFaces: number;
   condicao: CondicaoTalento;
@@ -34,6 +41,14 @@ export interface CasasTalento {
   /** Gravidade que precifica a personalizada. */
   gravidade: GravidadeCondicao;
   duracao: DuracaoTalento;
+  /** Vantagem/Desvantagem aplicada (+1 PM, tabela da pesquisa). */
+  efeito: EfeitoTalento;
+  /** Ajuste manual do custo final: + ou − PM sobre a conta. */
+  ajustePm: number;
+  /** Sub macro de efeito secundário (segunda parte). */
+  segundaParte: SegundaParteTalento;
+  /** Texto escrito do efeito da segunda parte. */
+  segundaParteTexto: string;
 }
 
 /** Condição aplicada no token (estado ativo na ficha). */
@@ -50,9 +65,10 @@ export interface CondicaoAtiva {
 }
 
 export const CASAS_PADRAO: CasasTalento = {
-  nivel: 1, quando: "propria", alcance: "curto", alvos: 1,
+  nivel: 1, quando: "propria", alcance: "curto", alvoTipo: "ameacas", alvoNumero: 1,
   atributo: "DES", danoFaces: 6, condicao: "leve",
-  condicaoNome: "", gravidade: "leve", duracao: "proximo-turno",
+  condicaoNome: "", gravidade: "leve", duracao: "proximo-turno", efeito: "nenhum", ajustePm: 0,
+  segundaParte: "nenhuma", segundaParteTexto: "",
 };
 
 const inteiro = (v: unknown, padrao: number, min: number, max: number) => {
@@ -67,10 +83,16 @@ export function normalizarCasas(bruto: unknown): CasasTalento | null {
   const quando = c.quando === "reacao" ? "reacao" : "propria";
   const alcance = c.alcance === "medio" || c.alcance === "longo"
     ? c.alcance : "curto";
-  const alvos: AlvosTalento = c.alvos === "si" || c.alvos === "aliado"
-    ? c.alvos : inteiro(c.alvos, 1, 1, 4) as AlvosTalento;
-  const atributo = ["FOR", "DES", "INT", "VON"].includes(c.atributo ?? "")
-    ? c.atributo! : "DES";
+  // Legado: alvos "si"/"aliado"/1-4 vira tipo + número.
+  const legado = (c as { alvos?: unknown }).alvos;
+  const alvoTipo: AlvoTipoTalento =
+    c.alvoTipo === "si" || c.alvoTipo === "aliados" || c.alvoTipo === "ameacas"
+      ? c.alvoTipo
+      : legado === "si" ? "si" : legado === "aliado" ? "aliados" : "ameacas";
+  const alvoNumero = alvoTipo === "si" ? 1
+    : inteiro(c.alvoNumero ?? legado, 1, 1, 4);
+  const atributo = ["FOR", "DES", "INT", "VON", "sem-teste"]
+    .includes(c.atributo ?? "") ? c.atributo! : "DES";
   const danoFaces = [0, 4, 6, 8, 10, 12].includes(Number(c.danoFaces))
     ? Number(c.danoFaces) : 0;
   const condicao: CondicaoTalento =
@@ -79,15 +101,27 @@ export function normalizarCasas(bruto: unknown): CasasTalento | null {
   const gravidade: GravidadeCondicao =
     c.gravidade === "media" || c.gravidade === "grave"
       ? c.gravidade : "leve";
+  // Manual saiu das opções (Mestre): legado vira sustentado.
   const duracao: DuracaoTalento =
-    ["instantanea", "proximo-turno", "sustentado", "manual"]
+    c.duracao === "manual" ? "sustentado"
+    : ["instantanea", "proximo-turno", "sustentado"]
       .includes(c.duracao ?? "") ? c.duracao! : "proximo-turno";
+  const efeito: EfeitoTalento =
+    c.efeito === "vantagem" || c.efeito === "desvantagem"
+      ? c.efeito : "nenhum";
+  const segundaParte: SegundaParteTalento =
+    ["secundaria", "condicional", "atenuante"]
+      .includes(c.segundaParte ?? "") ? c.segundaParte! : "nenhuma";
   return {
     nivel: inteiro(c.nivel, 1, 1, 12),
-    quando, alcance, alvos, atributo, danoFaces, condicao,
+    quando, alcance, alvoTipo, alvoNumero, atributo, danoFaces, condicao,
     condicaoNome: typeof c.condicaoNome === "string"
       ? c.condicaoNome.slice(0, 200) : "",
-    gravidade, duracao,
+    gravidade, duracao, efeito,
+    ajustePm: inteiro(c.ajustePm, 0, -5, 5),
+    segundaParte,
+    segundaParteTexto: typeof c.segundaParteTexto === "string"
+      ? c.segundaParteTexto.slice(0, 200) : "",
   };
 }
 
@@ -105,23 +139,35 @@ const PRECO_ALCANCE: Record<AlcanceTalento, number> =
 
 export interface ContaTalento {
   dano: number; condicao: number; alcance: number; alvos: number;
+  efeito: number; segundaParte: number; ajuste: number;
   custo: number; teto: number; dentroDoTeto: boolean;
 }
 
 /** Conta aberta das casas (mockup aprovado). Em si/aliado não
  *  pagam alcance nem alvo extra; aliado é 1 alvo. */
 export function contaCasas(casas: CasasTalento): ContaTalento {
-  const emSi = casas.alvos === "si";
+  const emSi = casas.alvoTipo === "si";
   const gravidade = casas.condicao === "personalizada"
     ? casas.gravidade : casas.condicao;
   const dano = PRECO_DANO[casas.danoFaces] ?? 0;
   const condicao = PRECO_CONDICAO[gravidade] ?? 0;
   const alcance = emSi ? 0 : PRECO_ALCANCE[casas.alcance];
-  const alvos = typeof casas.alvos === "number"
-    ? Math.max(0, casas.alvos - 1) : 0;
-  const custo = dano + condicao + alcance + alvos;
+  const alvos = emSi ? 0 : Math.max(0, casas.alvoNumero - 1);
+  const efeito = casas.efeito === "nenhum" ? 0 : 1;
+  // Segunda parte (Cap. 3): secundária conta como efeito no
+  // preço — do terceiro efeito em diante, +2 PM; condicional
+  // custa +1 PM; atenuante/risco não desconta (0).
+  const efeitosAntes = (casas.danoFaces ? 1 : 0)
+    + (casas.condicao !== "sem" ? 1 : 0) + (efeito ? 1 : 0);
+  const segundaParte = casas.segundaParte === "secundaria"
+    ? efeitosAntes >= 2 ? 2 : 1
+    : casas.segundaParte === "condicional" ? 1 : 0;
+  const ajuste = inteiro(casas.ajustePm, 0, -5, 5);
+  const custo = Math.max(0,
+    dano + condicao + alcance + alvos + efeito + segundaParte + ajuste);
   const teto = tetoDoNivel(casas.nivel);
-  return { dano, condicao, alcance, alvos, custo, teto,
+  return { dano, condicao, alcance, alvos, efeito, segundaParte, ajuste,
+    custo, teto,
     dentroDoTeto: custo <= teto };
 }
 
@@ -155,23 +201,34 @@ export function fraseCasas(nome: string, casas: CasasTalento): string {
   const acao = casas.quando === "reacao" ? "1 PR" : "1 PA";
   const cabeca = `${nome.trim() || "Talento"} (${acao}, `
     + `${custoPmCasas(casas)} PM) — `;
-  const quem = casas.alvos === "si"
-    ? `em si testa ${casas.atributo}`
-    : casas.alvos === "aliado"
-      ? `1 aliado em alcance ${casas.alcance === "medio" ? "médio" : casas.alcance}`
-        + ` testa ${casas.atributo}`
-      : `${casas.alvos} alvo(s) em alcance `
-        + `${casas.alcance === "medio" ? "médio" : casas.alcance}`
-        + ` testa(m) ${casas.atributo}`;
+  const alcanceTxt = casas.alcance === "medio" ? "médio" : casas.alcance;
+  const semTeste = casas.atributo === "sem-teste";
+  const quem = casas.alvoTipo === "si"
+    ? semTeste ? "em si, sem teste" : `em si testa ${casas.atributo}`
+    : `${casas.alvoNumero} ${casas.alvoTipo === "aliados" ? "aliado(s)" : "ameaça(s)"}`
+      + ` em alcance ${alcanceTxt}`
+      + (semTeste ? ", sem teste" : ` testa(m) ${casas.atributo}`);
   const efeitos: string[] = [];
   if (casas.danoFaces) efeitos.push(`sofre 1d${casas.danoFaces}`);
+  if (casas.efeito !== "nenhum") {
+    efeitos.push(`fica com ${casas.efeito}`);
+  }
   const condicao = nomeCondicaoCasas(casas);
   if (condicao) {
     efeitos.push(`fica ${condicao} (${rotuloDuracao(casas.duracao)})`);
   }
-  return cabeca + quem + (efeitos.length
-    ? `; se falhar, ${efeitos.join(" e ")}.`
-    : "; se falhar, nenhum efeito.");
+  const principal = cabeca + quem + (efeitos.length
+    ? semTeste ? `: ${efeitos.join(" e ")}`
+      : `; se falhar, ${efeitos.join(" e ")}`
+    : semTeste ? ": nenhum efeito" : "; se falhar, nenhum efeito");
+  if (casas.segundaParte === "nenhuma") return principal + ".";
+  const texto = casas.segundaParteTexto.trim();
+  const rotulo = casas.segundaParte === "secundaria"
+    ? texto || "efeito secundário"
+    : casas.segundaParte === "condicional"
+      ? `se a condição se cumprir, ${texto || "efeito condicional"}`
+      : `quem usa paga o risco: ${texto || "risco/atenuante"}`;
+  return `${principal}; e ${rotulo}.`;
 }
 
 /**
@@ -182,9 +239,9 @@ export function fraseCasas(nome: string, casas: CasasTalento): string {
  * Em si, quem testa é o autor: sucesso dele mantém.
  */
 export function sucessoDoAutor(
-  alvos: AlvosTalento, alvoTeveSucesso: boolean,
+  alvoTipo: AlvoTipoTalento, alvoTeveSucesso: boolean,
 ): boolean {
-  return alvos === "si" ? alvoTeveSucesso : !alvoTeveSucesso;
+  return alvoTipo === "si" ? alvoTeveSucesso : !alvoTeveSucesso;
 }
 
 /**

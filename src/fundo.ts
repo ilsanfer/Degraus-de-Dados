@@ -1448,20 +1448,20 @@ async function usarTalento(tokenId: string, talentoId: string) {
   }
   selecionandoAlvos = {
     origemId: token.id,
-    macro: { tipo: "teste", atributo: talento.casas.atributo },
+    macro: { tipo: "teste", atributo: talento.casas.atributo === "sem-teste" ? undefined : talento.casas.atributo },
     indice: 0, macros: [],
     talentoNome: talento.nome || "Talento",
-    alvos: talento.casas.alvos === "si" ? [token.id] : [],
+    alvos: talento.casas.alvoTipo === "si" ? [token.id] : [],
     contextoCasas: { talentoId, casas: talento.casas },
   };
   await fecharBalaoTalento().catch(() => undefined);
-  if (talento.casas.alvos === "si") {
+  if (talento.casas.alvoTipo === "si") {
     await resolverAlvosMacro();
     return;
   }
   await atualizarBarraAlvos();
-  const quantos = talento.casas.alvos === "aliado"
-    ? "no aliado alvo" : `em até ${talento.casas.alvos} token(s) alvo`;
+  const quantos = `em até ${talento.casas.alvoNumero} `
+    + `${talento.casas.alvoTipo === "aliados" ? "aliado(s)" : "ameaça(s)"}`;
   await OBR.notification.show(
     `${talento.nome || "Talento"}: clique ${quantos} `
     + "(Shift para vários) e depois em Resolver.", "INFO")
@@ -1474,7 +1474,7 @@ async function prepararFilaCasas(
 ): Promise<boolean> {
   const casas = selecao.contextoCasas!.casas;
   const alvosIds = [...new Set(selecao.alvos)];
-  const maximo = typeof casas.alvos === "number" ? casas.alvos : 1;
+  const maximo = casas.alvoNumero;
   if (!alvosIds.length || alvosIds.length > maximo) {
     await OBR.notification.show(
       `Escolha de 1 a ${maximo} alvo(s) para este talento.`, "WARNING")
@@ -1484,20 +1484,26 @@ async function prepararFilaCasas(
   const alvos = await OBR.scene.items.getItems<Item>(alvosIds)
     .catch(() => [] as Item[]);
   const fichaOrigem = fichaDoToken(origem);
-  if (casas.alvos === "aliado") {
-    const alvo = alvos[0];
-    const fichaAlvo = alvo ? fichaDoToken(alvo) : null;
-    if (!alvo || !fichaAlvo || !fichaOrigem
-        || fichaAlvo.tipo !== fichaOrigem.tipo || alvo.id === origem.id) {
+  if (casas.alvoTipo === "aliados" || casas.alvoTipo === "ameacas") {
+    const invalido = alvos.some((alvo) => {
+      const fichaAlvo = fichaDoToken(alvo);
+      if (!fichaAlvo || !fichaOrigem) return true;
+      return casas.alvoTipo === "aliados"
+        ? fichaAlvo.tipo !== fichaOrigem.tipo || alvo.id === origem.id
+        : fichaAlvo.tipo !== "ameaca";
+    });
+    if (invalido || alvos.length !== alvosIds.length) {
       await OBR.notification.show(
-        "Alvo aliado precisa ser outro token do mesmo lado.", "WARNING")
+        casas.alvoTipo === "aliados"
+          ? "Alvos aliados precisam ser outros tokens do mesmo lado."
+          : "Alvos precisam ser ameaças.", "WARNING")
         .catch(() => undefined);
       return false;
     }
   }
   // Fora de alcance impede (curto até 6q; médio/longo sem
   // medida definida no desenho, sem limite inventado).
-  if (casas.alvos !== "si" && casas.alcance === "curto") {
+  if (casas.alvoTipo !== "si" && casas.alcance === "curto") {
     const dpi = await OBR.scene.grid.getDpi().catch(() => 0);
     const fora = alvos.find((alvo) => !dentroDoAlcance(
       casas.alcance,
@@ -1541,7 +1547,12 @@ async function prepararFilaCasas(
   }
   await atualizarCombate((c) => registrarLog(c,
     `${origem.name || "Token"} usou ${selecao.talentoNome}: `
-    + `${gasto} + ${custoPm} PM`,
+    + `${gasto} + ${custoPm} PM`
+    + (casas.segundaParte !== "nenhuma"
+      ? `; segunda parte (${casas.segundaParte === "secundaria"
+          ? "secundária" : casas.segundaParte}): `
+        + (casas.segundaParteTexto.trim() || "efeito secundário")
+      : ""),
     soMestreDoToken(origem))).catch(() => null);
   return true;
 }
@@ -1550,7 +1561,23 @@ async function prepararFilaCasas(
 async function aplicarCondicaoCasas(alvo: Item) {
   const fila = filaMacro;
   const casas = fila?.contextoCasas?.casas;
-  if (!fila || !casas || casas.condicao === "sem") return;
+  if (!fila || !casas) return;
+  if (casas.efeito !== "nenhum") {
+    const quemEfeito = await quemAtual().catch(() => null);
+    if (quemEfeito) {
+      const resultado = await editarFichaToken(alvo.id, (ficha) => ficha
+        ? { ficha: { ...ficha,
+            vantagem: casas.efeito === "vantagem",
+            desvantagem: casas.efeito === "desvantagem" } } : null,
+        quemEfeito).catch(() => ({ ok: false, truncou: false }));
+      if (resultado.ok) {
+        await atualizarCombate((c) => registrarLog(c,
+          `${alvo.name || "Token"} ficou com ${casas.efeito} (${fila.talentoNome})`,
+          soMestreDoToken(alvo))).catch(() => null);
+      }
+    }
+  }
+  if (casas.condicao === "sem") return;
   const nome = nomeCondicaoCasas(casas);
   const combate = await lerCombate().catch(() => null);
   if (casas.duracao !== "instantanea") {
@@ -1597,6 +1624,15 @@ async function proximoAlvoMacro() {
     fila.grauAtual = null;
     fila.resolvendoTeste = false;
     fila.resolvendoCritico = false;
+    // Sem teste: efeito direto no alvo, sem rolagem de teste
+    // nem registro de iniciativa (não houve teste).
+    if (fila.contextoCasas?.casas.atributo === "sem-teste") {
+      await aplicarCondicaoCasas(alvo).catch(() => undefined);
+      const dano = fila.ligados[0];
+      if (dano) await rolarDanoLigadoMacro(dano, alvo, false, true);
+      fila.atual += 1;
+      continue;
+    }
     await abrirPopupRolagem({
       tokenId: alvo.id, tipoRolagem: "teste",
       atributo: fila.atributo, macroContexto: fila.id,
@@ -1749,7 +1785,7 @@ async function resultadoTesteMacro(total: number, cd: number) {
       // sucesso entrega ao acabar PA/Passar (Mestre). Em
       // aliado e alvo não-ameaça, mesma lógica.
       const sucesso = sucessoDoAutor(
-        fila.contextoCasas.casas.alvos, grau === "sucesso"
+        fila.contextoCasas.casas.alvoTipo, grau === "sucesso"
           || grau === "sucesso-critico");
       await atualizarCombate((c) =>
         registrarTesteTurno(c, fila.origemId, sucesso) ?? c)

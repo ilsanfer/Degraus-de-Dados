@@ -19,6 +19,26 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.15.3 — custo de PM recalcula ao mexer nas casas
+
+O custo ficava fixado em 3 PM: o SELECT recém-mexido está
+focado e o redesenho comum da ficha é bloqueado por campo
+em edição, então custo/frase/teto/Usar nunca atualizavam.
+Editar casa agora redesenha ignorando o foco, nos dois
+ramos (dentro e acima do teto). Alvos vira tipo (em si,
+aliados, ameaças) + número de alvos separado, custo
+recalculando com o número; atributo ganha sem teste
+(efeito direto, sem rolagem); casa de efeito vantagem/
+desvantagem (+1 PM pela tabela), opção PM de ajuste manual
+(+/− PM sobre a conta, refletindo teto/frase/Usar; acima
+do teto não salva) e duração sem manual (instantânea,
+início do próximo turno, sustentado) e sub macro de efeito
+secundário (segunda parte do talento: secundária conta como
+efeito, do terceiro efeito +2 PM; condicional +1 PM;
+atenuante/risco sem desconto; texto do efeito na frase,
+resumo e log). Retorno preservado:
+`manifest-0.15.2.json`.
+
 ## v0.15.2 — Pronto clicável e colapsar o construtor
 
 Talento novo sem casas salvas deixava o Pronto desabilitado
