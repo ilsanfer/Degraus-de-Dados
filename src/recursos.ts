@@ -164,6 +164,50 @@ export const SETOR_ARCO_PAR = { inicio: 18, fim: 54 } as const;
 export const SETOR_ARCO_PM = { inicio: 54, fim: 180 } as const;
 export const SETOR_ARCO_PV = { inicio: 180, fim: 306 } as const;
 
+/**
+ * Divisão entre as barras do anel (v0.14.2, pedido do Mestre):
+ * mesmo respiro que já separava os segmentos de PA — 9° no
+ * total, metade recuada de cada lado da fronteira entre setores
+ * (PV|PA, PA|PR, PR|PM, PM|PV). Os setores acima continuam
+ * sendo a partilha bruta 35/35/20/10; quem desenha usa os
+ * setores recuados de `setoresArcosRecursos`.
+ */
+export const DIVISAO_ARCO_RECURSO = 9;
+
+export interface SetoresArcosRecursos {
+  pv: { inicio: number; fim: number };
+  pm: { inicio: number; fim: number };
+  pa: { inicio: number; fim: number };
+  /** null sem PR (Chefe): o PA cobre também esse espaço. */
+  par: { inicio: number; fim: number } | null;
+}
+
+/**
+ * Setores desenhados do anel (v0.14.2): partilha bruta recuada
+ * de meia divisão em cada fronteira. Chefe sem PR não deixa
+ * espaço vazio: o setor do PA estica até o fim do pedaço do PR
+ * (−54°..54°, 30% do círculo) e os segmentos de PA dividem
+ * esse espaço maior; a divisão PA|PM continua na fronteira.
+ */
+export function setoresArcosRecursos(
+  r: Pick<Recursos, "parMax">,
+): SetoresArcosRecursos {
+  const meia = DIVISAO_ARCO_RECURSO / 2;
+  const recuar = (setor: { inicio: number; fim: number }) => ({
+    inicio: setor.inicio + meia,
+    fim: setor.fim - meia,
+  });
+  const semPar = r.parMax <= 0;
+  return {
+    pv: recuar(SETOR_ARCO_PV),
+    pm: recuar(SETOR_ARCO_PM),
+    pa: recuar(semPar
+      ? { inicio: SETOR_ARCO_PA.inicio, fim: SETOR_ARCO_PAR.fim }
+      : SETOR_ARCO_PA),
+    par: semPar ? null : recuar(SETOR_ARCO_PAR),
+  };
+}
+
 /** Espessura do arco escalada com o token, para a roda continuar
  *  legível em token grande sem engolir token pequeno. */
 export function espessuraArcoRecurso(larguraToken: number): number {
@@ -180,6 +224,9 @@ export function espessuraArcoRecurso(larguraToken: number): number {
  * mudam. Indicador antigo (v13, com centro) tem assinatura
  * diferente: a primeira reconciliação o atualiza no lugar (mesmo
  * id, sem duplicar nem sumir) e daí em diante mover não reescreve.
+ * A v15 (v0.14.2) muda a geometria do anel — divisões entre as
+ * barras e PA do Chefe cobrindo o espaço do PR — então a
+ * assinatura sobe para o anel antigo ser redesenhado no lugar.
  */
 export function assinaturaIndicador(
   tokenId: string,
@@ -188,7 +235,7 @@ export function assinaturaIndicador(
   visivel: boolean,
   extra: string,
 ): string {
-  return ["v14", tokenId, Math.round(largura),
+  return ["v15", tokenId, Math.round(largura),
     Math.round(rotacao), visivel, extra].join("|");
 }
 
@@ -256,19 +303,23 @@ export interface SegmentoArcoAcao {
  * segmentos é um respiro visível (v0.10.1: com 3° o corte sumia —
  * as pontas arredondadas da curva fecham ~3° de cada lado; 9° no
  * padrão deixa o corte legível com os dois PA cheios ou gastos),
- * dentro dos mesmos 20% do setor. Chefe sem PR não gera segmento (quem
- * desenha mantém só a trilha do pedaço). Os menus do editor seguem
- * com pips clicáveis.
+ * dentro do setor. Desde a v0.14.2 os setores já vêm recuados
+ * pela divisão entre as barras (setoresArcosRecursos) e o Chefe
+ * sem PR tem o PA cobrindo também o espaço do PR — nenhum
+ * segmento de PR, nenhum vazio. Os menus do editor seguem com
+ * pips clicáveis.
  */
 export function segmentosArcosAcoes(r: Recursos): SegmentoArcoAcao[] {
+  const setores = setoresArcosRecursos(r);
   const faixa = (
     recurso: "pa" | "par", atual: number, max: number,
-    setor: { inicio: number; fim: number }, cor: string,
+    setor: { inicio: number; fim: number } | null, cor: string,
   ): SegmentoArcoAcao[] => {
-    if (max <= 0) return []; // Chefe sem PR: nenhum arco/pip
+    if (max <= 0 || !setor) return []; // Chefe sem PR: PA cobre
     const total = Math.max(1, Math.min(12, Math.round(max) || 1));
     const extensao = setor.fim - setor.inicio;
-    const respiro = total > 1 ? Math.min(9, extensao / (total * 4)) : 0;
+    const respiro = total > 1
+      ? Math.min(DIVISAO_ARCO_RECURSO, extensao / (total * 2)) : 0;
     const largura = (extensao - respiro * (total - 1)) / total;
     return Array.from({ length: total }, (_, indice) => {
       const inicio = setor.inicio + indice * (largura + respiro);
@@ -279,8 +330,8 @@ export function segmentosArcosAcoes(r: Recursos): SegmentoArcoAcao[] {
     });
   };
   return [
-    ...faixa("pa", r.pa, r.paMax, SETOR_ARCO_PA, ESTILO_ARCO_RECURSO.pa),
-    ...faixa("par", r.par, r.parMax, SETOR_ARCO_PAR, ESTILO_ARCO_RECURSO.par),
+    ...faixa("pa", r.pa, r.paMax, setores.pa, ESTILO_ARCO_RECURSO.pa),
+    ...faixa("par", r.par, r.parMax, setores.par, ESTILO_ARCO_RECURSO.par),
   ];
 }
 

@@ -60,6 +60,7 @@ import {
   type Macro,
 } from "./macros";
 import { escaparHtml } from "./texto";
+import { INTERVALO_SINAL_PAINEL_MS } from "./camada";
 
 /**
  * Painel do plugin (popover customizado hidePaper aberto pelo fundo
@@ -93,6 +94,25 @@ let tokenFichaId: string | null = parametrosPainel.get("token") || null;
 /** Instância deste iframe (revisão P2 26): aviso de altura de
  *  painel antigo não aplica no painel novo. */
 const instanciaPainel = parametrosPainel.get("instancia") || "";
+
+// Fechar clicando fora (v0.14.2): o host fecha este popover ao
+// clicar no mapa/outra interface, sem avisar o fundo pelo SDK.
+// Sinal de vida enquanto aberto + aviso ao morrer (pagehide)
+// sincronizam o estado no fundo; instância antiga (levantamento
+// já reabriu outro painel) é ignorada lá. Só broadcast local,
+// 1×/s, e só com o painel aberto.
+const avisarFundoPainel = (tipo: string) => {
+  try {
+    void OBR.broadcast.sendMessage(CANAL_UI,
+      { tipo, instancia: instanciaPainel },
+      { destination: "LOCAL" }).catch(() => undefined);
+  } catch { /* SDK ainda não pronto: o próximo sinal avisa */ }
+};
+avisarFundoPainel("painel-vivo");
+setInterval(() => avisarFundoPainel("painel-vivo"),
+  INTERVALO_SINAL_PAINEL_MS);
+window.addEventListener("pagehide",
+  () => avisarFundoPainel("painel-fechou-nativo"));
 
 // Casca fixa: barra de guias + um container por guia. Render inicial
 // imediato para o popover não nascer vazio (bug do teste v0.5.0).

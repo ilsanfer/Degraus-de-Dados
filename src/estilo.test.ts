@@ -480,7 +480,7 @@ describe("0.0.7: notificação de 5 s e log só de texto", () => {
     expect(cssMesa).toMatch(/\.mesa-notificacao \{[^}]*top:170px/);
     expect(cssMesa).not.toMatch(/\.mesa-notificacao \{[^}]*bottom:/);
     expect(mesa).toContain('parametros.get("topo")');
-    expect(fundo).toContain("topo=${tamanhoBandeiras.altura + 4}");
+    expect(fundo).toContain("topo=${topoBandeirasAtual + tamanhoBandeiras.altura + 4}");
     expect(cssMesa).not.toMatch(/\.mesa-notificacao \{[^}]*background/);
     expect(cssMesa).not.toContain("mesa-rotulo");
   });
@@ -840,8 +840,8 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
       /\.bandeiras-fileira \{[^}]*overflow:hidden;/);
     expect(cssBandeiras).toMatch(
       /\.bandeiras-barra \{[^}]*overflow:hidden;/);
-    // Âncora abaixo dos ícones do topo, não colada na borda.
-    expect(fundo).toContain("top: TOPO_BANDEIRAS");
+    // Âncora no topo atual da roda (0 ou descida da ferramenta).
+    expect(fundo).toContain("top: topoBandeirasAtual");
     expect(bandeiras).toContain("--bw:${tamanho.larguraBandeira}px");
     // Controles em ícones: nada cortado nas pontas com 1 token.
     expect(bandeiras).toContain('botao("passar", "Passar ▶"');
@@ -996,5 +996,32 @@ describe("v0.14.0: biblioteca de fichas nos Bastidores", () => {
       "OBR.assets.uploadScenes", "OBR.assets.downloadScenes",
       "Biblioteca Degraus", "multiple hidden",
     ]) expect(painel).toContain(trecho);
+  });
+});
+
+describe("v0.14.2: painel fecha clicando fora; roda vazia sem mensagem", () => {
+  it("só o painel sem disableClickAway; popup/macros/log/bandeiras mantêm", () => {
+    expect(fundo).toContain("disableClickAway: false");
+    // Balão, barrinhas, barra de macro, log e bandeiras: 5 usos.
+    expect(fundo.match(/disableClickAway: true/g)).toHaveLength(5);
+    // Painel avisa ao morrer e manda sinal de vida ao fundo.
+    expect(painel).toContain('"painel-fechou-nativo"');
+    expect(painel).toContain('"painel-vivo"');
+    expect(painel).toContain("pagehide");
+    expect(fundo).toContain("sincronizarFechamentoNativoPainel");
+  });
+  it("estado vazio sem mensagem nem fileira: controles no topo", () => {
+    expect(bandeiras).not.toContain("Ninguém aqui ainda");
+    expect(bandeiras).not.toContain("bandeiras-vazio");
+    expect(cssBandeiras).not.toContain(".bandeiras-vazio");
+  });
+  it("ferramenta nativa aberta desce a roda; padrão volta ao topo", () => {
+    expect(fundo).toContain("OBR.tool.onToolChange");
+    expect(fundo).toContain("OBR.tool.getActiveTool()");
+    expect(fundo).toContain("topoBandeirasParaFerramenta");
+    expect(fundo).toContain("aoMudarFerramenta");
+    // Grupo do preparo sobrevive a recarga ao reposicionar.
+    expect(fundo).toContain("&grupo=${grupoBandeirasAtual}");
+    expect(bandeiras).toContain('get("grupo")');
   });
 });

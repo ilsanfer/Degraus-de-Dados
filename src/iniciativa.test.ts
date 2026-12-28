@@ -9,6 +9,8 @@ import {
   registrarLog, registrarTesteTurno,
   estadoParticipante, focoRecenteValido, geometriaChevronIniciativa,
   grupoBandeiras, participantesBandeiras, tamanhoBarraBandeiras, TOPO_BANDEIRAS,
+  FERRAMENTA_PADRAO_OWLBAR, TOPO_BANDEIRAS_FERRAMENTA_ABERTA,
+  topoBandeirasParaFerramenta,
   iniciarCombate, indicacaoVisivel, moverParticipante, normalizarCombate,
   podeComandar, reiniciarCombate, removerParticipantes, revisaoAceita,
   decidirRevisao, selecionarAgindo, serializarCombate,
@@ -735,6 +737,12 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
     // Opções na linha superior (v0.13.4): abrir não muda altura.
     expect(tamanhoBarraBandeiras(3, true, 1280).altura).toBe(163);
     expect(tamanhoBarraBandeiras(0, false, 1280).largura).toBe(240);
+    // Estado vazio (v0.14.2): sem mensagem e sem fileira, a
+    // altura é só controles+frase+mensagem — controles
+    // encostados no limite superior.
+    expect(tamanhoBarraBandeiras(0, false, 1280).altura).toBe(65);
+    expect(tamanhoBarraBandeiras(0, false, 1280, 230, true).altura)
+      .toBe(65);
   });
   it("0.0.23: preparo em fileira única, sem segunda linha", () => {
     // Pedido do Mestre: Aliados, Ameaças, ⚙, ▶ Iniciar, ☰ em
@@ -748,6 +756,19 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
     expect(tamanhoBarraBandeiras(1, false, 1280, 230, true).largura)
       .toBe(250);
     expect(TOPO_BANDEIRAS).toBe(0);
+  });
+  it("v0.14.2: ferramenta aberta desce a roda, padrão volta", () => {
+    expect(topoBandeirasParaFerramenta(FERRAMENTA_PADRAO_OWLBAR))
+      .toBe(TOPO_BANDEIRAS);
+    expect(topoBandeirasParaFerramenta(null)).toBe(TOPO_BANDEIRAS);
+    expect(topoBandeirasParaFerramenta(undefined))
+      .toBe(TOPO_BANDEIRAS);
+    for (const outra of ["rodeo.owlbear.tools/drawing",
+      "rodeo.owlbear.tools/fog", "com.outro-plugin/ferramenta"]) {
+      expect(topoBandeirasParaFerramenta(outra))
+        .toBe(TOPO_BANDEIRAS_FERRAMENTA_ABERTA);
+    }
+    expect(TOPO_BANDEIRAS_FERRAMENTA_ABERTA).toBeGreaterThan(48);
   });
   it("v0.13.4: opções na linha superior, contidas sem tocar nas bordas", () => {
     // Linha superior com ícones das opções (~340px estimados):

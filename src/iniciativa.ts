@@ -356,6 +356,28 @@ export const ESPACO_BANDEIRAS = 10;
  *  no topo da tela, sem corte. */
 export const TOPO_BANDEIRAS = 0;
 export const MARGEM_LATERAL_BANDEIRAS = 120;
+/** Ferramenta nativa no topo (v0.14.2, pedido do Mestre): abrir
+ *  uma ferramenta (desenho, névoa, medida, texto ou ferramenta
+ *  de outro plugin) expande a barra de modos/ações nativa no
+ *  centro superior e ela fica atrás das bandeiras, inutilizável
+ *  no meio. O SDK expõe a ferramenta ativa
+ *  (OBR.tool.getActiveTool/onToolChange), mas não a largura da
+ *  barra nativa: a regra leve é descer a roda inteira para
+ *  abaixo dela sempre que a ferramenta ativa não é a padrão
+ *  (pointer — selecionar/mover, cuja barra estreita convive com
+ *  as bandeiras no limite superior desde a 0.0.22) e voltar ao
+ *  topo ao retornar à padrão. 64 px = barra nativa (~56 com a
+ *  folga do topo) + respiro. */
+export const FERRAMENTA_PADRAO_OWLBAR = "rodeo.owlbear.tools/pointer";
+export const TOPO_BANDEIRAS_FERRAMENTA_ABERTA = 64;
+export function topoBandeirasParaFerramenta(
+  ferramentaAtiva: string | null | undefined,
+): number {
+  return !ferramentaAtiva
+      || ferramentaAtiva === FERRAMENTA_PADRAO_OWLBAR
+    ? TOPO_BANDEIRAS
+    : TOPO_BANDEIRAS_FERRAMENTA_ABERTA;
+}
 /** Largura mínima do conteúdo: título e controles em ícones
  *  (Passar/Iniciar com texto) cabem sem corte nem rolagem. */
 export const LARGURA_MINIMA_CONTEUDO_BANDEIRAS = 190;
@@ -416,10 +438,14 @@ export function tamanhoBarraBandeiras(
   // +6 da descida do agindo, controles à metade 3+16 numa
   // fileira só (0.0.25, opções do ☰ juntas nela desde a
   // v0.13.4), frase das rodadas abaixo dos botões 2+20,
-  // mensagem 2+14, padding inferior 8.
+  // mensagem 2+14, padding inferior 8. Estado vazio (v0.14.2,
+  // pedido do Mestre): sem mensagem de ninguém aqui e sem a
+  // altura da fileira — a barra de controles sobe encostada no
+  // limite superior, logo abaixo das ferramentas nativas do
+  // topo, como as bandeiras quando entram.
   void preparo;
-  const altura = alturaBandeira + 6 + 3 + 16 + 2 + 20
-    + 2 + 14 + 8;
+  const altura = (quantidade > 0 ? alturaBandeira + 6 : 0)
+    + 3 + 16 + 2 + 20 + 2 + 14 + 8;
   return { largura, altura, larguraBandeira, alturaBandeira, espaco };
 }
 

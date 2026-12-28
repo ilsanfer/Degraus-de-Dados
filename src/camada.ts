@@ -81,3 +81,48 @@ export const painelFechou = (e: EstadoCamada): EstadoCamada => ({
 export const precisaLevantarPainel = (e: EstadoCamada): boolean =>
   e.painelAberto && e.editorAberto
   && e.painelNaFrenteParaGeracao !== e.geracaoEditor;
+
+/**
+ * Fechar clicando fora (v0.14.2, pedido do Mestre): o painel é
+ * popover customizado SEM disableClickAway — clicar no mapa (ou
+ * em qualquer interface fora dele) fecha, como nos outros
+ * plugins. O SDK não avisa esse fechamento (Popover não tem
+ * onClose/isOpen), então o próprio painel avisa ao morrer
+ * (pagehide) e manda sinal de vida enquanto aberto; o fundo
+ * sincroniza o estado com um atraso curto. O atraso é o que
+ * separa os casos: clicar num token fecha o painel no host,
+ * mas as barrinhas abrem e o levantamento reabre o painel na
+ * ficha daquele token antes da sincronia (instância antiga é
+ * ignorada); clicar no ícone fecha no host e o alternar do
+ * ícone chega com o estado ainda "aberto", fechando de vez em
+ * vez de reabrir. Popup de rolagem, macros, log e bandeiras
+ * seguem com disableClickAway — só o painel fecha clicando fora.
+ */
+export const ATRASO_SINCRONIA_FECHAMENTO_PAINEL_MS = 500;
+export const INTERVALO_SINAL_PAINEL_MS = 1000;
+/** Sem sinal por mais que isto, o painel morreu sem avisar. */
+export const LIMITE_SILENCIO_PAINEL_MS = 3000;
+/** Carência para o iframe nascer e mandar o primeiro sinal. */
+export const CARENCIA_SINAL_PAINEL_MS = 6000;
+
+/** Aviso de morte vale só para a instância atual e aberta. */
+export function fechamentoNativoPainelValido(
+  painelAberto: boolean,
+  instanciaAviso: number,
+  sequenciaAtual: number,
+): boolean {
+  return painelAberto && instanciaAviso === sequenciaAtual;
+}
+
+/** Silêncio do sinal de vida = fechamento nativo sem aviso. */
+export function painelSilencioso(
+  abertoEm: number | null,
+  ultimoSinalEm: number | null,
+  agora: number,
+): boolean {
+  if (abertoEm === null) return false;
+  if (ultimoSinalEm === null) {
+    return agora - abertoEm > CARENCIA_SINAL_PAINEL_MS;
+  }
+  return agora - ultimoSinalEm > LIMITE_SILENCIO_PAINEL_MS;
+}

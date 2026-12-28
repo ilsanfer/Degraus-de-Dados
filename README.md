@@ -19,6 +19,24 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.14.2 — painel fecha clicando fora, anel com divisões, roda vazia
+
+O painel do plugin agora fecha ao clicar fora dele (no mapa),
+como os outros plugins; clicar num token ou bandeira continua
+trazendo a ficha daquele token, e popup de rolagem, macros,
+log e bandeiras não mudam. No anel de status do token, as
+barras ganham divisões entre si (o mesmo respiro que já
+separava os PA) e o **Chefe sem PR** não deixa espaço vazio:
+a barra de PA dele cobre também o pedaço do PR. O estado
+vazio da roda perde a mensagem “Ninguém aqui ainda”: sem
+bandeiras, a barra de controles fica encostada no limite
+superior, logo abaixo das ferramentas nativas do topo. Ao
+abrir uma ferramenta nativa (ou de outro plugin), a roda
+desce para abaixo da barra de ferramentas expandida, para ela
+não ficar atrás das bandeiras; ao voltar à ferramenta padrão
+(selecionar/mover), a roda retorna ao limite superior.
+Retorno preservado: `manifest-0.14.1.json`.
+
 ## v0.14.1 — seletor Dono em tudo
 
 Nos Bastidores/Tokens, toda linha tem o mesmo seletor **Dono**

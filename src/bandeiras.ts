@@ -33,7 +33,12 @@ import { escaparHtml } from "./texto";
  * (retratos não piscam) e tamanho avisado só quando muda.
  */
 const app = document.getElementById("app")!;
-let grupoEscolhido: Grupo = "aliados";
+// Grupo do preparo vem na URL (v0.14.2): reposicionar a roda
+// ao abrir/fechar ferramenta nativa pode recarregar este
+// contexto, e a escolha Aliados/Ameaças não se perde.
+let grupoEscolhido: Grupo =
+  new URLSearchParams(location.search).get("grupo") === "ameacas"
+    ? "ameacas" : "aliados";
 let opcoesAbertas = false;
 // Fileira de controles recolhível (0.0.24): recolher mantém
 // as bandeiras e lembra o estado na sessão.
@@ -249,12 +254,16 @@ async function desenharUmaVez() {
       opcoesAbertas ? larguraLinha : 0),
     combate.fase !== "combate");
   const opcoesInline = itensOpcoes.join("");
+  // Estado vazio (v0.14.2): sem mensagem de ninguém aqui e sem
+  // fileira — os controles ficam encostados no limite superior,
+  // logo abaixo das ferramentas nativas do topo, como as
+  // bandeiras quando entram (tamanhoBarraBandeiras encolhe a
+  // altura junto).
   const html = `<div class="bandeiras-barra" style="--bw:${tamanho.larguraBandeira}px;--bh:${tamanho.alturaBandeira}px;--gap:${tamanho.espaco}px">
-    <div class="bandeiras-fileira">${participantes.length
-      ? participantes.map((p) => bandeira(p.tokenId)).join("")
-      : `<div class="bandeiras-vazio">${ehMestre
-          ? "Ninguém aqui ainda — ⚙ Preparar puxa os tokens da cena."
-          : "Nenhum participante visível ainda."}</div>`}</div>
+    ${participantes.length
+      ? `<div class="bandeiras-fileira">${participantes
+          .map((p) => bandeira(p.tokenId)).join("")}</div>`
+      : ""}
     <div class="bandeiras-controles${combate.fase === "combate" ? "" : " preparo"}">${controlesRecolhidos
       ? `<button data-recolher aria-expanded="false"
           title="Expandir controles" aria-label="Expandir controles">▸</button>`
@@ -268,11 +277,12 @@ async function desenharUmaVez() {
     <div class="bandeiras-mensagem">${escapar(mensagem)}</div>
   </div>`;
 
-  const chaveTamanho = `${tamanho.largura}x${tamanho.altura}`;
+  const chaveTamanho = `${tamanho.largura}x${tamanho.altura}`
+    + `:${grupoEscolhido}`;
   if (chaveTamanho !== ultimoTamanho) {
     ultimoTamanho = chaveTamanho;
     void OBR.broadcast.sendMessage(CANAL_UI,
-      { tipo: "bandeiras-tamanho", ...tamanho },
+      { tipo: "bandeiras-tamanho", ...tamanho, grupo: grupoEscolhido },
       { destination: "LOCAL" }).catch(() => undefined);
   }
   if (html === ultimoHtml) return;

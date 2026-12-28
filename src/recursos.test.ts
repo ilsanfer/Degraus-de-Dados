@@ -154,20 +154,22 @@ describe("v0.10.0: PA 20% cortado em 2, PR 10%, à direita", () => {
       expect(seg.fim).toBeGreaterThan(seg.inicio);
       expect(seg.aceso).toBe(true);
     }
-    // PA à direita em cima (-54..18) cortado em 2 (10% cada do
-    // setor); PR à direita embaixo (18..54).
-    expect(segs[0].inicio).toBe(SETOR_ARCO_PA.inicio);
-    expect(segs[1].fim).toBe(SETOR_ARCO_PA.fim);
+    // PA à direita em cima (-54..18) cortado em 2; PR à direita
+    // embaixo (18..54). Desde a v0.14.2 os setores vêm recuados
+    // de meia divisão (4,5°) em cada fronteira entre barras.
+    expect(segs[0].inicio).toBe(SETOR_ARCO_PA.inicio + 4.5);
+    expect(segs[1].fim).toBe(SETOR_ARCO_PA.fim - 4.5);
     // v0.10.1: corte VISÍVEL entre os 2 PA (com 3° ele sumia e
     // parecia arco único) — respiro de pelo menos 8°, dentro dos
     // mesmos 20% do setor, cada PA ainda legível como arco.
     expect(segs[1].inicio - segs[0].fim).toBeGreaterThanOrEqual(8);
-    expect(segs[0].fim - segs[0].inicio).toBeGreaterThan(30);
-    expect(segs[0].fim - segs[0].inicio).toBeLessThan(36);
+    expect(segs[0].fim - segs[0].inicio).toBe(27);
     expect(segs[1].fim - segs[1].inicio)
       .toBeCloseTo(segs[0].fim - segs[0].inicio);
-    expect(segs[2].inicio).toBe(SETOR_ARCO_PAR.inicio);
-    expect(segs[2].fim).toBe(SETOR_ARCO_PAR.fim);
+    expect(segs[2].inicio).toBe(SETOR_ARCO_PAR.inicio + 4.5);
+    expect(segs[2].fim).toBe(SETOR_ARCO_PAR.fim - 4.5);
+    // Divisão PA|PR: mesmo respiro de 9° do corte entre os PA.
+    expect(segs[2].inicio - segs[1].fim).toBe(9);
   });
   it("gasto apaga o arco correspondente, sem mudar a geometria", () => {
     const segs = segmentosArcosAcoes({ ...PADRAO, pa: 1, par: 0 });
@@ -253,5 +255,42 @@ describe("v0.13.1: números sem explosão (P2 33)", () => {
     expect(recursosDosMetadados({}, "k")).toBeNull();
     expect(recursosDosMetadados({ k: { pv: 3 } }, "k")?.pv).toBe(3);
     expect(recursosDosMetadados(null, "k")).toBeNull();
+  });
+});
+
+import {
+  DIVISAO_ARCO_RECURSO, setoresArcosRecursos,
+} from "./recursos";
+describe("v0.14.2: divisões entre as barras e PA do Chefe sem PR", () => {
+  it("divisão de 9° em toda fronteira, como o corte entre os PA", () => {
+    const s = setoresArcosRecursos(PADRAO);
+    expect(DIVISAO_ARCO_RECURSO).toBe(9);
+    expect(s.pa.inicio - (s.pv.fim - 360)).toBe(9); // PV|PA
+    expect(s.par!.inicio - s.pa.fim).toBe(9); // PA|PR
+    expect(s.pm.inicio - s.par!.fim).toBe(9); // PR|PM
+    expect(s.pv.inicio - s.pm.fim).toBe(9); // PM|PV
+    // Partilha bruta continua 35/35/20/10 por baixo das divisões.
+    expect(s.pv.fim - s.pv.inicio).toBe(126 - 9);
+    expect(s.pm.fim - s.pm.inicio).toBe(126 - 9);
+  });
+  it("Chefe sem PR: PA cobre o espaço do PR, sem vazio nem PR", () => {
+    const chefe = { ...PADRAO, pa: 2, paMax: 2, par: 0, parMax: 0 };
+    const s = setoresArcosRecursos(chefe);
+    expect(s.par).toBeNull();
+    // PA de -54..54 recuado: encosta nas divisões com PV e PM.
+    expect(s.pa).toEqual({ inicio: -49.5, fim: 49.5 });
+    expect(s.pm.inicio - s.pa.fim).toBe(9);
+    const segs = segmentosArcosAcoes(chefe);
+    expect(segs).toHaveLength(2);
+    expect(segs.every((x) => x.recurso === "pa")).toBe(true);
+    expect(segs[0].inicio).toBe(-49.5);
+    expect(segs[1].fim).toBe(49.5);
+    // Corte entre os 2 PA do Chefe continua o respiro de 9°.
+    expect(segs[1].inicio - segs[0].fim).toBe(9);
+    expect(segs[0].fim - segs[0].inicio).toBe(45);
+  });
+  it("assinatura sobe para v15: anel antigo redesenha no lugar", () => {
+    expect(assinaturaIndicador("t1", 140, 0, true, "pv-trilha"))
+      .toContain("v15|");
   });
 });

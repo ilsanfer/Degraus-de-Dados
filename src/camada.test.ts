@@ -48,3 +48,33 @@ describe("camada painel × barrinhas", () => {
     expect(precisaLevantarPainel(e)).toBe(true);
   });
 });
+
+import {
+  fechamentoNativoPainelValido, painelSilencioso,
+  CARENCIA_SINAL_PAINEL_MS, LIMITE_SILENCIO_PAINEL_MS,
+} from "./camada";
+describe("v0.14.2: fechar o painel clicando fora", () => {
+  it("aviso de morte só vale para a instância atual e aberta", () => {
+    // Clicou no mapa: instância atual morre, sincroniza.
+    expect(fechamentoNativoPainelValido(true, 7, 7)).toBe(true);
+    // Clicou em token/bandeira: levantamento já reabriu (8) e o
+    // aviso da instância antiga (7) não fecha o painel novo.
+    expect(fechamentoNativoPainelValido(true, 7, 8)).toBe(false);
+    // Ícone/popup já fecharam pelo estado: aviso não reabre nada.
+    expect(fechamentoNativoPainelValido(false, 7, 7)).toBe(false);
+  });
+  it("silêncio do sinal de vida detecta fechamento sem aviso", () => {
+    const abertura = 10_000;
+    // Carência de nascimento: sem sinal ainda, não é morte.
+    expect(painelSilencioso(abertura, null,
+      abertura + CARENCIA_SINAL_PAINEL_MS)).toBe(false);
+    expect(painelSilencioso(abertura, null,
+      abertura + CARENCIA_SINAL_PAINEL_MS + 1)).toBe(true);
+    // Sinal recente: vivo. Silêncio além do limite: morreu.
+    expect(painelSilencioso(abertura, 20_000,
+      20_000 + LIMITE_SILENCIO_PAINEL_MS)).toBe(false);
+    expect(painelSilencioso(abertura, 20_000,
+      20_000 + LIMITE_SILENCIO_PAINEL_MS + 1)).toBe(true);
+    expect(painelSilencioso(null, null, 99_000)).toBe(false);
+  });
+});

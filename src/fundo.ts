@@ -17,7 +17,7 @@ import {
   POPOVER_PM, POPOVER_PV, VERSAO,
 } from "./constantes";
 import {
-  ESTILO_ARCO_RECURSO, SETOR_ARCO_PAR, SETOR_ARCO_PM, SETOR_ARCO_PV,
+  ESTILO_ARCO_RECURSO, setoresArcosRecursos,
   assinaturaIndicador, editorPrecisaReposicionar, espessuraArcoRecurso,
   layoutEditorTela,
   fracao, normalizar, raioRodaIndicativa, type PosicaoEditorToken,
@@ -35,7 +35,7 @@ import {
   recursoCustoTeste, registrarLog, registrarTesteTurno,
   removerParticipantes,
   rotuloGrupo, selecionarAgindo, textoSeloRodada,
-  TOPO_BANDEIRAS,
+  topoBandeirasParaFerramenta, TOPO_BANDEIRAS,
   type Combate, type Grupo,
 } from "./iniciativa";
 import {
@@ -69,7 +69,9 @@ import {
 } from "./local";
 import {
   camadaInicial, editorAbriu, editorFechou,
-  painelAbriuNaFrente, painelFechou, precisaLevantarPainel,
+  fechamentoNativoPainelValido, painelAbriuNaFrente, painelFechou,
+  painelSilencioso, precisaLevantarPainel,
+  ATRASO_SINCRONIA_FECHAMENTO_PAINEL_MS, INTERVALO_SINAL_PAINEL_MS,
 } from "./camada";
 
 const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: number) => {
@@ -151,21 +153,20 @@ function descritoresIndicadores(
 
   if (r) {
   // Trilhas + arcos de valor na mesma roda: PV no topo (vermelho),
-  // PM na base (azul), PA/PR nos quadrantes direitos. Valor sempre
-  // acima da trilha e opaco; trilha apagada só marca o gasto. Sem
-  // números sobre os arcos (redundantes com tantos indicativos).
-  const extensaoPv = SETOR_ARCO_PV.fim - SETOR_ARCO_PV.inicio;
-  const extensaoPm = SETOR_ARCO_PM.fim - SETOR_ARCO_PM.inicio;
-  itens.push(arco("pv-trilha", SETOR_ARCO_PV.inicio, SETOR_ARCO_PV.fim, ESTILO_ARCO_RECURSO.trilha, espessura, sig("pv-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
-  if (r.pv > 0) itens.push(arco("pv-arco", SETOR_ARCO_PV.inicio, SETOR_ARCO_PV.inicio + extensaoPv * fracao(r.pv, r.pvMax), ESTILO_ARCO_RECURSO.pv, espessura, sig(`pv${r.pv}/${r.pvMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
-  itens.push(arco("pm-trilha", SETOR_ARCO_PM.inicio, SETOR_ARCO_PM.fim, ESTILO_ARCO_RECURSO.trilha, espessura, sig("pm-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
+  // PM na base (azul), PA/PR nos quadrantes direitos, com divisão
+  // entre as barras e PA do Chefe cobrindo o espaço do PR
+  // (v0.14.2). Valor sempre acima da trilha e opaco; trilha
+  // apagada só marca o gasto. Sem números sobre os arcos
+  // (redundantes com tantos indicativos).
+  const setores = setoresArcosRecursos(r);
+  const extensaoPv = setores.pv.fim - setores.pv.inicio;
+  const extensaoPm = setores.pm.fim - setores.pm.inicio;
+  itens.push(arco("pv-trilha", setores.pv.inicio, setores.pv.fim, ESTILO_ARCO_RECURSO.trilha, espessura, sig("pv-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
+  if (r.pv > 0) itens.push(arco("pv-arco", setores.pv.inicio, setores.pv.inicio + extensaoPv * fracao(r.pv, r.pvMax), ESTILO_ARCO_RECURSO.pv, espessura, sig(`pv${r.pv}/${r.pvMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
+  itens.push(arco("pm-trilha", setores.pm.inicio, setores.pm.fim, ESTILO_ARCO_RECURSO.trilha, espessura, sig("pm-trilha"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
   // PM esvazia a partir da esquerda (180°) em direção à base/direita,
   // espelhando o PV no topo.
-  if (r.pm > 0) itens.push(arco("pm-arco", SETOR_ARCO_PM.fim, SETOR_ARCO_PM.fim - extensaoPm * fracao(r.pm, r.pmMax), ESTILO_ARCO_RECURSO.pm, espessura, sig(`pm${r.pm}/${r.pmMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
-  // Chefe sem PR: o pedaço de 10% continua na roda como trilha.
-  if (r.parMax <= 0) {
-    itens.push(arco("par-arco", SETOR_ARCO_PAR.inicio, SETOR_ARCO_PAR.fim, ESTILO_ARCO_RECURSO.trilha, espessura, sig("par-sem"), raio, [], ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
-  }
+  if (r.pm > 0) itens.push(arco("pm-arco", setores.pm.fim, setores.pm.fim - extensaoPm * fracao(r.pm, r.pmMax), ESTILO_ARCO_RECURSO.pm, espessura, sig(`pm${r.pm}/${r.pmMax}`), raio, [], ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
 
   for (const seg of segmentosArcosAcoes(r)) {
     const papel = seg.recurso === "pa" ? "pa-arco" : "par-arco";
@@ -824,6 +825,61 @@ let larguraPainelAtual = LARGURA_PAINEL_FICHA;
 /** Guia/token atuais do painel: levantar camada e reabrir preservam. */
 let painelGuiaAtual: "ficha" | "bastidores" | "dados" = "ficha";
 let painelTokenFicha: string | null = null;
+/** Fechar clicando fora (v0.14.2): o host fecha o popover sem
+ *  avisar o SDK; o painel avisa ao morrer e manda sinal de vida
+ *  (ver camada.ts). Estes são a abertura/sinal da instância
+ *  atual e o verificador de silêncio, que só roda com o painel
+ *  aberto. */
+let aberturaPainelEm: number | null = null;
+let ultimoSinalPainelEm: number | null = null;
+let verificadorSilencioPainel: ReturnType<typeof setTimeout> | null = null;
+
+function pararVerificadorSilencioPainel() {
+  if (verificadorSilencioPainel !== null) {
+    clearTimeout(verificadorSilencioPainel);
+    verificadorSilencioPainel = null;
+  }
+}
+
+/**
+ * O host fechou o painel clicando fora: sincroniza o estado sem
+ * reabrir nem restaurar seleção (clicar no mapa também
+ * desseleciona — reselecionar o agindo desfaria o clique).
+ * Aviso de instância antiga (levantamento já reabriu) ou com o
+ * painel já fechado pelo ícone/popup é ignorado.
+ */
+function sincronizarFechamentoNativoPainel(instancia: number) {
+  return enfileirarPainel(async () => {
+    if (!fechamentoNativoPainelValido(
+      camada.painelAberto, instancia, sequenciaPainel)) return;
+    camada = painelFechou(camada);
+    ultimaTransicaoPainelEm = Date.now();
+    idsPainelAbertos.clear();
+    idPainelAtual = null;
+    aberturaPainelEm = null;
+    ultimoSinalPainelEm = null;
+    pararVerificadorSilencioPainel();
+  });
+}
+
+function iniciarVerificadorSilencioPainel() {
+  if (verificadorSilencioPainel !== null) return;
+  // Cadeia de timeouts (sem temporizador periódico de pulso):
+  // só existe com o painel aberto e só lê o relógio local.
+  const verificar = () => {
+    verificadorSilencioPainel = null;
+    if (!camada.painelAberto) return;
+    if (painelSilencioso(
+      aberturaPainelEm, ultimoSinalPainelEm, Date.now())) {
+      void sincronizarFechamentoNativoPainel(sequenciaPainel);
+      return;
+    }
+    verificadorSilencioPainel =
+      setTimeout(verificar, INTERVALO_SINAL_PAINEL_MS);
+  };
+  verificadorSilencioPainel =
+    setTimeout(verificar, INTERVALO_SINAL_PAINEL_MS);
+}
 
 function abrirPainelInterno(
   destino?: { guia: "ficha" | "bastidores" | "dados"; token?: string },
@@ -859,7 +915,12 @@ async function abrirPainelSerializado(
     anchorOrigin: { horizontal: "LEFT", vertical: "TOP" },
     transformOrigin: { horizontal: "LEFT", vertical: "TOP" },
     hidePaper: true,
-    disableClickAway: true,
+    // Fechar clicando fora (v0.14.2): sem disableClickAway, o
+    // host fecha ao clicar no mapa/outra interface, como nos
+    // outros plugins; o estado sincroniza pelo aviso/sinal do
+    // painel (camada.ts). Popup, macros, log e bandeiras seguem
+    // com disableClickAway — só o painel fecha clicando fora.
+    disableClickAway: false,
     marginThreshold: 0,
     });
   } catch (erro) {
@@ -874,6 +935,9 @@ async function abrirPainelSerializado(
   idPainelAtual = novoId;
   larguraPainelAtual = larguraAbertura;
   camada = painelAbriuNaFrente(camada);
+  aberturaPainelEm = Date.now();
+  ultimoSinalPainelEm = null;
+  iniciarVerificadorSilencioPainel();
   for (const outro of outros) {
     await OBR.popover.close(outro).catch(() => undefined);
   }
@@ -887,6 +951,9 @@ function fecharPainelInterno(): Promise<void> {
     if (idPainelAtual && !ids.includes(idPainelAtual)) ids.push(idPainelAtual);
     idsPainelAbertos.clear();
     idPainelAtual = null;
+    aberturaPainelEm = null;
+    ultimoSinalPainelEm = null;
+    pararVerificadorSilencioPainel();
     for (const id of ids) {
       await OBR.popover.close(id).catch(() => undefined);
     }
@@ -1648,21 +1715,45 @@ async function abrirLogFlutuante() {
 let tamanhoBandeiras = {
   largura: LARGURA_BANDEIRAS_INICIAL, altura: ALTURA_BANDEIRAS_INICIAL,
 };
+/** Topo atual da roda (v0.14.2): 0 no limite superior; desce
+ *  para abaixo da barra de ferramentas nativa quando uma
+ *  ferramenta que não a padrão está ativa (ver
+ *  topoBandeirasParaFerramenta) e volta ao retornar a ela.
+ *  Grupo escolhido no preparo vai na URL para uma eventual
+ *  recarga do contexto ao reposicionar não perdê-lo. */
+let topoBandeirasAtual = TOPO_BANDEIRAS;
+let grupoBandeirasAtual: Grupo = "aliados";
+let filaReposicionarBandeiras: Promise<void> = Promise.resolve();
 async function abrirBandeiras() {
   const larguraTela = await OBR.viewport.getWidth().catch(() => 1280);
   await OBR.popover.open({
     id: POPOVER_BANDEIRAS,
-    url: `/Degraus-de-Dados/bandeiras.html?v=${VERSAO}`,
+    url: `/Degraus-de-Dados/bandeiras.html?v=${VERSAO}`
+      + `&grupo=${grupoBandeirasAtual}`,
     width: tamanhoBandeiras.largura,
     height: tamanhoBandeiras.altura,
     anchorReference: "POSITION",
-    anchorPosition: { left: larguraTela / 2, top: TOPO_BANDEIRAS },
+    anchorPosition: { left: larguraTela / 2, top: topoBandeirasAtual },
     anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
     transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
     hidePaper: true,
     disableClickAway: true,
     marginThreshold: 0,
   }).catch(() => undefined);
+}
+
+/** Ferramenta ativa mudou: reposiciona a roda só se o topo
+ *  muda (padrão ↔ outra), serializado para trocas rápidas não
+ *  abrirem duas rodas nem deixarem a âncora velha. Popover não
+ *  tem setPosition no SDK: reabrir o mesmo id com a nova
+ *  âncora é o caminho (como as barrinhas reposicionam). */
+function aoMudarFerramenta(ferramentaAtiva: string) {
+  const topo = topoBandeirasParaFerramenta(ferramentaAtiva);
+  if (topo === topoBandeirasAtual) return;
+  topoBandeirasAtual = topo;
+  filaReposicionarBandeiras = filaReposicionarBandeiras
+    .then(() => abrirBandeiras())
+    .catch(() => undefined);
 }
 
 async function mensagemBandeiras(mensagem: string) {
@@ -1850,7 +1941,7 @@ async function mostrarRolagemNaMesa(
         + `&detalhe=${encodeURIComponent(detalhe)}`
         + `&grau=${encodeURIComponent(grau?.rotulo ?? "")}`
         + `&cor=${encodeURIComponent(grau?.cor ?? "")}`
-        + `&topo=${tamanhoBandeiras.altura + 4}`,
+        + `&topo=${topoBandeirasAtual + tamanhoBandeiras.altura + 4}`,
       fullScreen: true,
       hideBackdrop: true,
       hidePaper: true,
@@ -1965,6 +2056,9 @@ function resetarEstadoCena() {
   void OBR.action.close().catch(() => undefined);
   sequenciaPainel += 1; // aviso de altura do painel antigo não vale
   idPainelAtual = null;
+  aberturaPainelEm = null;
+  ultimoSinalPainelEm = null;
+  pararVerificadorSilencioPainel();
   painelTokenFicha = null;
   tokenEditorAtual = null;
   posicaoEditorAtual = null;
@@ -2005,7 +2099,15 @@ OBR.onReady(() => {
   // antes de registrar — uma rejeição não mata o plugin em
   // silêncio. Log/bandeiras/reconciliação vão em paralelo.
   void abrirLogFlutuante().catch(() => undefined);
-  void abrirBandeiras().catch(() => undefined);
+  // Ferramenta ativa manda no topo da roda (v0.14.2): listener
+  // registrado já, e a primeira abertura já nasce no topo certo
+  // para a ferramenta que estiver ativa ao entrar.
+  OBR.tool.onToolChange((id) => aoMudarFerramenta(id));
+  void OBR.tool.getActiveTool()
+    .then((id) => { topoBandeirasAtual = topoBandeirasParaFerramenta(id); })
+    .catch(() => undefined)
+    .then(() => abrirBandeiras())
+    .catch(() => undefined);
   // Sem evento de redimensionar janela na API: a âncora do log é
   // recalculada ao trocar de cena; redimensionar a janela no meio
   // pode deixar a pílula fora do canto até a próxima cena.
@@ -2158,6 +2260,30 @@ OBR.onReady(() => {
     // levantamento.
     if (tipo === "editor-pronto") {
       if (precisaLevantarPainel(camada)) agendarLevantarPainel(80);
+      return;
+    }
+    // Fechar clicando fora (v0.14.2): sinal de vida e aviso de
+    // morte do painel sincronizam o estado que o host fechou
+    // sem avisar o SDK. A sincronia atrasa de propósito: clique
+    // em token/bandeira levanta o painel de novo antes dela
+    // (instância antiga ignorada) e clique no ícone alterna
+    // com o estado ainda aberto, fechando em vez de reabrir.
+    if (tipo === "painel-vivo") {
+      const instancia = Number(
+        (evento.data as { instancia?: unknown } | null)?.instancia);
+      if (camada.painelAberto && instancia === sequenciaPainel) {
+        ultimoSinalPainelEm = Date.now();
+      }
+      return;
+    }
+    if (tipo === "painel-fechou-nativo") {
+      const instancia = Number(
+        (evento.data as { instancia?: unknown } | null)?.instancia);
+      if (Number.isFinite(instancia)) {
+        setTimeout(() => {
+          void sincronizarFechamentoNativoPainel(instancia);
+        }, ATRASO_SINCRONIA_FECHAMENTO_PAINEL_MS);
+      }
       return;
     }
     if (tipo === "abrir-popup-rolagem") {
@@ -2353,7 +2479,10 @@ OBR.onReady(() => {
     }
     if (tipo === "bandeiras-tamanho") {
       const dados = evento.data as
-        { largura?: unknown; altura?: unknown } | null;
+        { largura?: unknown; altura?: unknown; grupo?: unknown } | null;
+      if (dados?.grupo === "aliados" || dados?.grupo === "ameacas") {
+        grupoBandeirasAtual = dados.grupo;
+      }
       const largura = Math.round(Number(dados?.largura));
       const altura = Math.round(Number(dados?.altura));
       if (Number.isFinite(largura) && Number.isFinite(altura)
@@ -2435,6 +2564,7 @@ OBR.onReady(() => {
         // (revisão P2 26).
         if (dados?.instancia !== undefined
             && Number(dados.instancia) !== sequenciaPainel) return;
+        if (camada.painelAberto) ultimoSinalPainelEm = Date.now();
         if (dados?.guia === "ficha"
             || dados?.guia === "bastidores" || dados?.guia === "dados") {
           painelGuiaAtual = dados.guia;

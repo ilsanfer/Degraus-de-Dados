@@ -37,7 +37,11 @@
  * Ameaça invisível, jogador só as próprias de Jogador. A
  * v0.14.1 põe o seletor Dono em tudo nos Bastidores (inclusive
  * Ameaça): só o dono atribuído pelo mestre acessa aquela
- * Ameaça; sem atribuição, as travas de sempre.
+ * Ameaça; sem atribuição, as travas de sempre. A v0.14.2 fecha
+ * o painel clicando fora (no mapa), põe divisões entre as
+ * barras do anel de status com o PA do Chefe cobrindo o espaço
+ * do PR, e tira a mensagem do estado vazio da roda (controles
+ * encostados no limite superior).
  * As chaves de dados são as mesmas de sempre: a mesa não perde nada.
  */
 export const ID = "com.degraus-de-dados.recursos";
@@ -64,7 +68,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.14.1";
+export const VERSAO = "0.14.2";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
