@@ -306,8 +306,11 @@ describe("v0.10.2: rolagem da iniciativa chega ao log no fim", () => {
 });
 
 describe("v0.11.1: abrir opções/log não pisca retrato nem trava rolagem", () => {
-  it("opções das bandeiras alternam sem redesenhar o painel", () => {
-    expect(bandeiras).toContain("opcoesAbertas = !opcoesAbertas;");
+  it("sem submenu nas bandeiras: tudo visível, colapsar esconde tudo", () => {
+    expect(bandeiras).not.toContain("opcoesAbertas");
+    expect(bandeiras).not.toContain("data-opcoes");
+    expect(bandeiras).toContain("extrasInline");
+    expect(bandeiras).toContain("controlesRecolhidos");
     expect(painel).not.toContain("aoAlternarDetalhes");
     expect(painel).not.toContain('".log-interno")?.addEventListener("toggle"');
   });
@@ -816,16 +819,17 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
     expect(bandeiras.indexOf("bandeiras-controles"))
       .toBeLessThan(bandeiras.indexOf("bandeiras-titulo"));
     expect(cssBandeiras).not.toContain("flex-wrap:wrap; height:70px");
-    // v0.13.4: opções (☰) juntas com as outras da linha
-    // superior, ícones contidos — sem fileira própria larga.
+    // v0.14.2: sem submenu ☰ — extras visíveis na linha
+    // superior, ícones contidos, sem fileira própria larga;
+    // o colapsar (▾) esconde todos os botões juntos.
     expect(cssBandeiras).not.toContain(".bandeiras-opcoes");
     expect(bandeiras).not.toContain("bandeiras-opcoes");
-    expect(bandeiras).toContain("opcoesInline");
+    expect(bandeiras).not.toContain("data-opcoes");
+    expect(bandeiras).toContain("extrasInline");
     expect(bandeiras).toContain("contadores-icone");
-    expect(bandeiras.indexOf("data-opcoes"))
-      .toBeLessThan(bandeiras.indexOf("${opcoesInline}"));
+    expect(bandeiras.indexOf("${controles}${extrasInline}"))
+      .toBeGreaterThan(-1);
     expect(bandeiras).toContain('class="segmentos"');
-    expect(bandeiras).toContain("let opcoesAbertas = false;");
     // 0.0.24: fileira recolhível mantendo as bandeiras,
     // estado lembrado na sessão.
     expect(bandeiras).toContain("data-recolher");
@@ -1014,6 +1018,11 @@ describe("v0.14.2: painel fecha clicando fora; roda vazia sem mensagem", () => {
     expect(bandeiras).not.toContain("Ninguém aqui ainda");
     expect(bandeiras).not.toContain("bandeiras-vazio");
     expect(cssBandeiras).not.toContain(".bandeiras-vazio");
+  });
+  it("sem ☰: extras fora, colapsar com tudo dentro", () => {
+    expect(bandeiras).not.toContain("data-opcoes");
+    expect(bandeiras).toContain("${controles}${extrasInline}");
+    expect(bandeiras).toContain("data-recolher");
   });
   it("ferramenta nativa aberta desce a roda; padrão volta ao topo", () => {
     expect(fundo).toContain("OBR.tool.onToolChange");

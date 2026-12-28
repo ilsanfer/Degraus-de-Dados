@@ -34,7 +34,9 @@ superior, logo abaixo das ferramentas nativas do topo. Ao
 abrir uma ferramenta nativa (ou de outro plugin), a roda
 desce para abaixo da barra de ferramentas expandida, para ela
 não ficar atrás das bandeiras; ao voltar à ferramenta padrão
-(selecionar/mover), a roda retorna ao limite superior.
+(selecionar/mover), a roda retorna ao limite superior. A roda
+perde o submenu ☰: todos os botões ficam visíveis na linha e
+o botão de colapsar esconde todos juntos.
 Retorno preservado: `manifest-0.14.1.json`.
 
 ## v0.14.1 — seletor Dono em tudo

@@ -397,16 +397,16 @@ export interface TamanhoBarraBandeiras {
 
 /**
  * Tamanho exato do popover da roda (0.0.21): título + bandeiras
- * + controles + mensagem (+ opções abertas), somando as
+ * + controles + mensagem, somando as
  * alturas reais do CSS — sem barra de rolagem nenhuma, nem
  * vertical nem horizontal. Com 1 token a barra encolhe para
  * ele; com muitos, as bandeiras encolhem proporcionalmente
  * para a fileira caber na largura segura da tela, em vez de
  * rolar. Sem timer nem animação: o tamanho só muda quando a
- * quantidade/opções/largura da tela mudam.
+ * quantidade/extras/largura da tela mudam.
  */
 export function tamanhoBarraBandeiras(
-  quantidade: number, opcoesAbertas: boolean, larguraTela: number,
+  quantidade: number, extrasVisiveis: boolean, larguraTela: number,
   larguraMinimaConteudo = LARGURA_MINIMA_CONTEUDO_BANDEIRAS,
   preparo = false,
 ): TamanhoBarraBandeiras {
@@ -414,10 +414,10 @@ export function tamanhoBarraBandeiras(
   // maior que a tela é cortado pelo teto, não invade as bordas.
   const segura = Math.max(LARGURA_MINIMA_CONTEUDO_BANDEIRAS + 20,
     larguraTela - 2 * MARGEM_LATERAL_BANDEIRAS);
-  // Opções abertas moram na linha dos controles (v0.13.4):
-  // largura mínima vem estimada de quem desenha, sempre dentro
+  // Extras moram na linha dos controles (sem submenu desde a
+  // v0.14.2): largura mínima estimada de quem desenha, dentro
   // da largura segura — sem alargar para uma fileira própria.
-  void opcoesAbertas;
+  void extrasVisiveis;
   const teto = segura;
   const conteudoSeguro = Math.min(segura, teto) - 20;
   const fileiraNatural = quantidade > 0

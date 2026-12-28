@@ -39,7 +39,6 @@ const app = document.getElementById("app")!;
 let grupoEscolhido: Grupo =
   new URLSearchParams(location.search).get("grupo") === "ameacas"
     ? "ameacas" : "aliados";
-let opcoesAbertas = false;
 // Fileira de controles recolhível (0.0.24): recolher mantém
 // as bandeiras e lembra o estado na sessão.
 let controlesRecolhidos = (() => {
@@ -198,62 +197,63 @@ async function desenharUmaVez() {
     ? tokens.get(selecionadoId) : undefined;
   const comandaSel = !!participanteSel && podeComandar(
     recursosDoToken(tokenSel)?.donoId ?? null, quem);
-  // Opções (☰) juntas com as outras da linha superior
-  // (v0.13.4, tarefa pendente do Mestre): ícones contidos na
-  // mesma fileira dos controles, sem fileira própria larga
-  // invadindo as outras interfaces. Texto completo vai no
-  // title/aria-label; contadores viram um ⓘ com o detalhe no
-  // title. A largura mínima do popover cresce só o bastante
-  // para a linha caber, dentro das margens laterais.
-  const itensOpcoes: string[] = [];
-  if (opcoesAbertas) {
-    const detalhe = ehMestre
-      ? `Contadores (depuração): ${textoContadores()}`
-      : "Você comanda o token do qual é dono; o mestre comanda todos.";
-    itensOpcoes.push(
-      `<span class="contadores-icone" role="img"`
-      + ` title="${escapar(detalhe)}"`
-      + ` aria-label="${escapar(detalhe)}">ⓘ</span>`);
-    if (combate.fase === "combate") {
-      itensOpcoes.push(botao("preparar", "⚙", ehMestre,
-        "Preparar: readicionar tokens Character que ficaram fora"));
-    } else {
-      itensOpcoes.push(botao("reiniciar", "⟳",
-        ehMestre && combate.participantes.length > 0,
-        "Reiniciar: voltar à rodada 1 mantendo participantes e grupos"));
-      itensOpcoes.push(botao("encerrar", "⏹",
-        ehMestre && combate.fase !== "encerrado",
-        "Encerrar: sair de combate e remover os chevrons"));
-      itensOpcoes.push(botao("voltar", "↩",
-        ehMestre && combate.pilha.length > 0,
-        "Voltar turno: desfaz a última transição"));
-    }
-    if (participanteSel) {
-      itensOpcoes.push(botao("mover", "⇄", comandaSel,
-        `Mover ${tokenSel?.name || "token"} de grupo (mantém o já agiu)`));
-      itensOpcoes.push(botao("remover", "×", comandaSel,
-        "Remover da iniciativa (não apaga o token)"));
-    }
-    if (ehMestre) {
-      itensOpcoes.push(botao("ativar-recursos", "✚", true,
-        "Ativar recursos no token selecionado"));
-      itensOpcoes.push(botao("remover-recursos", "−", true,
-        "Remover recursos do token selecionado"));
-    }
+  // Sem submenu ☰ (v0.14.2, pedido do Mestre): tudo fica fora,
+  // visível na mesma linha dos controles, ícones contidos sem
+  // fileira própria larga invadindo as outras interfaces.
+  // Quem esconde é o botão de colapsar (▾): colapsar esconde
+  // todos os botões juntos, mantendo as bandeiras. Texto
+  // completo vai no title/aria-label; contadores viram um ⓘ
+  // com o detalhe no title. A largura mínima do popover cresce
+  // só o bastante para a linha caber, dentro das margens.
+  const itensExtras: string[] = [];
+  const detalhe = ehMestre
+    ? `Contadores (depuração): ${textoContadores()}`
+    : "Você comanda o token do qual é dono; o mestre comanda todos.";
+  itensExtras.push(
+    `<span class="contadores-icone" role="img"`
+    + ` title="${escapar(detalhe)}"`
+    + ` aria-label="${escapar(detalhe)}">ⓘ</span>`);
+  if (combate.fase === "combate") {
+    itensExtras.push(botao("preparar", "⚙", ehMestre,
+      "Preparar: readicionar tokens Character que ficaram fora"));
+  } else {
+    itensExtras.push(botao("reiniciar", "⟳",
+      ehMestre && combate.participantes.length > 0,
+      "Reiniciar: voltar à rodada 1 mantendo participantes e grupos"));
+    itensExtras.push(botao("encerrar", "⏹",
+      ehMestre && combate.fase !== "encerrado",
+      "Encerrar: sair de combate e remover os chevrons"));
+    itensExtras.push(botao("voltar", "↩",
+      ehMestre && combate.pilha.length > 0,
+      "Voltar turno: desfaz a última transição"));
   }
-  // Linha superior estimada: controles + ☰ + ▾ + ícones das
-  // opções (~23px cada com respiro), sem corte.
-  const larguraLinha = (combate.fase === "combate" ? 175 : 235)
-    + itensOpcoes.length * 23;
+  if (participanteSel) {
+    itensExtras.push(botao("mover", "⇄", comandaSel,
+      `Mover ${tokenSel?.name || "token"} de grupo (mantém o já agiu)`));
+    itensExtras.push(botao("remover", "×", comandaSel,
+      "Remover da iniciativa (não apaga o token)"));
+  }
+  if (ehMestre) {
+    itensExtras.push(botao("ativar-recursos", "✚", true,
+      "Ativar recursos no token selecionado"));
+    itensExtras.push(botao("remover-recursos", "−", true,
+      "Remover recursos do token selecionado"));
+  }
+  // Linha superior estimada: controles + ▾ + ícones extras
+  // (~23px cada com respiro), sem corte. Recolhido, só o ▸:
+  // a largura volta à mínima e as bandeiras mandam.
+  const larguraLinha = controlesRecolhidos ? 0
+    : (combate.fase === "combate" ? 152 : 212)
+      + itensExtras.length * 23;
   const tamanho = tamanhoBarraBandeiras(
-    participantes.length, opcoesAbertas, larguraTela,
+    participantes.length, true, larguraTela,
     Math.max(
       combate.fase === "combate"
         ? LARGURA_MINIMA_CONTEUDO_BANDEIRAS
         : LARGURA_MINIMA_PREPARO_BANDEIRAS,
-      opcoesAbertas ? larguraLinha : 0),
+      larguraLinha),
     combate.fase !== "combate");
-  const opcoesInline = itensOpcoes.join("");
+  const extrasInline = itensExtras.join("");
   // Estado vazio (v0.14.2): sem mensagem de ninguém aqui e sem
   // fileira — os controles ficam encostados no limite superior,
   // logo abaixo das ferramentas nativas do topo, como as
@@ -267,9 +267,7 @@ async function desenharUmaVez() {
     <div class="bandeiras-controles${combate.fase === "combate" ? "" : " preparo"}">${controlesRecolhidos
       ? `<button data-recolher aria-expanded="false"
           title="Expandir controles" aria-label="Expandir controles">▸</button>`
-      : `${controles}
-      <button data-opcoes aria-expanded="${opcoesAbertas}"
-        title="Opções do plugin" aria-label="Opções do plugin">☰</button>${opcoesInline}
+      : `${controles}${extrasInline}
       <button data-recolher aria-expanded="true"
         title="Recolher controles" aria-label="Recolher controles">▾</button>`}
     </div>
@@ -304,15 +302,10 @@ async function desenharUmaVez() {
       })));
   app.querySelector("[data-recolher]")?.addEventListener("click", () => {
     controlesRecolhidos = !controlesRecolhidos;
-    if (controlesRecolhidos) opcoesAbertas = false;
     try {
       sessionStorage.setItem("degraus-controles-recolhidos",
         controlesRecolhidos ? "1" : "0");
     } catch { /* sessão sem armazenamento: vale nesta abertura */ }
-    desenhar();
-  });
-  app.querySelector("[data-opcoes]")?.addEventListener("click", () => {
-    opcoesAbertas = !opcoesAbertas;
     desenhar();
   });
 }
