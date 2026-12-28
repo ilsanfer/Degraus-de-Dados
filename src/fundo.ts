@@ -1202,7 +1202,8 @@ interface PedidoPopup {
  * rolagem livre da guia Dados: só Comum (livre=1), sem fabricar
  * Teste/Riqueza. Teste de macro abre travado (P1 18).
  */
-async function abrirPopupRolagem(pedido: PedidoPopup) {
+async function abrirPopupRolagem(pedido: PedidoPopup,
+  interno?: { testeMacro?: boolean; custoJaPago?: boolean }) {
   const tokenIdPopup = typeof pedido.tokenId === "string"
     ? pedido.tokenId : "";
   const tipoPedido = typeof pedido.tipoRolagem === "string"
@@ -1210,15 +1211,23 @@ async function abrirPopupRolagem(pedido: PedidoPopup) {
     ? pedido.tipoRolagem : "teste";
   const macroContexto = typeof pedido.macroContexto === "string"
     ? pedido.macroContexto : "";
-  const ehTesteMacro = !!macroContexto && filaMacro?.id === macroContexto
+  // Chamada interna da fila (proximoAlvoMacro) declara o teste
+  // de macro e o custo já pago explicitamente: depender só de
+  // casar filaMacro.id/alvo aqui deixou o popup do segundo
+  // ataque sem trava e sem custo pago (captura v0.15.8: tipos
+  // visíveis, "sem PR e sem PA", Rolar desabilitado). Broadcast
+  // do painel não passa `interno`, então não forja custo pago.
+  const ehTesteMacro = interno?.testeMacro === true
+    || (!!macroContexto && filaMacro?.id === macroContexto
     && (filaMacro.alvos[filaMacro.atual] === tokenIdPopup
       // Ataque de item: quem rola é o autor, não o alvo.
       || (!!filaMacro.contextoItem
-        && filaMacro.origemId === tokenIdPopup));
+        && filaMacro.origemId === tokenIdPopup)));
   // Casas/item: autor já pagou ao declarar (gasto único); o
   // popup não cobra de novo nem trava sem PA/PR (v0.15.8).
-  const custoJaPago = ehTesteMacro
-    && !!(filaMacro?.contextoCasas || filaMacro?.contextoItem);
+  const custoJaPago = interno?.custoJaPago === true
+    || (ehTesteMacro
+    && !!(filaMacro?.contextoCasas || filaMacro?.contextoItem));
   const params = new URLSearchParams();
   if (!tokenIdPopup) {
     params.set("token", "");
@@ -2012,13 +2021,14 @@ async function proximoAlvoMacro() {
         tokenId: fila.origemId, tipoRolagem: "teste",
         atributo: fila.atributo, macroContexto: fila.id,
         cd: 9 + (fichaAlvoItem?.atributos.DES ?? 0),
-      });
+      }, { testeMacro: true, custoJaPago: true });
       return;
     }
     await abrirPopupRolagem({
       tokenId: alvo.id, tipoRolagem: "teste",
       atributo: fila.atributo, macroContexto: fila.id,
-    });
+    }, { testeMacro: true,
+      custoJaPago: !!fila.contextoCasas });
     return;
   }
   if (filaMacro === fila) filaMacro = null;
@@ -3151,9 +3161,13 @@ OBR.onReady(() => {
       const antes = paParAnterior?.tokenId === agindoId
         ? paParAnterior : null;
       paParAnterior = { tokenId: agindoId, pa: recursos.pa, par: recursos.par };
-      const emFilaCasas = filaMacro?.contextoCasas
+      // Fila de casas OU de item em curso: o gasto do autor
+      // (segundo ataque zera PA/PR) não passa o turno no meio
+      // da resolução — só ao fim da fila (avancarFilaMacro).
+      const emFilaMacro = (filaMacro?.contextoCasas
+        || filaMacro?.contextoItem)
         && filaMacro.origemId === agindoId;
-      if (antes && esgotouPaPar(antes, recursos) && !emFilaCasas
+      if (antes && esgotouPaPar(antes, recursos) && !emFilaMacro
           && podeComandarToken(token, await quemAtual())) {
         await passarSeEsgotou(agindoId, token.name || "Token");
       }

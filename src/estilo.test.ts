@@ -610,6 +610,18 @@ describe("0.0.10: log afastado, sem botão Teste, teste consome PA", () => {
     expect(popup).toContain("Custo já pago pelo autor");
     expect(popup).toContain("!config.custoJaPago && (!custo || custo.saldo <= 0)");
   });
+  it("v0.15.9: segundo ataque declara custo pago na chamada interna", () => {
+    // Captura v0.15.8: popup sem trava (tipos visíveis) e sem
+    // custo pago — casar filaMacro.id/alvo não bastou. A fila
+    // declara explicitamente; broadcast não forja `interno`.
+    expect(fundo).toContain("}, { testeMacro: true, custoJaPago: true });");
+    expect(fundo).toContain("custoJaPago: !!fila.contextoCasas");
+    expect(fundo).toContain("interno?.custoJaPago === true");
+    // Detector de PA/PR esgotados não passa o turno no meio
+    // do ataque de item (só protegia casas).
+    expect(fundo).toContain("const emFilaMacro = (filaMacro?.contextoCasas");
+    expect(fundo).toContain("|| filaMacro?.contextoItem)");
+  });
 });
 
 describe("0.0.12: ficha segue seleção; fora do turno PR depois PA", () => {
