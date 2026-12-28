@@ -391,6 +391,9 @@ async function abrirBalaoHtml(
         + ` + ${contaCasas(casas).custo} PM`,
     } : {}),
   });
+  // Janela de macro no canto esquerdo fecha a ficha (Mestre):
+  // usar o macro sem o painel disputando a mesa.
+  await fecharPainelInterno().catch(() => undefined);
   await OBR.popover.open({
     id: POPOVER_BALAO,
     url: `/Degraus-de-Dados/balao.html?v=${VERSAO}&${params}`,
@@ -1032,7 +1035,8 @@ async function aoMudarPainel(aberto: boolean) {
     }
     focoRecemLimpo = null;
   }
-  if (!aberto && combate.agindoId && focoLocal === combate.agindoId) {
+  if (!aberto && combate.agindoId && focoLocal === combate.agindoId
+      && !selecionandoAlvos && !filaMacro) {
     const selecao = await OBR.player.getSelection().catch(() => undefined);
     if (!selecao || selecao.length === 0) {
       await OBR.player.select([combate.agindoId], true).catch(() => undefined);
@@ -1363,6 +1367,9 @@ interface FilaMacro {
   resolvendoDefesa?: boolean;
 }
 let selecionandoAlvos: SelecaoAlvosMacro | null = null;
+/** Desseleção feita pelo próprio macro (alvo não fica
+ *  selecionado, Mestre): o evento dela não apaga os alvos. */
+let ignorarDesselecaoMacro = false;
 let filaMacro: FilaMacro | null = null;
 /** Macro PM em execução por token: clique duplo não desconta 2x. */
 const macrosPmExecutando = new Set<string>();
@@ -1371,11 +1378,14 @@ async function abrirBarraMacro(modo: "alvos" | "critico" | "defesa",
   params: Record<string, string>) {
   const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
   const busca = new URLSearchParams({ modo, ...params });
+  await fecharPainelInterno().catch(() => undefined);
   await OBR.popover.open({
     // Ids separados do balão (revisão P0 11): um não apaga o outro.
+    // Tamanho padronizado (Mestre): mesma janela em todo macro,
+    // sem barra de rolagem e sem invadir a mesa.
     id: modo === "alvos" ? POPOVER_MACRO_ALVOS : POPOVER_MACRO_CRITICO,
     url: `/Degraus-de-Dados/balao.html?v=${VERSAO}&${busca}`,
-    width: 320, height: modo === "alvos" ? 150 : modo === "defesa" ? 140 : 120,
+    width: LARGURA_BALAO, height: ALTURA_BALAO,
     anchorReference: "POSITION",
     anchorPosition: { left: 12, top: alturaTela - FOLGA_INFERIOR_LOG },
     anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
@@ -1680,8 +1690,17 @@ async function prepararAtaqueItem(
     await OBR.notification.show(
       `${origem.name || "Token"} não tem 1 PA para atacar.`, "WARNING")
       .catch(() => undefined);
+    return false;
   }
-  return gastou;
+  // Ataque de equipamento entra no log (Mestre): declaração
+  // com autor, item, alvo e custo; resultado/dano seguem nos
+  // registros próprios. Privacidade se autor ou alvo é ameaça.
+  await atualizarCombate((c) => registrarLog(c,
+    `⚔ ${origem.name || "Token"} atacou ${alvo.name || "Token"} `
+    + `com ${selecao.talentoNome || "equipamento"}: 1 PA`,
+    soMestreDoToken(origem) || soMestreDoToken(alvo)))
+    .catch(() => null);
+  return true;
 }
 
 /** Macro de item: ataque (alvo + teste do autor), dano e
@@ -2649,10 +2668,11 @@ async function abrirPerguntaSustentacao() {
     modo: "sustentar", nome: item.fonte, condicao: item.condicaoNome,
     alvo: item.alvoNome, custo: String(item.custo),
   });
+  await fecharPainelInterno().catch(() => undefined);
   await OBR.popover.open({
     id: POPOVER_MACRO_CRITICO,
     url: `/Degraus-de-Dados/balao.html?v=${VERSAO}&${busca}`,
-    width: 320, height: 140,
+    width: LARGURA_BALAO, height: ALTURA_BALAO,
     anchorReference: "POSITION",
     anchorPosition: { left: 12, top: alturaTela - FOLGA_INFERIOR_LOG },
     anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
@@ -3027,6 +3047,10 @@ OBR.onReady(() => {
       // Escolhendo alvos do teste: clique nos tokens só monta a
       // lista — não abre barrinhas nem mexe no foco da iniciativa.
       const selecao = jogador.selection ?? [];
+      if (ignorarDesselecaoMacro && selecao.length === 0) {
+        ignorarDesselecaoMacro = false;
+        return;
+      }
       const escolhendo = selecionandoAlvos;
       void (async () => {
         const itens = selecao.length
@@ -3109,7 +3133,24 @@ OBR.onReady(() => {
             }
           }
         }
-        escolhendo.alvos = candidatos.slice(0, limite).map((i) => i.id);
+        // Alvo clicado não permanece selecionado (Mestre,
+        // captura): acumula por clique (clicar de novo tira) e
+        // desseleciona na mesa; a lista vive na barra, não na
+        // seleção nativa. Shift segue valendo num clique só.
+        const alvos = [...escolhendo.alvos];
+        for (const candidato of candidatos) {
+          const pos = alvos.indexOf(candidato.id);
+          if (pos >= 0 && candidatos.length === 1) alvos.splice(pos, 1);
+          else if (pos < 0 && alvos.length < limite) alvos.push(candidato.id);
+        }
+        escolhendo.alvos = alvos;
+        if (selecao.length) {
+          ignorarDesselecaoMacro = true;
+          await OBR.player.deselect(selecao).catch(() => undefined);
+          // Se o evento da desseleção não vier (já estava vazio
+          // no host), a trava não fica armada para o próximo clique.
+          setTimeout(() => { ignorarDesselecaoMacro = false; }, 600);
+        }
         await atualizarBarraAlvos();
       })().catch(() => undefined);
       return;

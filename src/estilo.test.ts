@@ -610,6 +610,20 @@ describe("0.0.10: log afastado, sem botão Teste, teste consome PA", () => {
     expect(popup).toContain("Custo já pago pelo autor");
     expect(popup).toContain("!config.custoJaPago && (!custo || custo.saldo <= 0)");
   });
+  it("v0.16.0: log de ataque, ficha fecha, janela padrão, alvo desseleciona", () => {
+    // Log registra ataque de equipamento (declaração c/ custo).
+    expect(fundo).toContain("atacou ${alvo.name");
+    expect(fundo).toContain("com ${selecao.talentoNome");
+    // Janela de macro fecha a ficha automaticamente.
+    expect(fundo).toContain("Janela de macro no canto esquerdo fecha a ficha");
+    // Tamanho padronizado em balão/barra/sustentação, sem rolagem.
+    expect(fundo).toContain("width: LARGURA_BALAO, height: ALTURA_BALAO");
+    expect(fundo).not.toContain("height: modo === \"alvos\" ? 150");
+    expect(cssMesa).toContain("height: 100vh; overflow: hidden");
+    // Alvo clicado não permanece selecionado.
+    expect(fundo).toContain("OBR.player.deselect(selecao)");
+    expect(fundo).toContain("ignorarDesselecaoMacro");
+  });
   it("v0.15.9: segundo ataque declara custo pago na chamada interna", () => {
     // Captura v0.15.8: popup sem trava (tipos visíveis) e sem
     // custo pago — casar filaMacro.id/alvo não bastou. A fila

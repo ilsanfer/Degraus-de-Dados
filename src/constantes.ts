@@ -68,7 +68,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.15.9";
+export const VERSAO = "0.16.0";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
@@ -143,8 +143,8 @@ export const MODAL_POPUP_ROLAGEM = `${ID}/popup-rolagem`;
 export const POPOVER_BALAO = `${ID}/balao-talento`;
 export const POPOVER_MACRO_ALVOS = `${ID}/macro-alvos`;
 export const POPOVER_MACRO_CRITICO = `${ID}/macro-critico`;
-export const LARGURA_BALAO = 282;
-export const ALTURA_BALAO = 190;
+export const LARGURA_BALAO = 320;
+export const ALTURA_BALAO = 176;
 /** Largura da guia Dados (260 px): Ficha/Bastidores expandem
  *  para LARGURA_PAINEL_FICHA; a iniciativa vive nas bandeiras. */
 export const LARGURA_PAINEL = 260;
