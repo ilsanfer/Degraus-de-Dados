@@ -379,11 +379,15 @@ export const MARGEM_LATERAL_BANDEIRAS = 120;
  *  Os demais ids nativos não são documentados: a lista casa o
  *  sufixo depois de "rodeo.owlbear.tools/" com variantes
  *  (drawing/draw, fog, measure/ruler/measurement) e nativa
- *  fora da lista NÃO desce. Ferramenta de outro plugin desce:
- *  pelo SDK, modos/ações dela moram nesse mesmo menu do topo
- *  (foi o caso da captura que originou o pedido); a ressalva
- *  é plugin de modo único sem ação, cujo menu o host esconde
- *  — esse desce sem precisar, até o SDK dizer a largura.
+ *  fora da lista NÃO desce. Ferramenta de outro plugin também
+ *  NÃO desce (v0.14.5, causa provada comparando v0.14.1 ×
+ *  v0.14.2-4): até a v0.14.1 o topo era fixo em 0 e a roda
+ *  encostava; a descida da v0.14.2 tratava QUALQUER ferramenta
+ *  de plugin como "menu no topo" e segurava a roda 64 px
+ *  abaixo mesmo sem menu nenhum ali (captura do Mestre:
+ *  bandeiras ~64-71 px abaixo do limite, não os 16 da margem).
+ *  O SDK não diz se há menu nem a largura dele, então só
+ *  desce o que é conhecido: desenho/névoa/medida nativos.
  *  64 px = barra nativa (~56 com a folga do topo) + respiro. */
 export const FERRAMENTA_PADRAO_OWLBAR = "rodeo.owlbear.tools/pointer";
 export const PREFIXO_FERRAMENTAS_OWLBAR = "rodeo.owlbear.tools/";
@@ -394,12 +398,12 @@ export const TOPO_BANDEIRAS_FERRAMENTA_ABERTA = 64;
 export function ferramentaAbreMenuTopo(
   ferramentaAtiva: string | null | undefined,
 ): boolean {
-  if (!ferramentaAtiva) return false;
-  if (ferramentaAtiva.startsWith(PREFIXO_FERRAMENTAS_OWLBAR)) {
-    return FERRAMENTAS_OWLBAR_COM_MENU_TOPO.has(
-      ferramentaAtiva.slice(PREFIXO_FERRAMENTAS_OWLBAR.length));
+  if (!ferramentaAtiva
+      || !ferramentaAtiva.startsWith(PREFIXO_FERRAMENTAS_OWLBAR)) {
+    return false;
   }
-  return true;
+  return FERRAMENTAS_OWLBAR_COM_MENU_TOPO.has(
+    ferramentaAtiva.slice(PREFIXO_FERRAMENTAS_OWLBAR.length));
 }
 export function topoBandeirasParaFerramenta(
   ferramentaAtiva: string | null | undefined,

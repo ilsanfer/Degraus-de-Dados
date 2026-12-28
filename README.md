@@ -19,6 +19,19 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.14.5 — roda volta a encostar no topo (causa da descida)
+
+Comparando v0.14.1 × v0.14.2-4 nos builds congelados: até a
+v0.14.1 o topo da roda era fixo em 0; a descida por ferramenta
+da v0.14.2 tratava qualquer ferramenta de outro plugin como
+"menu no topo" e segurava a roda 64 px abaixo mesmo sem menu
+nenhum ali — era o espaço morto das capturas (~64-71 px, não
+os 16 da margem). Agora só desce com desenho/névoa/medida
+nativos, que realmente abrem menu no topo; ferramenta de
+plugin e demais nativas mantêm a roda encostada no limite
+superior em todo estado. Retorno preservado:
+`manifest-0.14.4.json`.
+
 ## v0.14.4 — roda inteira no limite superior
 
 Correção da captura do Mestre na v0.14.3: as bandeiras de

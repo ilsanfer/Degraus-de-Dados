@@ -764,9 +764,7 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
     for (const comMenu of ["rodeo.owlbear.tools/drawing",
       "rodeo.owlbear.tools/draw", "rodeo.owlbear.tools/fog",
       "rodeo.owlbear.tools/measure", "rodeo.owlbear.tools/ruler",
-      "rodeo.owlbear.tools/measurement",
-      // Outro plugin: modos/ações moram no mesmo menu do topo.
-      "com.outro-plugin/ferramenta"]) {
+      "rodeo.owlbear.tools/measurement"]) {
       expect(topoBandeirasParaFerramenta(comMenu))
         .toBe(TOPO_BANDEIRAS_FERRAMENTA_ABERTA);
     }
@@ -774,7 +772,10 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
     for (const semMenu of [FERRAMENTA_PADRAO_OWLBAR,
       "rodeo.owlbear.tools/text", "rodeo.owlbear.tools/move",
       "rodeo.owlbear.tools/select",
-      "rodeo.owlbear.tools/desconhecida", null, undefined, ""]) {
+      "rodeo.owlbear.tools/desconhecida",
+      // Outro plugin NÃO desce (v0.14.5): era ele que segurava
+      // a roda 64 px abaixo sem menu nenhum no topo.
+      "com.outro-plugin/ferramenta", null, undefined, ""]) {
       expect(topoBandeirasParaFerramenta(semMenu))
         .toBe(TOPO_BANDEIRAS);
     }
