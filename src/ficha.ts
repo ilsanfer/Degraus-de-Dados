@@ -1,4 +1,9 @@
 import { normalizar, type Recursos } from "./recursos";
+import {
+  normalizarCasas, normalizarCondicoes,
+  type CasasTalento, type CondicaoAtiva,
+} from "./talentos";
+export type { CasasTalento, CondicaoAtiva } from "./talentos";
 
 /**
  * Etapa 3 — ficha (lógica pura).
@@ -17,7 +22,11 @@ export const ATRIBUTOS = ["FOR", "DES", "INT", "VON"] as const;
 export type Atributo = (typeof ATRIBUTOS)[number];
 export type Atributos = Record<Atributo, number>;
 
-export interface Talento { id: string; nome: string; texto: string }
+export interface Talento {
+  id: string; nome: string; texto: string;
+  /** Casas do construtor (v0.15.0); ausente = legado (chips). */
+  casas?: CasasTalento;
+}
 export interface Equipamento { id: string; nome: string; descricao: string }
 export interface Nota { id: string; titulo: string; texto: string }
 /** Caixa de RP abaixo de cada característica (exceto dono). */
@@ -54,6 +63,8 @@ export interface Ficha {
   exaustao: number;
   /** ⭐ Vantagem marcada: sucesso crítico do macro (0.0.19). */
   vantagem: boolean;
+  /** Condições aplicadas por talentos (v0.15.0). */
+  condicoes: CondicaoAtiva[];
   /** Desvantagem marcada: falha crítica do macro (0.0.19). */
   desvantagem: boolean;
   talentos: Talento[];
@@ -180,12 +191,14 @@ export function compactarFicha(f: Ficha): Record<string, unknown> {
   if (Object.keys(atributos).length) saida.atributos = atributos;
   if (f.exaustao) saida.exaustao = f.exaustao;
   if (f.vantagem) saida.vantagem = true;
+  if (f.condicoes?.length) saida.condicoes = f.condicoes;
   if (f.desvantagem) saida.desvantagem = true;
   if (f.talentos.length) {
     saida.talentos = f.talentos.map((t) => ({
       id: t.id,
       ...(t.nome ? { nome: t.nome } : {}),
       ...(t.texto ? { texto: t.texto } : {}),
+      ...(t.casas ? { casas: t.casas } : {}),
     }));
   }
   if (f.equipamentos.length) {
@@ -305,11 +318,15 @@ export function normalizarFicha(bruto: unknown): Ficha | null {
     atributos,
     exaustao: inteiro(f.exaustao, 0, 0, 99),
     vantagem: f.vantagem === true && f.desvantagem !== true,
+    condicoes: normalizarCondicoes(
+      (f as { condicoes?: unknown }).condicoes),
     desvantagem: f.desvantagem === true,
     talentos: Array.isArray(f.talentos)
       ? f.talentos.slice(0, MAX_TALENTOS).map((t) => ({
         id: texto(t?.id, "", MAX_TEXTO_CURTO) || novoId("talento"),
         nome: texto(t?.nome, "", MAX_TEXTO_CURTO), texto: texto(t?.texto),
+        ...((casas) => casas ? { casas } : {})(
+          normalizarCasas((t as { casas?: unknown })?.casas)),
       })) : [],
     equipamentos: Array.isArray(f.equipamentos)
       ? f.equipamentos.slice(0, MAX_EQUIPAMENTOS).map((e) => ({
@@ -486,6 +503,7 @@ export function fichaDaCriacao(e: EscolhasCriacao): Ficha {
     exaustao: 0,
     vantagem: false,
     desvantagem: false,
+    condicoes: [],
     talentos: Array.from(
       { length: talentosNoNivel(e.tipo, e.categoria, e.nivel) },
       () => ({ id: novoId("talento"), nome: "", texto: "" })),

@@ -68,6 +68,11 @@ import {
   podeVerIndicadores,
 } from "./local";
 import {
+  condicaoExpirou, contaCasas, dentroDoAlcance, distanciaQuadrados,
+  fraseCasas, nomeCondicaoCasas, podeSalvarCasas, sucessoDoAutor,
+  type CasasTalento,
+} from "./talentos";
+import {
   camadaInicial, editorAbriu, editorFechou,
   fechamentoNativoPainelValido, painelAbriuNaFrente, painelFechou,
   painelSilencioso,
@@ -365,31 +370,38 @@ function podeComandarToken(
 let balaoAtual: { tokenId: string; publico: boolean } | null = null;
 async function abrirBalaoHtml(
   token: Item, titulo: string, texto: string,
+  talentoId = "",
 ) {
-  const limites = await OBR.scene.items.getItemBounds([token.id]);
-  const [minTela, maxTela] = await Promise.all([
-    OBR.viewport.transformPoint(limites.min),
-    OBR.viewport.transformPoint(limites.max),
-  ]);
-  const centroX = (minTela.x + maxTela.x) / 2;
-  const topoY = Math.min(minTela.y, maxTela.y);
+  // Cartão no canto inferior esquerdo (v0.15.0, aprovado pelo
+  // Mestre: melhor que sobre o token). Sem perseguir token/zoom:
+  // zero polling, âncora fixa como o log (que fica à direita).
+  const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
+  const ficha = fichaDoToken(token);
+  const talento = ficha?.talentos.find((t) => t.id === talentoId);
+  const casas = talento?.casas;
   const params = new URLSearchParams({
     modo: "balao", token: token.id, titulo, texto: texto.slice(0, 1200),
+    ...(talentoId ? { talento: talentoId } : {}),
+    ...(casas ? {
+      frase: fraseCasas(titulo, casas),
+      usar: `Usar · ${casas.quando === "reacao" ? "1 PR" : "1 PA"}`
+        + ` + ${contaCasas(casas).custo} PM`,
+    } : {}),
   });
   await OBR.popover.open({
     id: POPOVER_BALAO,
     url: `/Degraus-de-Dados/balao.html?v=${VERSAO}&${params}`,
     width: LARGURA_BALAO, height: ALTURA_BALAO,
     anchorReference: "POSITION",
-    anchorPosition: { left: centroX, top: Math.max(ALTURA_BALAO, topoY - 14) },
-    anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
-    transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+    anchorPosition: { left: 12, top: alturaTela - FOLGA_INFERIOR_LOG },
+    anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
+    transformOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
     hidePaper: true, disableClickAway: true, marginThreshold: 0,
   }).catch(() => undefined);
 }
 async function mostrarBalaoTalento(
   tokenId: string, titulo: string, texto: string, remoto = false,
-  registrarNoLog = false,
+  registrarNoLog = false, talentoId = "",
 ) {
   if (!(await OBR.scene.isReady())) return;
   const [token] = await OBR.scene.items.getItems<Item>([tokenId]);
@@ -416,10 +428,10 @@ async function mostrarBalaoTalento(
   }
   if (!titulo.trim() && !texto.trim()) return;
   balaoAtual = { tokenId, publico };
-  await abrirBalaoHtml(token, titulo.trim() || "Talento", texto);
+  await abrirBalaoHtml(token, titulo.trim() || "Talento", texto, talentoId);
   if (!remoto && publico) {
     void OBR.broadcast.sendMessage(CANAL_ROLAGEM,
-      { tipo: "balao-talento", tokenId,
+      { tipo: "balao-talento", tokenId, talentoId,
         titulo: titulo.slice(0, 200), texto: texto.slice(0, 1200) },
       { destination: "REMOTE" }).catch(() => undefined);
   }
@@ -1258,13 +1270,19 @@ async function abrirPopupRolagem(pedido: PedidoPopup) {
  * o dano ligado rola nele na falha e é aplicado no PV dele
  * (0.0.19), e sucesso/falha crítica perguntam vantagem/
  * desvantagem ou maximizar dano. */
+interface ContextoCasas {
+  talentoId: string; casas: CasasTalento;
+}
 interface SelecaoAlvosMacro {
   origemId: string; macro: Macro; indice: number;
   macros: Macro[]; talentoNome: string; alvos: string[];
+  /** Talento por casas (v0.15.0): autor paga, iniciativa dele. */
+  contextoCasas?: ContextoCasas;
 }
 interface FilaMacro {
-  id: string; origemNome: string; talentoNome: string;
+  id: string; origemId: string; origemNome: string; talentoNome: string;
   atributo: string; ligados: Macro[]; alvos: string[]; atual: number;
+  contextoCasas?: ContextoCasas;
   grauAtual: GrauMacro | null;
   /** Travas síncronas de reentrância (revisão P0 7). */
   resolvendoTeste: boolean;
@@ -1277,10 +1295,7 @@ const macrosPmExecutando = new Set<string>();
 
 async function abrirBarraMacro(modo: "alvos" | "critico",
   params: Record<string, string>) {
-  const [larguraTela, alturaTela] = await Promise.all([
-    OBR.viewport.getWidth().catch(() => 1280),
-    OBR.viewport.getHeight().catch(() => 800),
-  ]);
+  const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
   const busca = new URLSearchParams({ modo, ...params });
   await OBR.popover.open({
     // Ids separados do balão (revisão P0 11): um não apaga o outro.
@@ -1288,9 +1303,9 @@ async function abrirBarraMacro(modo: "alvos" | "critico",
     url: `/Degraus-de-Dados/balao.html?v=${VERSAO}&${busca}`,
     width: 320, height: modo === "alvos" ? 150 : 120,
     anchorReference: "POSITION",
-    anchorPosition: { left: larguraTela / 2, top: alturaTela - 64 },
-    anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
-    transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+    anchorPosition: { left: 12, top: alturaTela - FOLGA_INFERIOR_LOG },
+    anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
+    transformOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
     hidePaper: true, disableClickAway: true, marginThreshold: 0,
   }).catch(() => undefined);
 }
@@ -1398,6 +1413,172 @@ async function executarMacro(dados: {
     + "e depois em Resolver.", "INFO").catch(() => undefined);
 }
 
+
+/**
+ * Usar talento por casas (v0.15.0): declarar custo no cartão/
+ * ficha, escolher alvos clicando (em si dispensa clique),
+ * gasto único PA/PR+PM de quem usa ao resolver, testes alvo
+ * a alvo sem cobrar do alvo, dano/condição em falha e
+ * iniciativa do autor. Chips legados seguem como antes.
+ */
+async function usarTalento(tokenId: string, talentoId: string) {
+  const [token] = await OBR.scene.items.getItems<Item>([tokenId])
+    .catch(() => [] as Item[]);
+  if (!token) return;
+  const ficha = fichaDoToken(token);
+  const talento = ficha?.talentos.find((t) => t.id === talentoId);
+  if (!ficha || !talento?.casas) return;
+  if (!podeComandarToken(token, await quemAtual())) {
+    await OBR.notification.show(
+      "Só o dono do token ou o mestre usa os talentos dele.", "WARNING")
+      .catch(() => undefined);
+    return;
+  }
+  if (!podeSalvarCasas(talento.casas)) {
+    await OBR.notification.show(
+      "Talento acima do teto pelo N: ajuste as casas antes de usar.",
+      "WARNING").catch(() => undefined);
+    return;
+  }
+  if (selecionandoAlvos || filaMacro) {
+    await OBR.notification.show(
+      "Resolva o talento atual antes de começar outro.", "WARNING")
+      .catch(() => undefined);
+    return;
+  }
+  selecionandoAlvos = {
+    origemId: token.id,
+    macro: { tipo: "teste", atributo: talento.casas.atributo },
+    indice: 0, macros: [],
+    talentoNome: talento.nome || "Talento",
+    alvos: talento.casas.alvos === "si" ? [token.id] : [],
+    contextoCasas: { talentoId, casas: talento.casas },
+  };
+  await fecharBalaoTalento().catch(() => undefined);
+  if (talento.casas.alvos === "si") {
+    await resolverAlvosMacro();
+    return;
+  }
+  await atualizarBarraAlvos();
+  const quantos = talento.casas.alvos === "aliado"
+    ? "no aliado alvo" : `em até ${talento.casas.alvos} token(s) alvo`;
+  await OBR.notification.show(
+    `${talento.nome || "Talento"}: clique ${quantos} `
+    + "(Shift para vários) e depois em Resolver.", "INFO")
+    .catch(() => undefined);
+}
+
+/** Valida alvos/alcance e cobra o gasto único do autor. */
+async function prepararFilaCasas(
+  selecao: SelecaoAlvosMacro, origem: Item,
+): Promise<boolean> {
+  const casas = selecao.contextoCasas!.casas;
+  const alvosIds = [...new Set(selecao.alvos)];
+  const maximo = typeof casas.alvos === "number" ? casas.alvos : 1;
+  if (!alvosIds.length || alvosIds.length > maximo) {
+    await OBR.notification.show(
+      `Escolha de 1 a ${maximo} alvo(s) para este talento.`, "WARNING")
+      .catch(() => undefined);
+    return false;
+  }
+  const alvos = await OBR.scene.items.getItems<Item>(alvosIds)
+    .catch(() => [] as Item[]);
+  const fichaOrigem = fichaDoToken(origem);
+  if (casas.alvos === "aliado") {
+    const alvo = alvos[0];
+    const fichaAlvo = alvo ? fichaDoToken(alvo) : null;
+    if (!alvo || !fichaAlvo || !fichaOrigem
+        || fichaAlvo.tipo !== fichaOrigem.tipo || alvo.id === origem.id) {
+      await OBR.notification.show(
+        "Alvo aliado precisa ser outro token do mesmo lado.", "WARNING")
+        .catch(() => undefined);
+      return false;
+    }
+  }
+  // Fora de alcance impede (curto até 6q; médio/longo sem
+  // medida definida no desenho, sem limite inventado).
+  if (casas.alvos !== "si" && casas.alcance === "curto") {
+    const dpi = await OBR.scene.grid.getDpi().catch(() => 0);
+    const fora = alvos.find((alvo) => !dentroDoAlcance(
+      casas.alcance,
+      distanciaQuadrados(origem.position, alvo.position, dpi)));
+    if (fora) {
+      await OBR.notification.show(
+        `${fora.name || "Alvo"} está fora do alcance curto (até 6q).`,
+        "WARNING").catch(() => undefined);
+      return false;
+    }
+  }
+  // Gasto único de quem usa, numa escrita só, saldo relido.
+  const custoPm = contaCasas(casas).custo;
+  let gasto: string | null = null;
+  await OBR.scene.items.updateItems<Item>([origem.id], (rascunhos) => {
+    for (const rascunho of rascunhos) {
+      const atuais = normalizar(
+        rascunho.metadata[CHAVE_RECURSOS] as Partial<Recursos> | undefined);
+      if (atuais.pm < custoPm) return;
+      let { pa, par } = atuais;
+      if (casas.quando === "propria") {
+        if (pa < 1) return;
+        pa -= 1; gasto = "1 PA";
+      } else if (par >= 1) {
+        par -= 1; gasto = "1 PR";
+      } else if (pa >= 1) {
+        pa -= 1; gasto = "1 PA (sem PR)";
+      } else return;
+      rascunho.metadata[CHAVE_RECURSOS] = normalizar(
+        { ...atuais, pa, par, pm: atuais.pm - custoPm });
+    }
+  }).catch(() => undefined);
+  if (!gasto) {
+    const recursos = recursosDoToken(origem);
+    await OBR.notification.show(
+      `${origem.name || "Token"} não tem `
+      + `${casas.quando === "reacao" ? "PR/PA" : "PA"} + ${custoPm} PM `
+      + `(restam ${recursos?.pa ?? 0} PA, ${recursos?.par ?? 0} PR, `
+      + `${recursos?.pm ?? 0} PM).`, "WARNING").catch(() => undefined);
+    return false;
+  }
+  await atualizarCombate((c) => registrarLog(c,
+    `${origem.name || "Token"} usou ${selecao.talentoNome}: `
+    + `${gasto} + ${custoPm} PM`,
+    soMestreDoToken(origem))).catch(() => null);
+  return true;
+}
+
+/** Condição em falha vira estado ativo na ficha do alvo. */
+async function aplicarCondicaoCasas(alvo: Item) {
+  const fila = filaMacro;
+  const casas = fila?.contextoCasas?.casas;
+  if (!fila || !casas || casas.condicao === "sem") return;
+  const nome = nomeCondicaoCasas(casas);
+  const combate = await lerCombate().catch(() => null);
+  if (casas.duracao !== "instantanea") {
+    await OBR.scene.items.updateItems<Item>([alvo.id], (rascunhos) => {
+      for (const rascunho of rascunhos) {
+        const ficha = normalizarFicha(rascunho.metadata[CHAVE_FICHA]);
+        if (!ficha) return;
+        const gravidade = casas.condicao === "personalizada"
+          ? casas.gravidade
+          : casas.condicao as "leve" | "media" | "grave";
+        const condicoes = (ficha.condicoes ?? []).filter(
+          (c) => !(c.nome === nome && c.fonte === fila.talentoNome));
+        condicoes.push({
+          id: novoId("condicao"), nome, gravidade,
+          duracao: casas.duracao, fonte: fila.talentoNome,
+          aplicadaRodada: combate?.rodada ?? 0,
+          aplicadaAgindoId: combate?.agindoId ?? null,
+        });
+        rascunho.metadata[CHAVE_FICHA] = compactarFicha(
+          { ...ficha, condicoes });
+      }
+    }).catch(() => undefined);
+  }
+  await atualizarCombate((c) => registrarLog(c,
+    `${alvo.name || "Token"} ficou ${nome} (${fila.talentoNome})`,
+    soMestreDoToken(alvo))).catch(() => null);
+}
+
 async function proximoAlvoMacro() {
   const fila = filaMacro;
   if (!fila) return;
@@ -1439,12 +1620,23 @@ async function resolverAlvosMacro() {
       .catch(() => undefined);
     return;
   }
+  if (selecao.contextoCasas) {
+    const ok = await prepararFilaCasas(selecao, origem);
+    if (!ok) return;
+  }
   filaMacro = {
     id: `macro-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    origemId: origem.id,
     origemNome: origem.name || "Token",
+    contextoCasas: selecao.contextoCasas,
     talentoNome: selecao.talentoNome,
     atributo: selecao.macro.atributo ?? "FOR",
-    ligados: danosLigadosAoTeste(selecao.macros, selecao.indice),
+    ligados: selecao.contextoCasas
+      ? (selecao.contextoCasas.casas.danoFaces
+        ? [{ tipo: "dano" as const,
+            faces: selecao.contextoCasas.casas.danoFaces,
+            dados: 1, ligacao: "falha" as const }] : [])
+      : danosLigadosAoTeste(selecao.macros, selecao.indice),
     alvos: [...new Set(selecao.alvos)].slice(0, 50),
     atual: 0, grauAtual: null,
     resolvendoTeste: false, resolvendoCritico: false,
@@ -1522,6 +1714,13 @@ async function avancarFilaMacro(esperado?: { id: string; atual: number }) {
   fila.atual += 1;
   fila.grauAtual = null;
   await proximoAlvoMacro();
+  // Fila de casas acabou: se o autor esgotou PA/PR no gasto,
+  // o turno passa agora (destino já registrado nos testes),
+  // nunca no meio da fila.
+  if (filaMacro === null && fila.contextoCasas) {
+    await passarSeEsgotou(fila.origemId, fila.origemNome)
+      .catch(() => undefined);
+  }
 }
 
 /** Resultado do teste de um alvo: crítico pergunta vantagem/
@@ -1545,6 +1744,21 @@ async function resultadoTesteMacro(total: number, cd: number) {
     const [alvo] = await OBR.scene.items.getItems<Item>([alvoId])
       .catch(() => [] as Item[]);
     if (filaMacro !== fila || fila.atual !== atualEsperado) return;
+    if (fila.contextoCasas && alvo) {
+      // Iniciativa do AUTOR: alvo falhar mantém, alvo ter
+      // sucesso entrega ao acabar PA/Passar (Mestre). Em
+      // aliado e alvo não-ameaça, mesma lógica.
+      const sucesso = sucessoDoAutor(
+        fila.contextoCasas.casas.alvos, grau === "sucesso"
+          || grau === "sucesso-critico");
+      await atualizarCombate((c) =>
+        registrarTesteTurno(c, fila.origemId, sucesso) ?? c)
+        .catch(() => null);
+      if (grau === "falha" || grau === "falha-critica") {
+        await aplicarCondicaoCasas(alvo).catch(() => undefined);
+      }
+      if (filaMacro !== fila || fila.atual !== atualEsperado) return;
+    }
     if (ehCritico(grau) && alvo) {
       await abrirBarraMacro("critico", {
         grau, nome: alvo.name || "Token",
@@ -1964,6 +2178,8 @@ async function mostrarRolagemNaMesa(
 }
 
 let ultimaRodada: number | null = null;
+/** Último agindo conferido para expiração de condições. */
+let ultimoAgindoCondicoes: string | null = null;
 let ultimaRevisaoCombate = -1;
 /** Último texto de selo aplicado (v0.11.2): setBadgeText só
  *  quando o texto muda — escrita só-de-log não chama o SDK. */
@@ -1988,6 +2204,42 @@ async function aoMudarCombate(combate: Combate, doEvento = false) {
       "INFO").catch(() => undefined);
   }
   ultimaRodada = combate.rodada;
+  // Condição "início do próximo turno" expira quando o alvo
+  // volta a agir (só o cliente do mestre escreve; sem polling,
+  // só na transição de agindo que já processamos).
+  if (combate.fase === "combate" && combate.agindoId
+      && combate.agindoId !== ultimoAgindoCondicoes) {
+    ultimoAgindoCondicoes = combate.agindoId;
+    const agindoId = combate.agindoId;
+    const rodada = combate.rodada;
+    void (async () => {
+      const quem = await quemAtual().catch(() => null);
+      if (!quem || quem.papel !== "GM") return;
+      const [token] = await OBR.scene.items.getItems<Item>([agindoId])
+        .catch(() => [] as Item[]);
+      const ficha = token ? fichaDoToken(token) : null;
+      if (!token || !ficha?.condicoes?.length) return;
+      const expiradas = ficha.condicoes.filter((c) =>
+        condicaoExpirou(c, rodada, agindoId, agindoId));
+      if (!expiradas.length) return;
+      await OBR.scene.items.updateItems<Item>([agindoId], (rascunhos) => {
+        for (const rascunho of rascunhos) {
+          const atual = normalizarFicha(rascunho.metadata[CHAVE_FICHA]);
+          if (!atual) return;
+          rascunho.metadata[CHAVE_FICHA] = compactarFicha({
+            ...atual,
+            condicoes: (atual.condicoes ?? []).filter(
+              (c) => !condicaoExpirou(c, rodada, agindoId, agindoId)),
+          });
+        }
+      }).catch(() => undefined);
+      for (const c of expiradas) {
+        await atualizarCombate((comb) => registrarLog(comb,
+          `${token.name || "Token"}: condição ${c.nome} expirou`,
+          soMestreDoToken(token))).catch(() => null);
+      }
+    })().catch(() => undefined);
+  }
   // Escrita só-de-log (rolagem, talento) não reconcilia a cena
   // inteira nem sincroniza foco (v0.11.2): só fase/detentor/
   // agindo/participantes mudam indicação e indicadores.
@@ -2113,7 +2365,9 @@ OBR.onReady(() => {
       void mostrarBalaoTalento(dados.tokenId,
         typeof dados.titulo === "string" ? dados.titulo.slice(0, 200) : "",
         typeof dados.texto === "string" ? dados.texto.slice(0, 1200) : "",
-        true);
+        true, false,
+        typeof (dados as { talentoId?: unknown }).talentoId === "string"
+          ? (dados as { talentoId: string }).talentoId.slice(0, 200) : "");
       return;
     }
     if (dados?.tipo === "balao-fechar") {
@@ -2204,7 +2458,9 @@ OBR.onReady(() => {
       const antes = paParAnterior?.tokenId === agindoId
         ? paParAnterior : null;
       paParAnterior = { tokenId: agindoId, pa: recursos.pa, par: recursos.par };
-      if (antes && esgotouPaPar(antes, recursos)
+      const emFilaCasas = filaMacro?.contextoCasas
+        && filaMacro.origemId === agindoId;
+      if (antes && esgotouPaPar(antes, recursos) && !emFilaCasas
           && podeComandarToken(token, await quemAtual())) {
         await passarSeEsgotou(agindoId, token.name || "Token");
       }
@@ -2352,15 +2608,16 @@ OBR.onReady(() => {
         const conta = dados?.tipoRolagem === "teste"
           && Number.isFinite(total) && Number.isFinite(cd)
           && cd >= 0 && cd <= 99;
+        const ehCasas = ehAlvoMacro && !!filaMacro?.contextoCasas;
         let custoAplicado = true;
-        if (conta) {
+        if (conta && !ehCasas) {
           const combateAntes = await lerCombate().catch(() => null);
           custoAplicado = await consumirCustoDoTeste(tokenId, combateAntes)
             .catch(() => false);
         }
         if (geracao !== geracaoCena) return;
         await atualizarCombate((c) => {
-          const comTeste = conta && custoAplicado
+          const comTeste = conta && custoAplicado && !ehCasas
             ? registrarTesteTurno(c, tokenId, total >= cd) ?? c : c;
           return entrada
             ? registrarLog(comTeste, entrada, soMestre) : comTeste;
@@ -2400,7 +2657,7 @@ OBR.onReady(() => {
             }).catch(() => undefined);
           }, DURACAO_ANIMACAO_MS + 600);
         }
-        if (conta && custoAplicado) {
+        if (conta && custoAplicado && !ehCasas) {
           await passarSeEsgotou(tokenId, nome).catch(() => undefined);
         }
         // Fila de macro avança mesmo se log/custo falharam (P1 25).
@@ -2509,6 +2766,18 @@ OBR.onReady(() => {
         .catch(() => abrirLogFlutuante());
       return;
     }
+    if (tipo === "talento-usar") {
+      const dados = evento.data as {
+        tokenId?: unknown; talentoId?: unknown;
+      } | null;
+      if (typeof dados?.tokenId === "string"
+          && typeof dados?.talentoId === "string") {
+        void usarTalento(dados.tokenId, dados.talentoId)
+          .catch((erro) => console.error(
+            "Degraus: talento não usou", erro));
+      }
+      return;
+    }
     if (tipo === "macro-executar") {
       void executarMacro(evento.data as Parameters<typeof executarMacro>[0])
         .catch((erro) => console.error("Degraus: macro não executou", erro));
@@ -2545,7 +2814,9 @@ OBR.onReady(() => {
         mostrarBalaoTalento(dados.tokenId,
           typeof dados.titulo === "string" ? dados.titulo.slice(0, 200) : "",
           typeof dados.texto === "string" ? dados.texto.slice(0, 4000) : "",
-          false, dados.registrarLog === true)
+          false, dados.registrarLog === true,
+          typeof (dados as { talentoId?: unknown }).talentoId === "string"
+            ? (dados as { talentoId: string }).talentoId.slice(0, 200) : "")
           .catch((erro) => console.error("Degraus: balão não abriu", erro));
       }
       return;

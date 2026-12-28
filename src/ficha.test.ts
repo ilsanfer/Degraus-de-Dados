@@ -374,7 +374,7 @@ describe("metadados enxutos (varredura P9/P2, v0.12.4)", () => {
       versao: 1, id: "f9", tokenId: "t9", tipo: "ameaca",
       categoria: "elite", nivel: 3, xp: 4, ancestralidade: "Orc",
       origem: "", profissao: "Mercenário",
-      atributos: attrs({ FOR: 2, INT: -1 }), exaustao: 2, vantagem: false, desvantagem: true,
+      atributos: attrs({ FOR: 2, INT: -1 }), exaustao: 2, vantagem: false, desvantagem: true, condicoes: [],
       talentos: [{ id: "tal1", nome: "Golpe", texto: "texto" },
         { id: "tal2", nome: "", texto: "" }],
       equipamentos: [{ id: "eq1", nome: "Espada", descricao: "" }],

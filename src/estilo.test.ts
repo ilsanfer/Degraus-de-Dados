@@ -544,8 +544,11 @@ describe("0.0.8: tipos no popup, só Teste alimenta a iniciativa", () => {
   });
   it("fundo só registra teste/passagem para Teste de Dificuldade", () => {
     expect(fundo).toContain('dados?.tipoRolagem === "teste"');
-    expect(fundo).toContain("const comTeste = conta && custoAplicado");
-    expect(fundo).toContain("if (conta && custoAplicado) {");
+    expect(fundo).toContain("const comTeste = conta && custoAplicado && !ehCasas");
+    expect(fundo).toContain("if (conta && custoAplicado && !ehCasas) {");
+    // Talento por casas: autor paga e iniciativa é dele.
+    expect(fundo).toContain("sucessoDoAutor(");
+    expect(fundo).toContain("anchorPosition: { left: 12");
     expect(popup).toContain("contaIniciativa: tipoContaIniciativa(tipo)");
   });
 });

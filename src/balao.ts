@@ -17,6 +17,9 @@ const modo = parametros.get("modo") ?? "balao";
 const tokenId = parametros.get("token") ?? "";
 const titulo = parametros.get("titulo") ?? "Talento";
 const texto = parametros.get("texto") ?? "";
+const frase = parametros.get("frase") ?? "";
+const usarRotulo = parametros.get("usar") ?? "";
+const talentoId = parametros.get("talento") ?? "";
 const app = document.getElementById("app")!;
 
 const escapar = escaparHtml;
@@ -32,12 +35,20 @@ function desenharBalao() {
       : `<button class="macro-chip macro-${seg.macro.tipo}"
           data-macro="${seg.indice}" title="Executar macro">${
           escapar(rotuloMacro(seg.macro))}</button>`).join("");
-  app.innerHTML = `<div class="balao-talento" role="dialog"
+  app.innerHTML = `<div class="balao-talento cartao-talento" role="dialog"
       aria-label="Talento ${escapar(titulo)}">
     <div class="balao-nome">${escapar(titulo)}</div>
-    <button class="balao-fechar" data-fechar aria-label="Fechar balão">×</button>
+    <button class="balao-fechar" data-fechar aria-label="Fechar cartão">×</button>
+    ${frase ? `<div class="cartao-frase">${escapar(frase)}</div>` : ""}
     <div class="balao-texto">${corpo}</div>
+    ${usarRotulo && talentoId
+      ? `<button class="cartao-usar" data-usar>${escapar(usarRotulo)}</button>` : ""}
   </div>`;
+  app.querySelector<HTMLButtonElement>("[data-usar]")
+    ?.addEventListener("click", (e) => {
+      (e.currentTarget as HTMLButtonElement).disabled = true;
+      void enviar({ tipo: "talento-usar", tokenId, talentoId });
+    });
   app.querySelector("[data-fechar]")?.addEventListener("click", () =>
     void enviar({ tipo: "balao-fechar", tokenId }));
   app.querySelectorAll<HTMLButtonElement>("[data-macro]").forEach((b) =>

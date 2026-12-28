@@ -1,0 +1,240 @@
+import type { Atributo } from "./ficha";
+
+/**
+ * Talentos por casas (v0.15.0, desenho aprovado pelo Mestre):
+ * a frase do Cap. 3 da v1.10 vira seletores — quando (própria
+ * 1 PA / reação 1 PR), alcance, alvos (em si / aliado / 1–4),
+ * atributo testado, dano (sem dano incluso), condição (com
+ * personalizada, como a ancestralidade personalizada) e
+ * duração. Preço em PM somado das casas; teto pela faixa do
+ * N do talento. Acima do teto NÃO salva (decisão do Mestre).
+ * Lógica pura, sem SDK, sem polling.
+ */
+
+export type QuandoTalento = "propria" | "reacao";
+export type AlcanceTalento = "curto" | "medio" | "longo";
+export type AlvosTalento = "si" | "aliado" | 1 | 2 | 3 | 4;
+export type GravidadeCondicao = "leve" | "media" | "grave";
+export type CondicaoTalento = "sem" | GravidadeCondicao | "personalizada";
+export type DuracaoTalento =
+  | "instantanea" | "proximo-turno" | "sustentado" | "manual";
+
+export interface CasasTalento {
+  /** N do talento: manda no teto de PM pela faixa. */
+  nivel: number;
+  quando: QuandoTalento;
+  alcance: AlcanceTalento;
+  alvos: AlvosTalento;
+  atributo: Atributo;
+  /** Faces do dano em falha; 0 = sem dano. */
+  danoFaces: number;
+  condicao: CondicaoTalento;
+  /** Nome escrito da condição personalizada (guardado/exibido). */
+  condicaoNome: string;
+  /** Gravidade que precifica a personalizada. */
+  gravidade: GravidadeCondicao;
+  duracao: DuracaoTalento;
+}
+
+/** Condição aplicada no token (estado ativo na ficha). */
+export interface CondicaoAtiva {
+  id: string;
+  nome: string;
+  gravidade: GravidadeCondicao;
+  duracao: DuracaoTalento;
+  fonte: string;
+  /** Rodada/agindo na aplicação: expira no início do próximo
+   *  turno do alvo (não no turno em que foi aplicada nele). */
+  aplicadaRodada: number;
+  aplicadaAgindoId: string | null;
+}
+
+export const CASAS_PADRAO: CasasTalento = {
+  nivel: 1, quando: "propria", alcance: "curto", alvos: 1,
+  atributo: "DES", danoFaces: 6, condicao: "leve",
+  condicaoNome: "", gravidade: "leve", duracao: "proximo-turno",
+};
+
+const inteiro = (v: unknown, padrao: number, min: number, max: number) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : padrao;
+};
+
+/** Casas lidas de metadata/broadcast: inválida vira null (legado). */
+export function normalizarCasas(bruto: unknown): CasasTalento | null {
+  if (!bruto || typeof bruto !== "object") return null;
+  const c = bruto as Partial<CasasTalento>;
+  const quando = c.quando === "reacao" ? "reacao" : "propria";
+  const alcance = c.alcance === "medio" || c.alcance === "longo"
+    ? c.alcance : "curto";
+  const alvos: AlvosTalento = c.alvos === "si" || c.alvos === "aliado"
+    ? c.alvos : inteiro(c.alvos, 1, 1, 4) as AlvosTalento;
+  const atributo = ["FOR", "DES", "INT", "VON"].includes(c.atributo ?? "")
+    ? c.atributo! : "DES";
+  const danoFaces = [0, 4, 6, 8, 10, 12].includes(Number(c.danoFaces))
+    ? Number(c.danoFaces) : 0;
+  const condicao: CondicaoTalento =
+    ["sem", "leve", "media", "grave", "personalizada"]
+      .includes(c.condicao ?? "") ? c.condicao! : "sem";
+  const gravidade: GravidadeCondicao =
+    c.gravidade === "media" || c.gravidade === "grave"
+      ? c.gravidade : "leve";
+  const duracao: DuracaoTalento =
+    ["instantanea", "proximo-turno", "sustentado", "manual"]
+      .includes(c.duracao ?? "") ? c.duracao! : "proximo-turno";
+  return {
+    nivel: inteiro(c.nivel, 1, 1, 12),
+    quando, alcance, alvos, atributo, danoFaces, condicao,
+    condicaoNome: typeof c.condicaoNome === "string"
+      ? c.condicaoNome.slice(0, 200) : "",
+    gravidade, duracao,
+  };
+}
+
+export const tetoDoNivel = (nivel: number) =>
+  nivel <= 4 ? 3 : nivel <= 8 ? 5 : 7;
+export const faixaDoNivel = (nivel: number) =>
+  nivel <= 4 ? "N1–4" : nivel <= 8 ? "N5–8" : "N9–12";
+
+const PRECO_DANO: Record<number, number> =
+  { 0: 0, 4: 1, 6: 2, 8: 3, 10: 4, 12: 5 };
+const PRECO_CONDICAO: Record<string, number> =
+  { sem: 0, leve: 1, media: 2, grave: 3 };
+const PRECO_ALCANCE: Record<AlcanceTalento, number> =
+  { curto: 0, medio: 1, longo: 2 };
+
+export interface ContaTalento {
+  dano: number; condicao: number; alcance: number; alvos: number;
+  custo: number; teto: number; dentroDoTeto: boolean;
+}
+
+/** Conta aberta das casas (mockup aprovado). Em si/aliado não
+ *  pagam alcance nem alvo extra; aliado é 1 alvo. */
+export function contaCasas(casas: CasasTalento): ContaTalento {
+  const emSi = casas.alvos === "si";
+  const gravidade = casas.condicao === "personalizada"
+    ? casas.gravidade : casas.condicao;
+  const dano = PRECO_DANO[casas.danoFaces] ?? 0;
+  const condicao = PRECO_CONDICAO[gravidade] ?? 0;
+  const alcance = emSi ? 0 : PRECO_ALCANCE[casas.alcance];
+  const alvos = typeof casas.alvos === "number"
+    ? Math.max(0, casas.alvos - 1) : 0;
+  const custo = dano + condicao + alcance + alvos;
+  const teto = tetoDoNivel(casas.nivel);
+  return { dano, condicao, alcance, alvos, custo, teto,
+    dentroDoTeto: custo <= teto };
+}
+
+export const custoPmCasas = (casas: CasasTalento) =>
+  contaCasas(casas).custo;
+
+/** Acima do teto não salva (Mestre, 2026-12-28). */
+export const podeSalvarCasas = (casas: CasasTalento) =>
+  contaCasas(casas).dentroDoTeto;
+
+const ROTULO_GRAVIDADE: Record<GravidadeCondicao, string> =
+  { leve: "leve", media: "média", grave: "grave" };
+
+export function nomeCondicaoCasas(casas: CasasTalento): string {
+  if (casas.condicao === "sem") return "";
+  if (casas.condicao === "personalizada") {
+    return casas.condicaoNome.trim()
+      || `condição personalizada (${ROTULO_GRAVIDADE[casas.gravidade]})`;
+  }
+  return `condição ${ROTULO_GRAVIDADE[casas.condicao]}`;
+}
+
+export const rotuloDuracao = (duracao: DuracaoTalento) =>
+  duracao === "instantanea" ? "instantânea"
+    : duracao === "proximo-turno" ? "até o início do próximo turno"
+    : duracao === "sustentado" ? "enquanto sustentado"
+    : "até encerrar manualmente";
+
+/** Frase montada das casas, como no mockup aprovado. */
+export function fraseCasas(nome: string, casas: CasasTalento): string {
+  const acao = casas.quando === "reacao" ? "1 PR" : "1 PA";
+  const cabeca = `${nome.trim() || "Talento"} (${acao}, `
+    + `${custoPmCasas(casas)} PM) — `;
+  const quem = casas.alvos === "si"
+    ? `em si testa ${casas.atributo}`
+    : casas.alvos === "aliado"
+      ? `1 aliado em alcance ${casas.alcance === "medio" ? "médio" : casas.alcance}`
+        + ` testa ${casas.atributo}`
+      : `${casas.alvos} alvo(s) em alcance `
+        + `${casas.alcance === "medio" ? "médio" : casas.alcance}`
+        + ` testa(m) ${casas.atributo}`;
+  const efeitos: string[] = [];
+  if (casas.danoFaces) efeitos.push(`sofre 1d${casas.danoFaces}`);
+  const condicao = nomeCondicaoCasas(casas);
+  if (condicao) {
+    efeitos.push(`fica ${condicao} (${rotuloDuracao(casas.duracao)})`);
+  }
+  return cabeca + quem + (efeitos.length
+    ? `; se falhar, ${efeitos.join(" e ")}.`
+    : "; se falhar, nenhum efeito.");
+}
+
+/**
+ * Iniciativa do teste de talento (decisão do Mestre): conta
+ * para o AUTOR. Alvo falhar = sucesso do autor (mantém);
+ * alvo ter sucesso = falha do autor (passa ao acabar PA ou
+ * ao Passar). Vale para alvo não-ameaça e em aliado igual.
+ * Em si, quem testa é o autor: sucesso dele mantém.
+ */
+export function sucessoDoAutor(
+  alvos: AlvosTalento, alvoTeveSucesso: boolean,
+): boolean {
+  return alvos === "si" ? alvoTeveSucesso : !alvoTeveSucesso;
+}
+
+/**
+ * Alcance que impede (Mestre): curto é até 6q — distância em
+ * quadrados (centros/dpi) acima disso impede o alvo. Médio/
+ * longo não têm medida definida no desenho aprovado, então
+ * não inventamos limite para eles.
+ */
+export function dentroDoAlcance(
+  alcance: AlcanceTalento, distanciaQuadrados: number,
+): boolean {
+  if (alcance !== "curto") return true;
+  return distanciaQuadrados <= 6.5;
+}
+
+export const distanciaQuadrados = (
+  a: { x: number; y: number }, b: { x: number; y: number }, dpi: number,
+) => dpi > 0
+  ? Math.hypot(a.x - b.x, a.y - b.y) / dpi : 0;
+
+/** Condição expira no início do próximo turno do alvo. */
+export function condicaoExpirou(
+  condicao: CondicaoAtiva, rodada: number, agindoId: string | null,
+  tokenId: string,
+): boolean {
+  if (condicao.duracao !== "proximo-turno") return false;
+  if (agindoId !== tokenId) return false;
+  // Aplicada nele durante o próprio turno: só no próximo.
+  return !(rodada === condicao.aplicadaRodada
+    && condicao.aplicadaAgindoId === tokenId);
+}
+
+export function normalizarCondicoes(bruto: unknown): CondicaoAtiva[] {
+  if (!Array.isArray(bruto)) return [];
+  return bruto.slice(0, 30).flatMap((c) => {
+    if (!c || typeof c !== "object") return [];
+    const item = c as Partial<CondicaoAtiva>;
+    if (typeof item.nome !== "string" || !item.nome.trim()) return [];
+    return [{
+      id: typeof item.id === "string" && item.id
+        ? item.id.slice(0, 200) : `condicao-${item.nome}`,
+      nome: item.nome.slice(0, 200),
+      gravidade: item.gravidade === "media" || item.gravidade === "grave"
+        ? item.gravidade : "leve",
+      duracao: ["instantanea", "proximo-turno", "sustentado", "manual"]
+        .includes(item.duracao ?? "") ? item.duracao! : "manual",
+      fonte: typeof item.fonte === "string" ? item.fonte.slice(0, 200) : "",
+      aplicadaRodada: inteiro(item.aplicadaRodada, 0, 0, 9999),
+      aplicadaAgindoId: typeof item.aplicadaAgindoId === "string"
+        ? item.aplicadaAgindoId.slice(0, 200) : null,
+    }];
+  });
+}

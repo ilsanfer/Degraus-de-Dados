@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import {
+  CASAS_PADRAO, condicaoExpirou, contaCasas, dentroDoAlcance,
+  distanciaQuadrados, fraseCasas, normalizarCasas, podeSalvarCasas,
+  sucessoDoAutor, tetoDoNivel, type CasasTalento,
+} from "./talentos";
+import { compactarFicha, fichaDaCriacao, normalizarFicha } from "./ficha";
+
+const lanca: CasasTalento = { ...CASAS_PADRAO };
+
+describe("casas do talento (v0.15.0)", () => {
+  it("Lança de Gelo: d6 2 + condição leve 1 = 3 PM, teto N1–4", () => {
+    const conta = contaCasas(lanca);
+    expect(conta).toMatchObject({ dano: 2, condicao: 1, alcance: 0,
+      alvos: 0, custo: 3, teto: 3, dentroDoTeto: true });
+    expect(fraseCasas("Lança de Gelo", lanca)).toContain("1 PA, 3 PM");
+    expect(fraseCasas("Lança de Gelo", lanca)).toContain("testa(m) DES");
+  });
+
+  it("teto por faixa do N: 3/5/7", () => {
+    expect([1, 4, 5, 8, 9, 12].map(tetoDoNivel))
+      .toEqual([3, 3, 5, 5, 7, 7]);
+  });
+
+  it("acima do teto não salva", () => {
+    const cara = { ...lanca, danoFaces: 12, condicao: "grave" as const };
+    expect(contaCasas(cara).custo).toBe(8);
+    expect(podeSalvarCasas(cara)).toBe(false);
+    expect(podeSalvarCasas({ ...cara, nivel: 12 })).toBe(false);
+    expect(podeSalvarCasas({ ...lanca, danoFaces: 8 })).toBe(false);
+    expect(podeSalvarCasas(lanca)).toBe(true);
+  });
+
+  it("sem dano e sem condição custa só alcance/alvos", () => {
+    const sem = { ...lanca, danoFaces: 0, condicao: "sem" as const };
+    expect(contaCasas(sem).custo).toBe(0);
+    expect(contaCasas({ ...sem, alcance: "longo", alvos: 3 }).custo)
+      .toBe(4);
+    expect(fraseCasas("Sopro", sem)).toContain("nenhum efeito");
+  });
+
+  it("em si e aliado não pagam alcance nem alvo extra", () => {
+    expect(contaCasas({ ...lanca, alvos: "si", alcance: "longo" }).custo)
+      .toBe(3);
+    expect(contaCasas({ ...lanca, alvos: "aliado", alcance: "medio" }).custo)
+      .toBe(4);
+    expect(fraseCasas("Bênção", { ...lanca, alvos: "aliado" }))
+      .toContain("1 aliado");
+    expect(fraseCasas("Foco", { ...lanca, alvos: "si" }))
+      .toContain("em si testa");
+  });
+
+  it("condição personalizada guarda nome e precifica gravidade", () => {
+    const casas = { ...lanca, condicao: "personalizada" as const,
+      condicaoNome: "Congelado", gravidade: "media" as const };
+    expect(contaCasas(casas).condicao).toBe(2);
+    expect(fraseCasas("Gelo", casas)).toContain("fica Congelado");
+    expect(normalizarCasas(casas)?.condicaoNome).toBe("Congelado");
+  });
+
+  it("duração instantânea e início do próximo turno na frase", () => {
+    expect(fraseCasas("X", { ...lanca, duracao: "instantanea" }))
+      .toContain("instantânea");
+    expect(fraseCasas("X", lanca))
+      .toContain("até o início do próximo turno");
+    expect(fraseCasas("X", lanca)).not.toContain("do alvo");
+  });
+
+  it("iniciativa do autor: alvo falhar mantém, sucesso entrega", () => {
+    expect(sucessoDoAutor(1, false)).toBe(true);
+    expect(sucessoDoAutor(1, true)).toBe(false);
+    expect(sucessoDoAutor("aliado", false)).toBe(true);
+    expect(sucessoDoAutor("aliado", true)).toBe(false);
+    expect(sucessoDoAutor("si", true)).toBe(true);
+    expect(sucessoDoAutor("si", false)).toBe(false);
+  });
+
+  it("alcance curto impede além de 6q; médio/longo sem limite inventado", () => {
+    expect(dentroDoAlcance("curto", 6)).toBe(true);
+    expect(dentroDoAlcance("curto", 7)).toBe(false);
+    expect(dentroDoAlcance("medio", 30)).toBe(true);
+    expect(dentroDoAlcance("longo", 30)).toBe(true);
+    expect(distanciaQuadrados({ x: 0, y: 0 }, { x: 300, y: 400 }, 100))
+      .toBe(5);
+  });
+
+  it("condição expira no início do próximo turno, não no atual", () => {
+    const base = { id: "c1", nome: "Congelado", gravidade: "leve" as const,
+      duracao: "proximo-turno" as const, fonte: "Lança",
+      aplicadaRodada: 1, aplicadaAgindoId: "autor" };
+    expect(condicaoExpirou(base, 1, "alvo", "alvo")).toBe(true);
+    expect(condicaoExpirou(
+      { ...base, aplicadaAgindoId: "alvo" }, 1, "alvo", "alvo")).toBe(false);
+    expect(condicaoExpirou(
+      { ...base, aplicadaAgindoId: "alvo" }, 2, "alvo", "alvo")).toBe(true);
+    expect(condicaoExpirou(
+      { ...base, duracao: "manual" }, 2, "alvo", "alvo")).toBe(false);
+  });
+
+  it("casas inválidas normalizam sem quebrar; legado sem casas", () => {
+    expect(normalizarCasas(null)).toBeNull();
+    expect(normalizarCasas({ nivel: 99, danoFaces: 7 })?.nivel).toBe(12);
+    expect(normalizarCasas({ danoFaces: 7 })?.danoFaces).toBe(0);
+  });
+
+  it("ficha guarda casas e condições na ida e volta compactada", () => {
+    const ficha = fichaDaCriacao({
+      tipo: "jogador", categoria: null, nivel: 1,
+      ancestralidade: "Humano", origem: "Nômade", profissao: "Caçador",
+      atributos: { FOR: 0, DES: 1, INT: 0, VON: 0 },
+      pontosPv: 0, pontosPm: 0, kit: null,
+    });
+    ficha.talentos[0] = { ...ficha.talentos[0], nome: "Lança de Gelo",
+      texto: "descrição mantida", casas: lanca };
+    ficha.condicoes = [{ id: "c1", nome: "Congelado",
+      gravidade: "leve", duracao: "proximo-turno", fonte: "Lança",
+      aplicadaRodada: 1, aplicadaAgindoId: null }];
+    const volta = normalizarFicha(compactarFicha(ficha))!;
+    expect(volta.talentos[0].casas).toEqual(lanca);
+    expect(volta.talentos[0].texto).toBe("descrição mantida");
+    expect(volta.condicoes[0].nome).toBe("Congelado");
+  });
+});

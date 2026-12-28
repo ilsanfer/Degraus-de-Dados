@@ -93,3 +93,12 @@
 .macro-teste { background: #7a4b12; }
 .macro-dano { background: #8f2727; }
 .macro-comum { background: #3a3f4d; }
+
+/* Cartão do talento no canto inferior esquerdo (v0.15.0):
+   sem setinha de balão sobre o token. */
+.cartao-talento::after { display:none; }
+.cartao-frase { font-size:12px; margin-top:4px; }
+.cartao-usar { width:100%; margin-top:10px; padding:9px 4px;
+  border-radius:10px; border:0; background:#ffd95e; color:#222;
+  font-weight:800; font-size:13px; cursor:pointer; }
+.cartao-usar:disabled { opacity:.45; cursor:default; }

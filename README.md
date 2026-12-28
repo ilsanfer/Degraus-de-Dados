@@ -19,6 +19,29 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.15.0 — talentos por casas e cartão inferior esquerdo
+
+Construtor de casas na ficha (desenho aprovado pelo Mestre):
+N do talento manda no teto de PM pela faixa (3/5/7), custo
+somado com conta aberta e selo só na construção; acima do
+teto não salva. Casas: quando própria 1 PA / reação 1 PR,
+alcance (curto até 6q impede fora), alvos em si/aliado/1–4,
+atributo, dano com sem dano, condição com personalizada
+(nome + gravidade) e duração instantânea / início do
+próximo turno / sustentado / manual; descrição mantida.
+Construtor só na criação; depois fica resumido na ficha
+(frase + Usar), como no cartão. Usar (ficha ou cartão no
+canto inferior esquerdo, melhor
+que sobre o token): alvos clicando, gasto único PA/PR+PM de
+quem usa, testes sem cobrar do alvo, dano/condição em
+falha, condição como estado ativo com expiração no início
+do próximo turno. Iniciativa conta para o autor: alvo
+falhar mantém, alvo ter sucesso entrega ao acabar PA ou ao
+Passar; em aliado e alvo não-ameaça, mesma lógica. Chips
+legados continuam funcionando como antes; crítico mantém
+vantagem/desvantagem × maximizar (Impacto/Abertura não
+decidido). Retorno preservado: `manifest-0.14.7.json`.
+
 ## v0.14.7 — biblioteca sem grade da origem
 
 Token salvo em cena de hexágonos e invocado em cena de

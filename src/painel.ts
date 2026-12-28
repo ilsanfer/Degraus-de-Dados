@@ -61,6 +61,10 @@ import {
   type Macro,
 } from "./macros";
 import { escaparHtml } from "./texto";
+import {
+  CASAS_PADRAO, contaCasas, faixaDoNivel, fraseCasas, podeSalvarCasas,
+  rotuloDuracao, type CasasTalento,
+} from "./talentos";
 import { INTERVALO_SINAL_PAINEL_MS } from "./camada";
 
 /**
@@ -214,6 +218,9 @@ function retrato(token: Item | undefined, nome: string) {
 type Quem = { id: string; papel: "GM" | "PLAYER" };
 let subguiaFicha: "jogo" | "personagem" | "itens" | "notas" = "jogo";
 let mensagemFicha = "";
+/** Construtor de casas aberto / rascunho acima do teto (não salva). */
+const casasAbertas = new Set<string>();
+const casasRascunho = new Map<string, CasasTalento>();
 let buscaBastidores = "";
 /** Bastidores (v0.14.0): subguias Tokens | Biblioteca. A lista
  *  da biblioteca só é lida/montada ao abrir a subguia dela
@@ -571,6 +578,88 @@ function chipsTalentoHtml(texto: string, talentoId: string) {
   ).join("")}</div>`;
 }
 
+
+/** Construtor de casas (v0.15.0): seletores na ordem da frase,
+ *  N/teto/custo em linha discreta, selo só na construção.
+ *  Acima do teto fica em rascunho vermelho e NÃO salva. */
+function casasTalentoHtml(
+  t: Ficha["talentos"][number], ficha: Ficha, editavel: boolean,
+) {
+  const dis = editavel ? "" : "disabled";
+  const casas = casasRascunho.get(t.id) ?? t.casas;
+  // Depois de feito, resumido como no cartão (Mestre): frase +
+  // Usar, sem casas abertas na ficha. ⚙ reabre para ajustar.
+  if (t.casas && !casasAbertas.has(t.id)) {
+    const conta = contaCasas(t.casas);
+    return `<div class="casas-resumo">
+      <p class="casas-frase">${escapar(fraseCasas(t.nome, t.casas))}</p>
+      <div class="casas-acoes">
+        <button class="casas-usar" data-talento-usar="${t.id}">Usar · ${
+          t.casas.quando === "reacao" ? "1 PR" : "1 PA"} + ${conta.custo} PM</button>
+        <button class="iconbtn" data-casas-abrir="${t.id}" ${dis}
+          title="Ajustar casas" aria-label="Ajustar casas">⚙</button>
+      </div>
+    </div>`;
+  }
+  if (!casas && !casasAbertas.has(t.id)) {
+    return `<div class="macro-menu"><button class="macro-mais"
+      data-casas-abrir="${t.id}" ${dis}>⚙ Casas</button></div>`;
+  }
+  const atual: CasasTalento = casas ?? {
+    ...CASAS_PADRAO, nivel: ficha.nivel,
+    atributo: macrosDoTexto(t.texto).find((m) => m.tipo === "teste")
+      ?.atributo ?? CASAS_PADRAO.atributo,
+    danoFaces: macrosDoTexto(t.texto).find((m) => m.tipo === "dano")
+      ?.faces ?? CASAS_PADRAO.danoFaces,
+  };
+  const conta = contaCasas(atual);
+  const sel = (campo: string, rotulo: string,
+    opcoes: [string, string][], valor: string) =>
+    `<label class="casa-campo">${rotulo}<select data-casa="${t.id}:${campo}" ${dis}>${
+      opcoes.map(([v, r]) => `<option value="${v}" ${v === valor ? "selected" : ""}>${r}</option>`).join("")
+    }</select></label>`;
+  return `<div class="casas-talento">
+    <div class="casas-linha-n">
+      ${sel("nivel", "N do talento",
+        Array.from({ length: 12 }, (_, i) => [String(i + 1), String(i + 1)]),
+        String(atual.nivel))}
+      <span>teto <b>${conta.teto} PM</b> (${faixaDoNivel(atual.nivel)})</span>
+      <span>custo <b>${conta.custo} PM</b></span>
+      <span class="selo-teto ${conta.dentroDoTeto ? "ok" : "acima"}">${
+        conta.dentroDoTeto ? "✓ dentro do teto" : "⚠ acima do teto — não salva"}</span>
+    </div>
+    <div class="casas-grade">
+      ${sel("quando", "Quando", [["propria", "própria · 1 PA"], ["reacao", "reação · 1 PR"]], atual.quando)}
+      ${sel("alcance", "alcance", [["curto", "curto (até 6q)"], ["medio", "médio"], ["longo", "longo"]], atual.alcance)}
+      ${sel("alvos", "alvos", [["si", "em si"], ["aliado", "aliado"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]], String(atual.alvos))}
+      ${sel("atributo", "testa", ATRIBUTOS.map((a) => [a, a] as [string, string]), atual.atributo)}
+      ${sel("danoFaces", "se falhar", [["0", "sem dano"], ...DEGRAUS.map((d) => [String(d), `dano d${d}`] as [string, string])], String(atual.danoFaces))}
+      ${sel("condicao", "condição", [["sem", "sem condição"], ["leve", "leve"], ["media", "média"], ["grave", "grave"], ["personalizada", "personalizada"]], atual.condicao)}
+      ${sel("duracao", "duração", [["instantanea", "instantânea"], ["proximo-turno", "início do próximo turno"], ["sustentado", "sustentado"], ["manual", "manual"]], atual.duracao)}
+    </div>
+    ${atual.condicao === "personalizada" ? `<div class="casas-grade">
+      <label class="casa-campo">Nome da condição<input
+        data-casa-nome="${t.id}" maxlength="${MAX_TEXTO_CURTO}"
+        placeholder="ex.: Congelado" value="${escapar(atual.condicaoNome)}" ${dis} /></label>
+      ${sel("gravidade", "gravidade (preço)", [["leve", "leve"], ["media", "média"], ["grave", "grave"]], atual.gravidade)}
+    </div>` : ""}
+    <p class="casas-frase">${escapar(fraseCasas(t.nome, atual))}</p>
+    <p class="casas-conta">Conta aberta: dano ${conta.dano} + condição ${conta.condicao}
+      + alcance ${conta.alcance} + alvos extras ${conta.alvos} = <b>${conta.custo} PM</b>
+      · teto ${faixaDoNivel(atual.nivel)}: ${conta.teto} PM
+      <span class="selo-teto ${conta.dentroDoTeto ? "ok" : "acima"}">${
+        conta.dentroDoTeto ? "✓ dentro do teto" : "⚠ acima do teto"}</span></p>
+    <div class="casas-acoes">
+      <button class="balao-principal casas-usar" data-talento-usar="${t.id}"
+        ${t.casas && conta.dentroDoTeto ? "" : "disabled"}>Usar · ${
+          atual.quando === "reacao" ? "1 PR" : "1 PA"} + ${conta.custo} PM</button>
+      <button data-casas-pronto="${t.id}"
+        ${t.casas && conta.dentroDoTeto ? "" : "disabled"}>Pronto</button>
+      ${t.casas ? `<button data-casas-remover="${t.id}" ${dis}>Remover casas</button>` : ""}
+    </div>
+  </div>`;
+}
+
 function talentosHtml(ficha: Ficha, editavel: boolean) {
   const dis = editavel ? "" : "disabled";
   const noLimite = ficha.talentos.length >= MAX_TALENTOS;
@@ -596,6 +685,7 @@ function talentosHtml(ficha: Ficha, editavel: boolean) {
       maxlength="${MAX_TEXTO_LONGO}"
       placeholder="Texto editável do talento" ${dis}>${escapar(t.texto)}</textarea>
     ${chipsTalentoHtml(t.texto, t.id)}
+    ${casasTalentoHtml(t, ficha, editavel)}
     <div class="macro-menu">
       <button class="macro-mais" data-macro-menu="${i}" ${dis}>+ Macro</button>
       <span class="macro-opcoes" data-macro-opcoes="${i}" hidden>
@@ -760,7 +850,8 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
             }</span>` : ""}${
             ficha.desvantagem ? `<span class="chip chip-desvantagem">🔻 Desvantagem${
               editavel ? ` <button data-desvantagem-remover aria-label="Remover desvantagem">×</button>` : ""
-            }</span>` : ""}</div></div>
+            }</span>` : ""}${(ficha.condicoes ?? []).map((c) =>
+            `<span class="chip chip-condicao" title="${escapar(c.fonte)} · ${escapar(rotuloDuracao(c.duracao))}">${escapar(c.nome)}${editavel ? ` <button data-condicao-remover="${c.id}" aria-label="Remover condição">×</button>` : ""}</span>`).join("")}</div></div>
           ${talentosHtml(ficha, editavel)}`
         : subguiaFicha === "personagem"
         ? (quem.papel === "GM" ? `
@@ -1124,16 +1215,79 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     // P1 16): ele revalida acesso/privacidade no estado fresco e
     // monta a entrada; painel não grava log direto.
     await OBR.broadcast.sendMessage(CANAL_UI, {
-      tipo: "talento-balao", tokenId, titulo, texto, registrarLog: true,
+      tipo: "talento-balao", tokenId, titulo, texto, registrarLog: true, talentoId,
     }, { destination: "LOCAL" }).catch(() => undefined);
   });
   // Edição por ID, não por índice (revisão P2 28): reordenar/
   // excluir em outro cliente não faz salvar no item errado.
   const mutarTalentos = (fn: (t: Ficha["talentos"]) => Ficha["talentos"]) =>
     salvarFicha((f) => ({ ficha: { ...f, talentos: fn([...f.talentos]) } }));
-  on("[data-talento-mais]", () =>
+
+  on("[data-condicao-remover]", (el) =>
+    salvarFicha((f) => ({ ficha: { ...f,
+      condicoes: (f.condicoes ?? []).filter(
+        (c) => c.id !== el.dataset.condicaoRemover) } })));
+  on("[data-casas-abrir]", (el) => {
+    casasAbertas.add(el.dataset.casasAbrir!);
+    redesenharFichaForcado();
+  });
+  on("[data-casas-pronto]", (el) => {
+    casasAbertas.delete(el.dataset.casasPronto!);
+    casasRascunho.delete(el.dataset.casasPronto!);
+    redesenharFichaForcado();
+  });
+  on("[data-casas-remover]", (el) => {
+    casasRascunho.delete(el.dataset.casasRemover!);
+    mutarTalentos((t) => t.map((x) => x.id === el.dataset.casasRemover
+      ? { ...x, casas: undefined } : x));
+  });
+  on("[data-talento-usar]", async (el) => {
+    (el as HTMLButtonElement).disabled = true;
+    await OBR.broadcast.sendMessage(CANAL_UI, {
+      tipo: "talento-usar", tokenId,
+      talentoId: el.dataset.talentoUsar,
+    }, { destination: "LOCAL" }).catch(() => undefined);
+  });
+  // Editar casa: dentro do teto salva; acima, rascunho vermelho
+  // sem salvar (decisão do Mestre) até voltar para dentro.
+  const editarCasa = (talentoId: string, campo: string, valor: string) => {
+    const fichaAgora = fichaDoToken(tokenDesenhado);
+    const talento = fichaAgora?.talentos.find((t) => t.id === talentoId);
+    if (!fichaAgora || !talento) return;
+    const base: CasasTalento = casasRascunho.get(talentoId)
+      ?? talento.casas ?? { ...CASAS_PADRAO, nivel: fichaAgora.nivel };
+    const novas: CasasTalento = { ...base };
+    if (campo === "nivel") novas.nivel = Number(valor) || 1;
+    else if (campo === "danoFaces") novas.danoFaces = Number(valor) || 0;
+    else if (campo === "alvos") {
+      novas.alvos = valor === "si" || valor === "aliado"
+        ? valor : Number(valor) as CasasTalento["alvos"];
+    } else if (campo === "condicaoNome") novas.condicaoNome = valor;
+    else (novas as unknown as Record<string, string>)[campo] = valor;
+    if (!podeSalvarCasas(novas)) {
+      casasRascunho.set(talentoId, novas);
+      mensagemFicha = "Acima do teto pelo N: não salvou.";
+      redesenharFichaForcado();
+      return;
+    }
+    casasRascunho.delete(talentoId);
+    mutarTalentos((t) => t.map((x) =>
+      x.id === talentoId ? { ...x, casas: novas } : x));
+  };
+  secao.querySelectorAll<HTMLSelectElement>("[data-casa]").forEach((sel) =>
+    sel.addEventListener("change", () => {
+      const [talentoId, campo] = sel.dataset.casa!.split(":");
+      editarCasa(talentoId, campo, sel.value);
+    }));
+  secao.querySelectorAll<HTMLInputElement>("[data-casa-nome]").forEach((input) =>
+    input.addEventListener("change", () =>
+      editarCasa(input.dataset.casaNome!, "condicaoNome", input.value)));
+  on("[data-talento-mais]", () => {
+    const id = novoId("talento");
+    casasAbertas.add(id); // construtor só na criação
     mutarTalentos((t) => t.length >= MAX_TALENTOS ? t
-      : [...t, { id: novoId("talento"), nome: "", texto: "" }]));
+      : [...t, { id, nome: "", texto: "" }]);
+  });
   on("[data-talento-excluir]", (el) =>
     mutarTalentos((t) => t.filter((x) => x.id !== el.dataset.talentoExcluir)));
   const moverTalento = (id: string, delta: number) => mutarTalentos((t) => {
