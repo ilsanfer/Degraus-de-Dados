@@ -70,7 +70,7 @@ import {
 import {
   camadaInicial, editorAbriu, editorFechou,
   fechamentoNativoPainelValido, painelAbriuNaFrente, painelFechou,
-  painelSilencioso, precisaLevantarPainel,
+  painelSilencioso,
   ATRASO_SINCRONIA_FECHAMENTO_PAINEL_MS, INTERVALO_SINAL_PAINEL_MS,
 } from "./camada";
 
@@ -691,18 +691,13 @@ function enfileirarUI(tarefa: () => Promise<void>): Promise<void> {
   filaUI = execucao.catch(() => undefined);
   return execucao;
 }
-let temporizadorLevantar: ReturnType<typeof setTimeout> | null = null;
-function agendarLevantarPainel(atrasoMs: number) {
-  if (temporizadorLevantar !== null) clearTimeout(temporizadorLevantar);
-  temporizadorLevantar = setTimeout(() => {
-    temporizadorLevantar = null;
-    // Levantar = abrir o painel de novo, por último e com id novo:
-    // barrinhas continuam abertas, só ficam atrás do painel.
-    enfileirarUI(async () => {
-      if (precisaLevantarPainel(camada)) await abrirPainelInterno();
-    }).catch(() => undefined);
-  }, atrasoMs);
-}
+// Sem levantamento do painel ao selecionar token (correção do
+// bug v0.14.2): reabrir o painel por último punha a camada de
+// clique-fora dele sobre o menu nativo recém-aberto do token
+// (olho/cadeado/camada/duplicar/texto/lixeira sem clique — o
+// clique caía no painel). O painel fica onde abriu; as
+// barrinhas, pequenas, ficam acima dele onde sobrepõem, e
+// clicar no token/mapa fecha o painel como nos outros plugins.
 let ultimaTransicaoPainelEm: number | null = null;
 let focoRecemLimpo: { tokenId: string; em: number } | null = null;
 
@@ -1066,11 +1061,8 @@ async function abrirEditorInterno(token: Item) {
     throw new Error("barrinhas não abriram");
   }
   camada = editorAbriu(camada);
-  // Painel aberto fica atrás das barrinhas recém-abertas: levantar
-  // assim que o editor avisar que carregou (editor-pronto, 80 ms de
-  // coalescência para as três partes) ou, se o aviso se perder, em
-  // 300 ms. Barrinhas não recolhem — só ficam atrás do painel.
-  if (precisaLevantarPainel(camada)) agendarLevantarPainel(300);
+  // Nada de levantar o painel aqui (bug v0.14.2): reabri-lo por
+  // último cobria o menu nativo do token com o clique-fora dele.
 }
 
 async function aoMudarSelecaoInterno(selecao: string[] | undefined) {
@@ -2038,10 +2030,6 @@ function resetarEstadoCena() {
     temporizadorMesa = null;
   }
   geracaoMesa += 1;
-  if (temporizadorLevantar !== null) {
-    clearTimeout(temporizadorLevantar);
-    temporizadorLevantar = null;
-  }
   camada = camadaInicial();
   // Fecha o painel (e a ação) ANTES de esquecer o id (v0.13.5):
   // zerar sem fechar deixava o popover órfão aberto no tamanho
@@ -2255,13 +2243,9 @@ OBR.onReady(() => {
     if (minhaConexaoId && evento.connectionId
         && evento.connectionId !== minhaConexaoId) return;
     const tipo = (evento.data as { tipo?: string } | null)?.tipo;
-    // Editor carregou: abrir as barrinhas pode reempilhá-las acima
-    // do painel. Avisos das três partes são coalescidos num único
-    // levantamento.
-    if (tipo === "editor-pronto") {
-      if (precisaLevantarPainel(camada)) agendarLevantarPainel(80);
-      return;
-    }
+    // Editor carregou: nada a fazer — levantar o painel aqui
+    // cobria o menu nativo do token (bug v0.14.2).
+    if (tipo === "editor-pronto") return;
     // Fechar clicando fora (v0.14.2): sinal de vida e aviso de
     // morte do painel sincronizam o estado que o host fechou
     // sem avisar o SDK. A sincronia atrasa de propósito: clique
@@ -2489,13 +2473,23 @@ OBR.onReady(() => {
           && largura > 0 && altura > 0
           && (largura !== tamanhoBandeiras.largura
             || altura !== tamanhoBandeiras.altura)) {
+        const alturaAnterior = tamanhoBandeiras.altura;
         tamanhoBandeiras = { largura, altura };
-        // Mesmo popover, âncora no centro superior: redimensionar
-        // não recarrega o contexto nem pisca as bandeiras.
-        void (async () => {
-          await OBR.popover.setWidth(POPOVER_BANDEIRAS, largura);
-          await OBR.popover.setHeight(POPOVER_BANDEIRAS, altura);
-        })().catch(() => abrirBandeiras());
+        if (altura < alturaAnterior) {
+          // Encolheu (preparo/vazio sem fileira): reabrir ancorado
+          // no limite superior. Só setHeight deixava espaço morto
+          // acima da barra de preparo, longe do topo (pedido do
+          // Mestre) — a barra nasce encostada no topo, como as
+          // bandeiras. Grupo vai na URL e recolhido na sessão.
+          void abrirBandeiras();
+        } else {
+          // Cresceu/mesma altura: mesmo popover, sem recarregar o
+          // contexto nem piscar as bandeiras.
+          void (async () => {
+            await OBR.popover.setWidth(POPOVER_BANDEIRAS, largura);
+            await OBR.popover.setHeight(POPOVER_BANDEIRAS, altura);
+          })().catch(() => abrirBandeiras());
+        }
       }
       return;
     }
@@ -2551,7 +2545,6 @@ OBR.onReady(() => {
     }
     if (tipo === "editor-redimensionou") {
       camada = editorAbriu(camada);
-      if (precisaLevantarPainel(camada)) agendarLevantarPainel(80);
       return;
     }
     enfileirarUI(async () => {

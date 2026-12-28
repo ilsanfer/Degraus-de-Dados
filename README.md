@@ -19,6 +19,19 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.14.3 — menu nativo clicável, preparo no topo, descida só com menu
+
+Correções do teste do Mestre na v0.14.2: o menu nativo do
+token (olho, cadeado, camada, duplicar, texto, lixeira) volta
+a receber clique — o painel não levanta mais por cima dele ao
+selecionar o token, e fechar clicando fora continua valendo.
+A barra de preparo (Aliados/Ameaças/Iniciar) nasce encostada
+no limite superior, sem espaço morto acima. E as bandeiras só
+descem quando a ferramenta ativa realmente abre menu no topo
+(desenho, névoa, medida e ferramenta de outro plugin);
+pointer, texto e demais nativas sem menu mantêm a roda no
+limite superior. Retorno preservado: `manifest-0.14.2.json`.
+
 ## v0.14.2 — painel fecha clicando fora, anel com divisões, roda vazia
 
 O painel do plugin agora fecha ao clicar fora dele (no mapa),

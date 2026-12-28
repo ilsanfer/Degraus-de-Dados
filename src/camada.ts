@@ -77,10 +77,17 @@ export const painelFechou = (e: EstadoCamada): EstadoCamada => ({
   painelAberto: false,
 });
 
-/** Precisa levantar o painel agora para ele ficar na frente? */
-export const precisaLevantarPainel = (e: EstadoCamada): boolean =>
-  e.painelAberto && e.editorAberto
-  && e.painelNaFrenteParaGeracao !== e.geracaoEditor;
+/**
+ * Precisa levantar o painel agora para ele ficar na frente?
+ * Nunca (correção do bug v0.14.2): desde que o painel fecha
+ * clicando fora (sem disableClickAway), reabri-lo por último ao
+ * selecionar o token punha a camada de clique-fora dele sobre o
+ * menu nativo recém-aberto do token, que parava de receber
+ * clique. O painel fica onde abriu e as barrinhas, pequenas,
+ * ficam acima dele onde sobrepõem.
+ */
+export const precisaLevantarPainel = (_e: EstadoCamada): boolean =>
+  false;
 
 /**
  * Fechar clicando fora (v0.14.2, pedido do Mestre): o painel é
@@ -90,10 +97,10 @@ export const precisaLevantarPainel = (e: EstadoCamada): boolean =>
  * onClose/isOpen), então o próprio painel avisa ao morrer
  * (pagehide) e manda sinal de vida enquanto aberto; o fundo
  * sincroniza o estado com um atraso curto. O atraso é o que
- * separa os casos: clicar num token fecha o painel no host,
- * mas as barrinhas abrem e o levantamento reabre o painel na
- * ficha daquele token antes da sincronia (instância antiga é
- * ignorada); clicar no ícone fecha no host e o alternar do
+ * separa os casos: clicar num token fecha o painel no host
+ * (sem levantamento reabrindo por cima do menu nativo — bug
+ * v0.14.2) e a sincronia só confirma o fechamento; clicar no
+ * ícone fecha no host e o alternar do
  * ícone chega com o estado ainda "aberto", fechando de vez em
  * vez de reabrir. Popup de rolagem, macros, log e bandeiras
  * seguem com disableClickAway — só o painel fecha clicando fora.

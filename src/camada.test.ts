@@ -15,18 +15,18 @@ describe("camada painel × barrinhas", () => {
     expect(precisaLevantarPainel(e)).toBe(false);
   });
 
-  it("selecionar token com painel aberto exige levantar o painel", () => {
+  it("selecionar token com painel aberto NUNCA levanta o painel (bug v0.14.2)", () => {
+    // Levantar reabria o painel por último e o clique-fora dele
+    // cobria o menu nativo do token, que não recebia clique.
     let e = painelAbriuNaFrente(camadaInicial());
     e = editorAbriu(e);
-    expect(precisaLevantarPainel(e)).toBe(true);
-    e = painelAbriuNaFrente(e); // levantamento
     expect(precisaLevantarPainel(e)).toBe(false);
   });
 
-  it("redimensionar barrinha (☰) gera nova geração e exige levantar de novo", () => {
+  it("redimensionar barrinha também não levanta o painel", () => {
     let e = painelAbriuNaFrente(editorAbriu(camadaInicial()));
     e = editorAbriu(e); // editor-redimensionou
-    expect(precisaLevantarPainel(e)).toBe(true);
+    expect(precisaLevantarPainel(e)).toBe(false);
   });
 
   it("sem painel ou sem barrinhas, nada a levantar (barrinhas não recolhem)", () => {
@@ -42,10 +42,10 @@ describe("camada painel × barrinhas", () => {
 
 
 
-  it("reabrir barrinhas depois de fechar exige novo levantamento", () => {
+  it("reabrir barrinhas depois de fechar não levanta o painel", () => {
     let e = painelAbriuNaFrente(editorAbriu(camadaInicial()));
     e = editorAbriu(editorFechou(e)); // desselecionou e selecionou outro
-    expect(precisaLevantarPainel(e)).toBe(true);
+    expect(precisaLevantarPainel(e)).toBe(false);
   });
 });
 
@@ -57,8 +57,8 @@ describe("v0.14.2: fechar o painel clicando fora", () => {
   it("aviso de morte só vale para a instância atual e aberta", () => {
     // Clicou no mapa: instância atual morre, sincroniza.
     expect(fechamentoNativoPainelValido(true, 7, 7)).toBe(true);
-    // Clicou em token/bandeira: levantamento já reabriu (8) e o
-    // aviso da instância antiga (7) não fecha o painel novo.
+    // Instância antiga (7) com painel novo aberto (8): o aviso
+    // dela não fecha o painel novo.
     expect(fechamentoNativoPainelValido(true, 7, 8)).toBe(false);
     // Ícone/popup já fecharam pelo estado: aviso não reabre nada.
     expect(fechamentoNativoPainelValido(false, 7, 7)).toBe(false);

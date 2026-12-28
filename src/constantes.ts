@@ -68,7 +68,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.14.2";
+export const VERSAO = "0.14.3";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
@@ -108,7 +108,10 @@ export const POPOVER_LOG = `${ID}/log-flutuante`;
  *  cliques do mapa. */
 export const POPOVER_BANDEIRAS = `${ID}/bandeiras-iniciativa`;
 export const LARGURA_BANDEIRAS_INICIAL = 210;
-export const ALTURA_BANDEIRAS_INICIAL = 163;
+// Nasce na altura do estado vazio/preparo (65): sem espaço
+// morto acima da barra antes do primeiro tamanho avisado;
+// com bandeiras, cresce para baixo a partir do topo.
+export const ALTURA_BANDEIRAS_INICIAL = 65;
 export const LARGURA_LOG = 204;
 export const ALTURA_LOG_FECHADO = 32;
 export const ALTURA_LOG_ABERTO = 112;

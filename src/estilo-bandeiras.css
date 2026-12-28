@@ -99,3 +99,6 @@
    junto dos controles, sem fileira própria larga. */
 .bandeiras-controles .contadores-icone { padding:2px 3px;
   font-size:9.5px; line-height:1.15; opacity:.85; cursor:help; }
+/* Preparo/vazio sem fileira: a barra é o primeiro filho e
+   encosta no limite superior, sem espaço morto acima. */
+.bandeiras-barra > .bandeiras-controles:first-child { margin-top:0; }

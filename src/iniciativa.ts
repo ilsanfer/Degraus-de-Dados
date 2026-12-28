@@ -356,27 +356,47 @@ export const ESPACO_BANDEIRAS = 10;
  *  no topo da tela, sem corte. */
 export const TOPO_BANDEIRAS = 0;
 export const MARGEM_LATERAL_BANDEIRAS = 120;
-/** Ferramenta nativa no topo (v0.14.2, pedido do Mestre): abrir
- *  uma ferramenta (desenho, névoa, medida, texto ou ferramenta
- *  de outro plugin) expande a barra de modos/ações nativa no
- *  centro superior e ela fica atrás das bandeiras, inutilizável
- *  no meio. O SDK expõe a ferramenta ativa
- *  (OBR.tool.getActiveTool/onToolChange), mas não a largura da
- *  barra nativa: a regra leve é descer a roda inteira para
- *  abaixo dela sempre que a ferramenta ativa não é a padrão
- *  (pointer — selecionar/mover, cuja barra estreita convive com
- *  as bandeiras no limite superior desde a 0.0.22) e voltar ao
- *  topo ao retornar à padrão. 64 px = barra nativa (~56 com a
- *  folga do topo) + respiro. */
+/** Ferramenta com menu no topo (v0.14.2, corrigido na v0.14.3
+ *  a pedido do Mestre): desenho, névoa e medida abrem a barra
+ *  de modos/ações no centro superior (docs do Owlbear: modos à
+ *  esquerda e ações à direita do menu do topo; desenho tem 9
+ *  modos + estilos, névoa modos + ações, medida 2 modos) e ela
+ *  fica atrás das bandeiras, inutilizável no meio — a roda
+ *  desce para abaixo dela. Nem toda ferramenta abre menu ali:
+ *  pointer (selecionar/mover, único id nativo documentado no
+ *  SDK) e texto (sem modos; o menu é o do editor, sobre o
+ *  item) mantêm as bandeiras encostadas no limite superior.
+ *  Os demais ids nativos não são documentados: a lista casa o
+ *  sufixo depois de "rodeo.owlbear.tools/" com variantes
+ *  (drawing/draw, fog, measure/ruler/measurement) e nativa
+ *  fora da lista NÃO desce. Ferramenta de outro plugin desce:
+ *  pelo SDK, modos/ações dela moram nesse mesmo menu do topo
+ *  (foi o caso da captura que originou o pedido); a ressalva
+ *  é plugin de modo único sem ação, cujo menu o host esconde
+ *  — esse desce sem precisar, até o SDK dizer a largura.
+ *  64 px = barra nativa (~56 com a folga do topo) + respiro. */
 export const FERRAMENTA_PADRAO_OWLBAR = "rodeo.owlbear.tools/pointer";
+export const PREFIXO_FERRAMENTAS_OWLBAR = "rodeo.owlbear.tools/";
+export const FERRAMENTAS_OWLBAR_COM_MENU_TOPO: ReadonlySet<string> =
+  new Set(["drawing", "draw", "fog", "measure", "ruler",
+    "measurement"]);
 export const TOPO_BANDEIRAS_FERRAMENTA_ABERTA = 64;
+export function ferramentaAbreMenuTopo(
+  ferramentaAtiva: string | null | undefined,
+): boolean {
+  if (!ferramentaAtiva) return false;
+  if (ferramentaAtiva.startsWith(PREFIXO_FERRAMENTAS_OWLBAR)) {
+    return FERRAMENTAS_OWLBAR_COM_MENU_TOPO.has(
+      ferramentaAtiva.slice(PREFIXO_FERRAMENTAS_OWLBAR.length));
+  }
+  return true;
+}
 export function topoBandeirasParaFerramenta(
   ferramentaAtiva: string | null | undefined,
 ): number {
-  return !ferramentaAtiva
-      || ferramentaAtiva === FERRAMENTA_PADRAO_OWLBAR
-    ? TOPO_BANDEIRAS
-    : TOPO_BANDEIRAS_FERRAMENTA_ABERTA;
+  return ferramentaAbreMenuTopo(ferramentaAtiva)
+    ? TOPO_BANDEIRAS_FERRAMENTA_ABERTA
+    : TOPO_BANDEIRAS;
 }
 /** Largura mínima do conteúdo: título e controles em ícones
  *  (Passar/Iniciar com texto) cabem sem corte nem rolagem. */

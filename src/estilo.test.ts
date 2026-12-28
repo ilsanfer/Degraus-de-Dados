@@ -1014,6 +1014,18 @@ describe("v0.14.2: painel fecha clicando fora; roda vazia sem mensagem", () => {
     expect(painel).toContain("pagehide");
     expect(fundo).toContain("sincronizarFechamentoNativoPainel");
   });
+  it("bug v0.14.2: painel não levanta sobre o menu nativo do token", () => {
+    expect(fundo).not.toContain("agendarLevantarPainel");
+    expect(fundo).not.toContain("precisaLevantarPainel(camada)");
+    // Fechar clicando fora continua: só o painel sem disableClickAway.
+    expect(fundo).toContain("disableClickAway: false");
+  });
+  it("preparo sem espaço morto: barra encostada no limite superior", () => {
+    expect(cssBandeiras).toContain(
+      ".bandeiras-barra > .bandeiras-controles:first-child { margin-top:0; }");
+    // Encolher (preparo/vazio) reabre ancorado no topo.
+    expect(fundo).toContain("if (altura < alturaAnterior)");
+  });
   it("estado vazio sem mensagem nem fileira: controles no topo", () => {
     expect(bandeiras).not.toContain("Ninguém aqui ainda");
     expect(bandeiras).not.toContain("bandeiras-vazio");

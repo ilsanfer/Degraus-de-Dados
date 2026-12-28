@@ -757,16 +757,25 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
       .toBe(250);
     expect(TOPO_BANDEIRAS).toBe(0);
   });
-  it("v0.14.2: ferramenta aberta desce a roda, padrão volta", () => {
-    expect(topoBandeirasParaFerramenta(FERRAMENTA_PADRAO_OWLBAR))
-      .toBe(TOPO_BANDEIRAS);
-    expect(topoBandeirasParaFerramenta(null)).toBe(TOPO_BANDEIRAS);
-    expect(topoBandeirasParaFerramenta(undefined))
-      .toBe(TOPO_BANDEIRAS);
-    for (const outra of ["rodeo.owlbear.tools/drawing",
-      "rodeo.owlbear.tools/fog", "com.outro-plugin/ferramenta"]) {
-      expect(topoBandeirasParaFerramenta(outra))
+  it("v0.14.3: só ferramenta com menu no topo desce a roda", () => {
+    // Com menu no topo (modos/ações): desenho, névoa, medida —
+    // variantes de sufixo, pois só o pointer é documentado.
+    for (const comMenu of ["rodeo.owlbear.tools/drawing",
+      "rodeo.owlbear.tools/draw", "rodeo.owlbear.tools/fog",
+      "rodeo.owlbear.tools/measure", "rodeo.owlbear.tools/ruler",
+      "rodeo.owlbear.tools/measurement",
+      // Outro plugin: modos/ações moram no mesmo menu do topo.
+      "com.outro-plugin/ferramenta"]) {
+      expect(topoBandeirasParaFerramenta(comMenu))
         .toBe(TOPO_BANDEIRAS_FERRAMENTA_ABERTA);
+    }
+    // Sem menu no topo: bandeiras encostadas no limite superior.
+    for (const semMenu of [FERRAMENTA_PADRAO_OWLBAR,
+      "rodeo.owlbear.tools/text", "rodeo.owlbear.tools/move",
+      "rodeo.owlbear.tools/select",
+      "rodeo.owlbear.tools/desconhecida", null, undefined, ""]) {
+      expect(topoBandeirasParaFerramenta(semMenu))
+        .toBe(TOPO_BANDEIRAS);
     }
     expect(TOPO_BANDEIRAS_FERRAMENTA_ABERTA).toBeGreaterThan(48);
   });
