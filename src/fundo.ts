@@ -1707,10 +1707,11 @@ async function abrirLogFlutuante() {
 let tamanhoBandeiras = {
   largura: LARGURA_BANDEIRAS_INICIAL, altura: ALTURA_BANDEIRAS_INICIAL,
 };
-/** Topo atual da roda (v0.14.2): 0 no limite superior; desce
- *  para abaixo da barra de ferramentas nativa quando uma
- *  ferramenta que não a padrão está ativa (ver
- *  topoBandeirasParaFerramenta) e volta ao retornar a ela.
+/** Topo atual da roda (v0.14.6): 0 no limite superior; desce
+ *  para abaixo do menu de ferramenta aberto no topo quando
+ *  a ferramenta ativa abre menu ali — todas da barra lateral
+ *  direita exceto Move, Pointer e Text (ver
+ *  topoBandeirasParaFerramenta) — e volta sem interface lá.
  *  Grupo escolhido no preparo vai na URL para uma eventual
  *  recarga do contexto ao reposicionar não perdê-lo. */
 let topoBandeirasAtual = TOPO_BANDEIRAS;
@@ -1737,7 +1738,7 @@ async function abrirBandeiras() {
 }
 
 /** Ferramenta ativa mudou: reposiciona a roda só se o topo
- *  muda (padrão ↔ outra), serializado para trocas rápidas não
+ *  muda (com menu ↔ sem menu), serializado para trocas rápidas não
  *  abrirem duas rodas nem deixarem a âncora velha. Popover não
  *  tem setPosition no SDK: reabrir o mesmo id com a nova
  *  âncora é o caminho (como as barrinhas reposicionam). */

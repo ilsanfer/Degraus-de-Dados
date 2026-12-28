@@ -19,6 +19,21 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.14.6 — descida da iniciativa pela tabela do Mestre
+
+Capturas do Mestre (2026-12-28) confirmaram: com exceção
+de Move, Pointer e Text, todas as outras ferramentas da
+barra lateral direita abrem menus acima. A regra inverteu:
+a roda desce para qualquer ferramenta ativa que não seja
+uma dessas três exceções (névoa, desenho, medida,
+forma/pincel e ferramenta de plugin na barra) e volta ao
+limite superior sem interface lá em cima. Os ids reais das
+nativas não são documentados (só o pointer consta no SDK),
+então a lista de sufixos chutados da v0.14.3/0.14.5 nunca
+casou com névoa/desenho reais; e a v0.14.2 descia à toa
+por incluir Move/Text. Retorno preservado:
+`manifest-0.14.5.json`.
+
 ## v0.14.5 — roda volta a encostar no topo (causa da descida)
 
 Comparando v0.14.1 × v0.14.2-4 nos builds congelados: até a

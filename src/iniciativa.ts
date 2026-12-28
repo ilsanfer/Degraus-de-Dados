@@ -366,44 +366,41 @@ export const TOPO_BANDEIRAS = 0;
  *  encostados no limite superior, sem espaço morto. */
 export const MARGEM_BANDEIRAS = 1;
 export const MARGEM_LATERAL_BANDEIRAS = 120;
-/** Ferramenta com menu no topo (v0.14.2, corrigido na v0.14.3
- *  a pedido do Mestre): desenho, névoa e medida abrem a barra
- *  de modos/ações no centro superior (docs do Owlbear: modos à
- *  esquerda e ações à direita do menu do topo; desenho tem 9
- *  modos + estilos, névoa modos + ações, medida 2 modos) e ela
- *  fica atrás das bandeiras, inutilizável no meio — a roda
- *  desce para abaixo dela. Nem toda ferramenta abre menu ali:
- *  pointer (selecionar/mover, único id nativo documentado no
- *  SDK) e texto (sem modos; o menu é o do editor, sobre o
- *  item) mantêm as bandeiras encostadas no limite superior.
- *  Os demais ids nativos não são documentados: a lista casa o
- *  sufixo depois de "rodeo.owlbear.tools/" com variantes
- *  (drawing/draw, fog, measure/ruler/measurement) e nativa
- *  fora da lista NÃO desce. Ferramenta de outro plugin também
- *  NÃO desce (v0.14.5, causa provada comparando v0.14.1 ×
- *  v0.14.2-4): até a v0.14.1 o topo era fixo em 0 e a roda
- *  encostava; a descida da v0.14.2 tratava QUALQUER ferramenta
- *  de plugin como "menu no topo" e segurava a roda 64 px
- *  abaixo mesmo sem menu nenhum ali (captura do Mestre:
- *  bandeiras ~64-71 px abaixo do limite, não os 16 da margem).
- *  O SDK não diz se há menu nem a largura dele, então só
- *  desce o que é conhecido: desenho/névoa/medida nativos.
- *  64 px = barra nativa (~56 com a folga do topo) + respiro. */
+/** Ferramenta com menu no topo (v0.14.6, tabela confirmada
+ *  pelo Mestre em capturas de 2026-12-28): com exceção de
+ *  Move, Pointer e Text, TODAS as outras ferramentas da
+ *  barra lateral direita abrem menu acima (névoa, desenho,
+ *  medida, forma/pincel e ferramenta de plugin na barra) —
+ *  a roda desce para abaixo desse menu, que ficaria atrás
+ *  das bandeiras, e volta ao limite superior quando nenhuma
+ *  interface está lá (Move/Pointer/Text ou nenhuma).
+ *  A regra é invertida de propósito: os ids reais das
+ *  ferramentas nativas não são documentados (só
+ *  rodeo.owlbear.tools/pointer consta no SDK; pesquisa em
+ *  docs e código público não revelou os demais), então a
+ *  lista de permissão por sufixo chutado da v0.14.3/0.14.5
+ *  (drawing/fog/measure) nunca casou com a névoa/desenho
+ *  reais e as bandeiras ficaram atrás do menu aberto.
+ *  Já a v0.14.2 descia para qualquer ferramenta diferente
+ *  do pointer — incluía Move e Text, que não abrem menu,
+ *  e descia à toa. Sobram só as três exceções confirmadas,
+ *  casadas por palavra inteira no id (move/movement/pan,
+ *  pointer, text, com variantes de separador), sem precisar
+ *  conhecer o id de quem abre menu. O SDK não diz se há
+ *  menu nem a largura dele. 64 px = barra nativa (~56 com
+ *  a folga do topo) + respiro. */
 export const FERRAMENTA_PADRAO_OWLBAR = "rodeo.owlbear.tools/pointer";
-export const PREFIXO_FERRAMENTAS_OWLBAR = "rodeo.owlbear.tools/";
-export const FERRAMENTAS_OWLBAR_COM_MENU_TOPO: ReadonlySet<string> =
-  new Set(["drawing", "draw", "fog", "measure", "ruler",
-    "measurement"]);
+export const FERRAMENTAS_SEM_MENU_TOPO: ReadonlySet<string> =
+  new Set(["pointer", "move", "movement", "pan", "text"]);
 export const TOPO_BANDEIRAS_FERRAMENTA_ABERTA = 64;
 export function ferramentaAbreMenuTopo(
   ferramentaAtiva: string | null | undefined,
 ): boolean {
-  if (!ferramentaAtiva
-      || !ferramentaAtiva.startsWith(PREFIXO_FERRAMENTAS_OWLBAR)) {
-    return false;
-  }
-  return FERRAMENTAS_OWLBAR_COM_MENU_TOPO.has(
-    ferramentaAtiva.slice(PREFIXO_FERRAMENTAS_OWLBAR.length));
+  if (!ferramentaAtiva) return false;
+  const palavras = ferramentaAtiva.toLowerCase()
+    .split(/[^a-z0-9]+/).filter(Boolean);
+  return !palavras.some((palavra) =>
+    FERRAMENTAS_SEM_MENU_TOPO.has(palavra));
 }
 export function topoBandeirasParaFerramenta(
   ferramentaAtiva: string | null | undefined,
