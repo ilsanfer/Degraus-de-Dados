@@ -19,6 +19,21 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.14.4 — roda inteira no limite superior
+
+Correção da captura do Mestre na v0.14.3: as bandeiras de
+preparo ainda nasciam abaixo do limite superior, com espaço
+morto acima. Causa: o popover da roda ia com
+`marginThreshold: 0`, valor falso que cai no padrão de 16 do
+host (MUI) — a interface inteira descia 16 px em qualquer
+estado. Agora a margem é 1 (mínimo respeitado) e qualquer
+mudança de altura (vazio ↔ preparo ↔ combate) reabre a roda
+ancorada no topo, em vez de só `setHeight`, que também
+deixava espaço morto ao crescer. Bandeiras, controles e
+frase encostados no limite superior; descida com ferramenta
+de menu no topo e colapsar intactos. Retorno preservado:
+`manifest-0.14.3.json`.
+
 ## v0.14.3 — menu nativo clicável, preparo no topo, descida só com menu
 
 Correções do teste do Mestre na v0.14.2: o menu nativo do

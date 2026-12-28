@@ -355,6 +355,16 @@ export const ESPACO_BANDEIRAS = 10;
  *  bandeiras exploram o limite superior: penduradas encostando
  *  no topo da tela, sem corte. */
 export const TOPO_BANDEIRAS = 0;
+/** Margem mínima do popover da roda (v0.14.4, captura do
+ *  Mestre: bandeiras de preparo abaixo do limite superior,
+ *  espaço morto acima). O popover do host segue o
+ *  marginThreshold do MUI (padrão 16: "how close the popover
+ *  is allowed to get to the document borders"); com 0, o
+ *  valor falso cai no padrão de 16 e a roda inteira nasce
+ *  16 px abaixo do topo em qualquer estado. 1 é o menor
+ *  valor que o host respeita: bandeiras, controles e frase
+ *  encostados no limite superior, sem espaço morto. */
+export const MARGEM_BANDEIRAS = 1;
 export const MARGEM_LATERAL_BANDEIRAS = 120;
 /** Ferramenta com menu no topo (v0.14.2, corrigido na v0.14.3
  *  a pedido do Mestre): desenho, névoa e medida abrem a barra

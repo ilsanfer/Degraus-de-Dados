@@ -9,6 +9,7 @@ import {
   registrarLog, registrarTesteTurno,
   estadoParticipante, focoRecenteValido, geometriaChevronIniciativa,
   grupoBandeiras, participantesBandeiras, tamanhoBarraBandeiras, TOPO_BANDEIRAS,
+  MARGEM_BANDEIRAS,
   FERRAMENTA_PADRAO_OWLBAR, TOPO_BANDEIRAS_FERRAMENTA_ABERTA,
   topoBandeirasParaFerramenta,
   iniciarCombate, indicacaoVisivel, moverParticipante, normalizarCombate,
@@ -778,6 +779,19 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
         .toBe(TOPO_BANDEIRAS);
     }
     expect(TOPO_BANDEIRAS_FERRAMENTA_ABERTA).toBeGreaterThan(48);
+  });
+  it("v0.14.4: roda inteira no limite superior, sem espaço morto", () => {
+    // marginThreshold 0 caía no padrão de 16 do host (MUI):
+    // bandeiras/controles/frase nasciam abaixo do topo em
+    // vazio, preparo e combate. 1 é o mínimo respeitado.
+    expect(TOPO_BANDEIRAS).toBe(0);
+    expect(MARGEM_BANDEIRAS).toBe(1);
+    // Altura exata por estado, sem folga acima do conteúdo:
+    // vazio só controles+frase+mensagem; com bandeiras soma
+    // a fileira, nada além.
+    expect(tamanhoBarraBandeiras(0, false, 1280).altura).toBe(65);
+    expect(tamanhoBarraBandeiras(5, false, 1280, 230, true).altura)
+      .toBe(92 + 6 + 65);
   });
   it("v0.13.4: opções na linha superior, contidas sem tocar nas bordas", () => {
     // Linha superior com ícones das opções (~340px estimados):

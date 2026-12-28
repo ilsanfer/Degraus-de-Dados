@@ -35,7 +35,7 @@ import {
   recursoCustoTeste, registrarLog, registrarTesteTurno,
   removerParticipantes,
   rotuloGrupo, selecionarAgindo, textoSeloRodada,
-  topoBandeirasParaFerramenta, TOPO_BANDEIRAS,
+  topoBandeirasParaFerramenta, TOPO_BANDEIRAS, MARGEM_BANDEIRAS,
   type Combate, type Grupo,
 } from "./iniciativa";
 import {
@@ -1730,7 +1730,9 @@ async function abrirBandeiras() {
     transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
     hidePaper: true,
     disableClickAway: true,
-    marginThreshold: 0,
+    // v0.14.4: 0 caía no padrão de 16 do host e deixava
+    // espaço morto acima da roda inteira (ver MARGEM_BANDEIRAS).
+    marginThreshold: MARGEM_BANDEIRAS,
   }).catch(() => undefined);
 }
 
@@ -2475,20 +2477,24 @@ OBR.onReady(() => {
             || altura !== tamanhoBandeiras.altura)) {
         const alturaAnterior = tamanhoBandeiras.altura;
         tamanhoBandeiras = { largura, altura };
-        if (altura < alturaAnterior) {
-          // Encolheu (preparo/vazio sem fileira): reabrir ancorado
-          // no limite superior. Só setHeight deixava espaço morto
-          // acima da barra de preparo, longe do topo (pedido do
-          // Mestre) — a barra nasce encostada no topo, como as
-          // bandeiras. Grupo vai na URL e recolhido na sessão.
-          void abrirBandeiras();
+        if (altura !== alturaAnterior) {
+          // Altura mudou (vazio ↔ preparo ↔ combate, colapsar
+          // não muda altura): reabrir ancorado no limite
+          // superior, serializado com a descida por ferramenta.
+          // Só setHeight deixava espaço morto acima da roda —
+          // encolhendo (v0.14.3) e crescendo, quando as
+          // bandeiras entram no preparo (captura do Mestre na
+          // v0.14.3). Reabrir nasce encostado no topo em
+          // qualquer estado; grupo vai na URL e recolhido na
+          // sessão, então nada se perde na recarga.
+          filaReposicionarBandeiras = filaReposicionarBandeiras
+            .then(() => abrirBandeiras())
+            .catch(() => undefined);
         } else {
-          // Cresceu/mesma altura: mesmo popover, sem recarregar o
+          // Só largura: mesmo popover, sem recarregar o
           // contexto nem piscar as bandeiras.
-          void (async () => {
-            await OBR.popover.setWidth(POPOVER_BANDEIRAS, largura);
-            await OBR.popover.setHeight(POPOVER_BANDEIRAS, altura);
-          })().catch(() => abrirBandeiras());
+          void OBR.popover.setWidth(POPOVER_BANDEIRAS, largura)
+            .catch(() => abrirBandeiras());
         }
       }
       return;
