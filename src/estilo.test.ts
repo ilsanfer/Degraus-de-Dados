@@ -728,6 +728,11 @@ describe("0.0.18: macros completos", () => {
       "+ Macro"]) {
       expect(painel).not.toContain(trecho);
     }
+    // Pronto clicável dentro do teto mesmo sem casas salvas, e
+    // Colapsar sempre disponível (bugs da captura, v0.15.2).
+    expect(painel).toContain("data-casas-fechar");
+    expect(painel).toContain(
+      '${editavel && conta.dentroDoTeto ? "" : "disabled"}>Pronto');
   });
   it("balão persiste até o × com chips clicáveis", () => {
     expect(balao).toContain("data-fechar");

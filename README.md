@@ -19,6 +19,15 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.15.2 — Pronto clicável e colapsar o construtor
+
+Talento novo sem casas salvas deixava o Pronto desabilitado
+para sempre (e sem Pronto não colapsava). Agora Pronto é
+clicável dentro do teto, salva as casas atuais e colapsa
+para o resumo; botão Colapsar fecha o construtor a qualquer
+momento. Frase/conta refletem o seletor na hora (rascunho
+até o Pronto). Retorno preservado: `manifest-0.15.1.json`.
+
 ## v0.15.1 — sem botão + Macro antigo
 
 O botão + Macro antigo saiu da ficha: criar talento é pelo

@@ -581,11 +581,23 @@ function chipsTalentoHtml(texto: string, talentoId: string) {
 /** Construtor de casas (v0.15.0): seletores na ordem da frase,
  *  N/teto/custo em linha discreta, selo só na construção.
  *  Acima do teto fica em rascunho vermelho e NÃO salva. */
+/** Casas em edição: rascunho, salvas ou padrão pré-preenchido
+ *  dos chips legados — mesma base na tela, no Pronto e ao editar,
+ *  para frase/seletores/conta nunca divergirem. */
+function casasAtuais(t: Ficha["talentos"][number], ficha: Ficha): CasasTalento {
+  return casasRascunho.get(t.id) ?? t.casas ?? {
+    ...CASAS_PADRAO, nivel: ficha.nivel,
+    atributo: macrosDoTexto(t.texto).find((m) => m.tipo === "teste")
+      ?.atributo ?? CASAS_PADRAO.atributo,
+    danoFaces: macrosDoTexto(t.texto).find((m) => m.tipo === "dano")
+      ?.faces ?? CASAS_PADRAO.danoFaces,
+  };
+}
+
 function casasTalentoHtml(
   t: Ficha["talentos"][number], ficha: Ficha, editavel: boolean,
 ) {
   const dis = editavel ? "" : "disabled";
-  const casas = casasRascunho.get(t.id) ?? t.casas;
   // Depois de feito, resumido como no cartão (Mestre): frase +
   // Usar, sem casas abertas na ficha. ⚙ reabre para ajustar.
   if (t.casas && !casasAbertas.has(t.id)) {
@@ -600,17 +612,11 @@ function casasTalentoHtml(
       </div>
     </div>`;
   }
-  if (!casas && !casasAbertas.has(t.id)) {
+  if (!casasAbertas.has(t.id)) {
     return `<div class="macro-menu"><button class="macro-mais"
       data-casas-abrir="${t.id}" ${dis}>⚙ Casas</button></div>`;
   }
-  const atual: CasasTalento = casas ?? {
-    ...CASAS_PADRAO, nivel: ficha.nivel,
-    atributo: macrosDoTexto(t.texto).find((m) => m.tipo === "teste")
-      ?.atributo ?? CASAS_PADRAO.atributo,
-    danoFaces: macrosDoTexto(t.texto).find((m) => m.tipo === "dano")
-      ?.faces ?? CASAS_PADRAO.danoFaces,
-  };
+  const atual = casasAtuais(t, ficha);
   const conta = contaCasas(atual);
   const sel = (campo: string, rotulo: string,
     opcoes: [string, string][], valor: string) =>
@@ -653,7 +659,8 @@ function casasTalentoHtml(
         ${t.casas && conta.dentroDoTeto ? "" : "disabled"}>Usar · ${
           atual.quando === "reacao" ? "1 PR" : "1 PA"} + ${conta.custo} PM</button>
       <button data-casas-pronto="${t.id}"
-        ${t.casas && conta.dentroDoTeto ? "" : "disabled"}>Pronto</button>
+        ${editavel && conta.dentroDoTeto ? "" : "disabled"}>Pronto</button>
+      <button data-casas-fechar="${t.id}">Colapsar</button>
       ${t.casas ? `<button data-casas-remover="${t.id}" ${dis}>Remover casas</button>` : ""}
     </div>
   </div>`;
@@ -1204,10 +1211,25 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     casasAbertas.add(el.dataset.casasAbrir!);
     redesenharFichaForcado();
   });
-  on("[data-casas-pronto]", (el) => {
-    casasAbertas.delete(el.dataset.casasPronto!);
-    casasRascunho.delete(el.dataset.casasPronto!);
+  on("[data-casas-fechar]", (el) => {
+    casasAbertas.delete(el.dataset.casasFechar!);
     redesenharFichaForcado();
+  });
+  on("[data-casas-pronto]", (el) => {
+    const talentoId = el.dataset.casasPronto!;
+    const fichaAgora = fichaDoToken(tokenDesenhado);
+    const talento = fichaAgora?.talentos.find((t) => t.id === talentoId);
+    if (!fichaAgora || !talento) return;
+    const atuais = casasAtuais(talento, fichaAgora);
+    if (!podeSalvarCasas(atuais)) {
+      mensagemFicha = "Acima do teto pelo N: não salvou.";
+      redesenharFichaForcado();
+      return;
+    }
+    casasAbertas.delete(talentoId);
+    casasRascunho.delete(talentoId);
+    mutarTalentos((t) => t.map((x) =>
+      x.id === talentoId ? { ...x, casas: atuais } : x));
   });
   on("[data-casas-remover]", (el) => {
     casasRascunho.delete(el.dataset.casasRemover!);
@@ -1227,8 +1249,7 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     const fichaAgora = fichaDoToken(tokenDesenhado);
     const talento = fichaAgora?.talentos.find((t) => t.id === talentoId);
     if (!fichaAgora || !talento) return;
-    const base: CasasTalento = casasRascunho.get(talentoId)
-      ?? talento.casas ?? { ...CASAS_PADRAO, nivel: fichaAgora.nivel };
+    const base = casasAtuais(talento, fichaAgora);
     const novas: CasasTalento = { ...base };
     if (campo === "nivel") novas.nivel = Number(valor) || 1;
     else if (campo === "danoFaces") novas.danoFaces = Number(valor) || 0;
@@ -1243,9 +1264,12 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
       redesenharFichaForcado();
       return;
     }
-    casasRascunho.delete(talentoId);
+    // Rascunho fica até o Pronto: frase/conta refletem o seletor
+    // na hora, sem esperar a escrita voltar da cena.
+    casasRascunho.set(talentoId, novas);
     mutarTalentos((t) => t.map((x) =>
       x.id === talentoId ? { ...x, casas: novas } : x));
+    redesenharFichaForcado();
   };
   secao.querySelectorAll<HTMLSelectElement>("[data-casa]").forEach((sel) =>
     sel.addEventListener("change", () => {

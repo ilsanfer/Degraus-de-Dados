@@ -31,6 +31,12 @@ describe("casas do talento (v0.15.0)", () => {
     expect(podeSalvarCasas(lanca)).toBe(true);
   });
 
+  it("sem condição: frase não menciona condição leve", () => {
+    const sem = { ...lanca, condicao: "sem" as const };
+    expect(fraseCasas("Lança", sem)).not.toContain("condição");
+    expect(contaCasas(sem).condicao).toBe(0);
+  });
+
   it("sem dano e sem condição custa só alcance/alvos", () => {
     const sem = { ...lanca, danoFaces: 0, condicao: "sem" as const };
     expect(contaCasas(sem).custo).toBe(0);
