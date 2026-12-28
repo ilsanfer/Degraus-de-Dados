@@ -19,6 +19,14 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.15.5 — ⚙ Macro e configuração padrão
+
+Botão ⚙ Casas virou ⚙ Macro. Configuração padrão do macro
+(captura do Mestre): própria 1 PA, curto, em si, 1 alvo,
+sem teste, sem dano, sem condição, sem efeito, 0 PM,
+instantânea — o dono da ficha muda ao construir.
+Retorno preservado: `manifest-0.15.4.json`.
+
 ## v0.15.4 — ficha do token clicado ao abrir o painel
 
 Clicar num token e abrir o menu de fichas não selecionava a

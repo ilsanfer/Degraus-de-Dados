@@ -6,9 +6,20 @@ import {
 } from "./talentos";
 import { compactarFicha, fichaDaCriacao, normalizarFicha } from "./ficha";
 
-const lanca: CasasTalento = { ...CASAS_PADRAO };
+const lanca: CasasTalento = { ...CASAS_PADRAO, alvoTipo: "ameacas",
+  atributo: "DES", danoFaces: 6, condicao: "leve",
+  duracao: "proximo-turno" };
 
 describe("casas do talento (v0.15.0)", () => {
+  it("padrão do macro é o da captura do Mestre (0 PM)", () => {
+    expect(CASAS_PADRAO).toMatchObject({ nivel: 1, quando: "propria",
+      alcance: "curto", alvoTipo: "si", alvoNumero: 1,
+      atributo: "sem-teste", danoFaces: 0, condicao: "sem",
+      efeito: "nenhum", ajustePm: 0, duracao: "instantanea" });
+    expect(contaCasas(CASAS_PADRAO)).toMatchObject(
+      { custo: 0, teto: 3, dentroDoTeto: true });
+  });
+
   it("Lança de Gelo: d6 2 + condição leve 1 = 3 PM, teto N1–4", () => {
     const conta = contaCasas(lanca);
     expect(conta).toMatchObject({ dano: 2, condicao: 1, alcance: 0,

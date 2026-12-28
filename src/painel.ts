@@ -608,13 +608,13 @@ function casasTalentoHtml(
         <button class="casas-usar" data-talento-usar="${t.id}">Usar · ${
           t.casas.quando === "reacao" ? "1 PR" : "1 PA"} + ${conta.custo} PM</button>
         <button class="iconbtn" data-casas-abrir="${t.id}" ${dis}
-          title="Ajustar casas" aria-label="Ajustar casas">⚙</button>
+          title="Ajustar macro" aria-label="Ajustar macro">⚙</button>
       </div>
     </div>`;
   }
   if (!casasAbertas.has(t.id)) {
     return `<div class="macro-menu"><button class="macro-mais"
-      data-casas-abrir="${t.id}" ${dis}>⚙ Casas</button></div>`;
+      data-casas-abrir="${t.id}" ${dis}>⚙ Macro</button></div>`;
   }
   const atual = casasAtuais(t, ficha);
   const conta = contaCasas(atual);
@@ -664,8 +664,8 @@ function casasTalentoHtml(
       <button data-casas-pronto="${t.id}"
         ${editavel && conta.dentroDoTeto ? "" : "disabled"}>Pronto</button>
       <button class="iconbtn" data-casas-fechar="${t.id}"
-        title="Colapsar casas" aria-label="Colapsar casas">⚙</button>
-      ${t.casas ? `<button data-casas-remover="${t.id}" ${dis}>Remover casas</button>` : ""}
+        title="Colapsar macro" aria-label="Colapsar macro">⚙</button>
+      ${t.casas ? `<button data-casas-remover="${t.id}" ${dis}>Remover macro</button>` : ""}
     </div>
   </div>`;
 }

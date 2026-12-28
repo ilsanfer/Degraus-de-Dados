@@ -64,10 +64,14 @@ export interface CondicaoAtiva {
   aplicadaAgindoId: string | null;
 }
 
+/** Configuração padrão do macro (captura do Mestre): própria
+ *  1 PA, curto, em si, 1 alvo, sem teste, sem dano, sem
+ *  condição, sem efeito, 0 PM, instantânea. O dono da ficha
+ *  muda ao construir o macro. */
 export const CASAS_PADRAO: CasasTalento = {
-  nivel: 1, quando: "propria", alcance: "curto", alvoTipo: "ameacas", alvoNumero: 1,
-  atributo: "DES", danoFaces: 6, condicao: "leve",
-  condicaoNome: "", gravidade: "leve", duracao: "proximo-turno", efeito: "nenhum", ajustePm: 0,
+  nivel: 1, quando: "propria", alcance: "curto", alvoTipo: "si", alvoNumero: 1,
+  atributo: "sem-teste", danoFaces: 0, condicao: "sem",
+  condicaoNome: "", gravidade: "leve", duracao: "instantanea", efeito: "nenhum", ajustePm: 0,
   segundaParte: "nenhuma", segundaParteTexto: "",
 };
 
