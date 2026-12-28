@@ -61,7 +61,8 @@ import {
 } from "./macros";
 import {
   compactarFicha, detectarCopiasFicha, fichasPrecisamTratarCopias,
-  normalizarFicha, novoId, podeAcessarFicha, tipoFichaCru, type Ficha,
+  normalizarFicha, novoId, podeAcessarFicha, tipoFichaCru,
+  tokenFichaSeguindoSelecao, type Ficha,
 } from "./ficha";
 import {
   planejarReconciliacaoLocal, podeApagarIndicadorAntigo,
@@ -832,6 +833,9 @@ let larguraPainelAtual = LARGURA_PAINEL_FICHA;
 /** Guia/token atuais do painel: levantar camada e reabrir preservam. */
 let painelGuiaAtual: "ficha" | "bastidores" | "dados" = "ficha";
 let painelTokenFicha: string | null = null;
+/** Quando a seleção fixou a ficha (v0.15.4): aviso de altura
+ *  gerado antes do clique, chegando depois, não sobrescreve. */
+let fichaSelecaoEm = 0;
 /** Fechar clicando fora (v0.14.2): o host fecha o popover sem
  *  avisar o SDK; o painel avisa ao morrer e manda sinal de vida
  *  (ver camada.ts). Estes são a abertura/sinal da instância
@@ -894,12 +898,45 @@ function abrirPainelInterno(
   return enfileirarPainel(() => abrirPainelSerializado(destino));
 }
 
+/**
+ * Ficha do token clicado (v0.15.4): selecionar UM token
+ * acessível grava a ficha dele como a do painel NA HORA, no
+ * fundo. Era o elo que faltava desde o fechar clicando fora
+ * (v0.14.2): clicar no token fecha o painel, e abrir pelo
+ * ícone desseleciona no Owlbear — o painel reabria com a
+ * ficha antiga guardada, não a do token clicado, e quem
+ * administra muitas fichas tinha de trocar na mão. Grupo,
+ * vazio e token sem acesso mantêm a última (jogador nunca
+ * ganha ficha alheia ao selecionar).
+ */
+async function registrarFichaDaSelecao(selecao: string[] | undefined) {
+  if (selecao?.length !== 1 || painelTokenFicha === selecao[0]) return;
+  if (!(await OBR.scene.isReady().catch(() => false))) return;
+  const [token] = await OBR.scene.items.getItems<Item>(selecao)
+    .catch(() => [] as Item[]);
+  if (!token || token.layer !== "CHARACTER") return;
+  const quem = await quemAtual();
+  const acessivel = podeAcessarFicha(
+    token, donoIdDoToken(token), quem, fichaDoToken(token)?.tipo ?? null);
+  const antes = painelTokenFicha;
+  painelTokenFicha = tokenFichaSeguindoSelecao(painelTokenFicha, selecao, [
+    ...(painelTokenFicha ? [painelTokenFicha] : []),
+    ...(acessivel ? [token.id] : []),
+  ]);
+  if (painelTokenFicha !== antes) fichaSelecaoEm = Date.now();
+}
+
 async function abrirPainelSerializado(
   destino?: { guia: "ficha" | "bastidores" | "dados"; token?: string },
 ) {
   if (destino) {
     painelGuiaAtual = destino.guia;
     if (destino.token !== undefined) painelTokenFicha = destino.token;
+  } else {
+    // Token ainda selecionado ao abrir (sem clique-fora no
+    // caminho): a ficha dele entra já na abertura.
+    await registrarFichaDaSelecao(
+      await OBR.player.getSelection().catch(() => undefined));
   }
   const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
   sequenciaPainel += 1;
@@ -1085,6 +1122,10 @@ async function aoMudarSelecaoInterno(selecao: string[] | undefined) {
   // (v0.11.3) — iniciar muda a indicação e a sincronia roda.
   // A deduplicação daqui vale só para não reabrir as barrinhas.
   await sincronizarFocoIniciativa(selecao);
+  // Antes da deduplicação das barrinhas: clicar no token já
+  // fixa a ficha dele para o painel, mesmo que o clique feche
+  // o painel (clique-fora) e a abertura desselecione (v0.15.4).
+  await registrarFichaDaSelecao(selecao);
   const chave = (selecao ?? []).join(",");
   if (chave === ultimaSelecao) return;
   // Dedup só APÓS o sucesso (revisão P1 23): falha no meio não
@@ -2876,7 +2917,8 @@ OBR.onReady(() => {
             || dados?.guia === "bastidores" || dados?.guia === "dados") {
           painelGuiaAtual = dados.guia;
         }
-        if (typeof dados?.token === "string" || dados?.token === null) {
+        if ((typeof dados?.token === "string" || dados?.token === null)
+            && Date.now() - fichaSelecaoEm >= 500) {
           painelTokenFicha = dados.token;
         }
         const larguraDesejada = painelGuiaAtual === "dados"

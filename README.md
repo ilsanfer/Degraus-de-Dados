@@ -19,6 +19,20 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.15.4 — ficha do token clicado ao abrir o painel
+
+Clicar num token e abrir o menu de fichas não selecionava a
+ficha dele: desde o fechar clicando fora (v0.14.2), o clique
+no token fecha o painel e abrir pelo ícone desseleciona no
+Owlbear, então o painel reabria com a ficha antiga guardada.
+Agora a seleção de um token acessível grava a ficha dele no
+fundo na hora (e a abertura confere a seleção vigente);
+grupo/vazio mantém a última e jogador não ganha ficha alheia.
+Menu de segunda parte removido por enquanto (deveria ser
+outro menu de macro, não caixa de texto; legado normaliza
+para nenhuma, sem custo/frase/log).
+Retorno preservado: `manifest-0.15.3.json`.
+
 ## v0.15.3 — custo de PM recalcula ao mexer nas casas
 
 O custo ficava fixado em 3 PM: o SELECT recém-mexido está

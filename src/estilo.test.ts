@@ -606,6 +606,17 @@ describe("0.0.10: log afastado, sem botão Teste, teste consome PA", () => {
 describe("0.0.12: ficha segue seleção; fora do turno PR depois PA", () => {
   it("painel troca a ficha pelo token selecionado, grupo mantém", () => {
     expect(painel).toContain("tokenFichaSeguindoSelecao(");
+    // v0.15.4: fundo grava a ficha do token clicado na seleção
+    // (clique-fora fecha o painel e abrir desseleciona; sem isso
+    // reabria a ficha antiga). Só acessível; grupo/vazio mantém.
+    expect(fundo).toContain("registrarFichaDaSelecao(selecao)");
+    expect(fundo).toContain("await registrarFichaDaSelecao(\n      await OBR.player.getSelection()");
+    expect(fundo).toContain("podeAcessarFicha(\n    token, donoIdDoToken(token), quem, fichaDoToken(token)?.tipo ?? null)");
+    // Botões das casas discretos (v0.15.4), tamanho de controle.
+    expect(css).toMatch(/\.casas-acoes button \{[^}]*min-height:26px; padding:2px 6px; font-size:11px;/);
+    // Engrenagem abre/fecha as casas (identidade visual).
+    expect(painel).toContain('data-casas-fechar="${t.id}"\n        title="Colapsar casas" aria-label="Colapsar casas">⚙</button>');
+    expect(painel).not.toContain(">Colapsar</button>");
     expect(painel).toContain("par: recursosDoToken(tokenDesenhado)?.par ?? 0");
   });
   it("fundo decide o recurso pelo combate ao abrir e ao registrar", () => {
@@ -733,6 +744,15 @@ describe("0.0.18: macros completos", () => {
     expect(painel).toContain("data-casas-fechar");
     expect(painel).toContain(
       '${editavel && conta.dentroDoTeto ? "" : "disabled"}>Pronto');
+  });
+  it("editar casa recalcula na hora: redesenha ignorando o foco do SELECT (v0.15.3)", () => {
+    // Custo fixado em 3 PM: o SELECT focado bloqueava o
+    // redesenho comum e custo/frase/teto nunca atualizavam.
+    const inicio = painel.indexOf("const editarCasa");
+    const bloco = painel.slice(inicio,
+      painel.indexOf("[data-casa]", inicio));
+    expect(bloco.match(/redesenharFichaForcado\(true\)/g)).toHaveLength(2);
+    expect(bloco).not.toContain("redesenharFichaForcado();");
   });
   it("balão persiste até o × com chips clicáveis", () => {
     expect(balao).toContain("data-fechar");

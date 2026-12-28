@@ -644,13 +644,7 @@ function casasTalentoHtml(
       ${sel("efeito", "efeito", [["nenhum", "sem efeito"], ["vantagem", "vantagem"], ["desvantagem", "desvantagem"]], atual.efeito)}
       ${sel("ajustePm", "PM", Array.from({ length: 11 }, (_, i) => { const v = i - 5; return [String(v), v === 0 ? "0 PM" : `${v > 0 ? "+" : "−"}${Math.abs(v)} PM`] as [string, string]; }), String(atual.ajustePm))}
       ${sel("duracao", "duração", [["instantanea", "instantânea"], ["proximo-turno", "início do próximo turno"], ["sustentado", "sustentado"]], atual.duracao)}
-      ${sel("segundaParte", "segunda parte", [["nenhuma", "nenhuma"], ["secundaria", "secundária (sempre)"], ["condicional", "condicional (+1 PM)"], ["atenuante", "atenuante/risco"]], atual.segundaParte)}
     </div>
-    ${atual.segundaParte !== "nenhuma" ? `<div class="casas-grade">
-      <label class="casa-campo">Efeito secundário<input
-        data-casa-segunda="${t.id}" maxlength="${MAX_TEXTO_CURTO}"
-        placeholder="ex.: empurra 1 quadrado" value="${escapar(atual.segundaParteTexto)}" ${dis} /></label>
-    </div>` : ""}
     ${atual.condicao === "personalizada" ? `<div class="casas-grade">
       <label class="casa-campo">Nome da condição<input
         data-casa-nome="${t.id}" maxlength="${MAX_TEXTO_CURTO}"
@@ -659,7 +653,7 @@ function casasTalentoHtml(
     </div>` : ""}
     <p class="casas-frase">${escapar(fraseCasas(t.nome, atual))}</p>
     <p class="casas-conta">Conta aberta: dano ${conta.dano} + condição ${conta.condicao}
-      + alcance ${conta.alcance} + alvos extras ${conta.alvos} + efeito ${conta.efeito} + segunda parte ${conta.segundaParte} ${conta.ajuste >= 0 ? "+" : "−"} PM ${Math.abs(conta.ajuste)} = <b>${conta.custo} PM</b>
+      + alcance ${conta.alcance} + alvos extras ${conta.alvos} + efeito ${conta.efeito} ${conta.ajuste >= 0 ? "+" : "−"} PM ${Math.abs(conta.ajuste)} = <b>${conta.custo} PM</b>
       · teto ${faixaDoNivel(atual.nivel)}: ${conta.teto} PM
       <span class="selo-teto ${conta.dentroDoTeto ? "ok" : "acima"}">${
         conta.dentroDoTeto ? "✓ dentro do teto" : "⚠ acima do teto"}</span></p>
@@ -669,7 +663,8 @@ function casasTalentoHtml(
           atual.quando === "reacao" ? "1 PR" : "1 PA"} + ${conta.custo} PM</button>
       <button data-casas-pronto="${t.id}"
         ${editavel && conta.dentroDoTeto ? "" : "disabled"}>Pronto</button>
-      <button data-casas-fechar="${t.id}">Colapsar</button>
+      <button class="iconbtn" data-casas-fechar="${t.id}"
+        title="Colapsar casas" aria-label="Colapsar casas">⚙</button>
       ${t.casas ? `<button data-casas-remover="${t.id}" ${dis}>Remover casas</button>` : ""}
     </div>
   </div>`;
@@ -1295,9 +1290,6 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
   secao.querySelectorAll<HTMLInputElement>("[data-casa-nome]").forEach((input) =>
     input.addEventListener("change", () =>
       editarCasa(input.dataset.casaNome!, "condicaoNome", input.value)));
-  secao.querySelectorAll<HTMLInputElement>("[data-casa-segunda]").forEach((input) =>
-    input.addEventListener("change", () =>
-      editarCasa(input.dataset.casaSegunda!, "segundaParteTexto", input.value)));
   on("[data-talento-mais]", () => {
     const id = novoId("talento");
     casasAbertas.add(id); // construtor só na criação

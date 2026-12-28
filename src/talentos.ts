@@ -109,9 +109,10 @@ export function normalizarCasas(bruto: unknown): CasasTalento | null {
   const efeito: EfeitoTalento =
     c.efeito === "vantagem" || c.efeito === "desvantagem"
       ? c.efeito : "nenhum";
-  const segundaParte: SegundaParteTalento =
-    ["secundaria", "condicional", "atenuante"]
-      .includes(c.segundaParte ?? "") ? c.segundaParte! : "nenhuma";
+  // Segunda parte removida por enquanto (Mestre, v0.15.4):
+  // deveria ser outro menu de macro, não caixa de texto.
+  // Legado normaliza para nenhuma — sem custo, frase ou log.
+  const segundaParte: SegundaParteTalento = "nenhuma";
   return {
     nivel: inteiro(c.nivel, 1, 1, 12),
     quando, alcance, alvoTipo, alvoNumero, atributo, danoFaces, condicao,
@@ -120,8 +121,7 @@ export function normalizarCasas(bruto: unknown): CasasTalento | null {
     gravidade, duracao, efeito,
     ajustePm: inteiro(c.ajustePm, 0, -5, 5),
     segundaParte,
-    segundaParteTexto: typeof c.segundaParteTexto === "string"
-      ? c.segundaParteTexto.slice(0, 200) : "",
+    segundaParteTexto: "",
   };
 }
 

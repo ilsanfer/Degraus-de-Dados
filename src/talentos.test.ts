@@ -96,33 +96,16 @@ describe("casas do talento (v0.15.0)", () => {
       .toBe("nenhum");
   });
 
-  it("segunda parte: secundária conta efeito, condicional +1, atenuante 0", () => {
-    // Lança já tem dano+condição (2 efeitos): secundária é o 3º -> +2.
+  it("segunda parte removida por enquanto: legado vira nenhuma", () => {
+    // Mestre (v0.15.4): deveria ser outro menu de macro, não
+    // caixa de texto — menu fora, sem custo/frase da segunda parte.
     const sec = { ...lanca, nivel: 9, segundaParte: "secundaria" as const,
       segundaParteTexto: "empurra 1 quadrado" };
-    expect(contaCasas(sec).segundaParte).toBe(2);
-    expect(contaCasas(sec).custo).toBe(5);
-    expect(fraseCasas("Lança", sec)).toContain("; e empurra 1 quadrado.");
-    // Só dano antes: secundária é o 2º efeito -> +1.
-    const dois = { ...lanca, condicao: "sem" as const,
-      segundaParte: "secundaria" as const, segundaParteTexto: "marca" };
-    expect(contaCasas(dois).segundaParte).toBe(1);
-    const cond = { ...lanca, nivel: 5, segundaParte: "condicional" as const,
-      segundaParteTexto: "cai" };
-    expect(contaCasas(cond).segundaParte).toBe(1);
-    expect(fraseCasas("Lança", cond)).toContain("se a condição se cumprir, cai");
-    const aten = { ...lanca, segundaParte: "atenuante" as const,
-      segundaParteTexto: "fica exposto" };
-    expect(contaCasas(aten).segundaParte).toBe(0);
-    expect(contaCasas(aten).custo).toBe(3);
-    expect(fraseCasas("Lança", aten)).toContain("quem usa paga o risco");
-    // Acima do teto não salva; normaliza legado/inválido.
-    expect(podeSalvarCasas({ ...lanca, segundaParte: "condicional" })).toBe(false);
-    expect(normalizarCasas(lanca)?.segundaParte).toBe("nenhuma");
-    expect(normalizarCasas({ ...sec, segundaParte: "x" })?.segundaParte)
-      .toBe("nenhuma");
-    expect(normalizarCasas(sec)?.segundaParteTexto)
-      .toBe("empurra 1 quadrado");
+    const norm = normalizarCasas(sec)!;
+    expect(norm.segundaParte).toBe("nenhuma");
+    expect(norm.segundaParteTexto).toBe("");
+    expect(contaCasas(norm).segundaParte).toBe(0);
+    expect(fraseCasas("Lança", norm)).not.toContain("empurra");
   });
 
   it("duração instantânea e início do próximo turno na frase", () => {

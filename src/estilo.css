@@ -292,10 +292,13 @@ textarea.ficha-campo.notas { min-height:56px; }
 .selo-teto.acima { color:#ff8a80; font-weight:800; }
 .casas-frase { font-size:12px; margin:8px 0 0; }
 .casas-conta { font-size:11px; margin:4px 0 0; opacity:.9; }
-.casas-acoes { display:flex; gap:6px; margin-top:8px; }
+.casas-acoes { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+/* Discreto na linguagem do plugin (v0.15.4): mesmo tamanho
+   dos controles do painel, sem botão gigante. */
 .casas-acoes button { background:#2c303c; color:#eee;
-  border:1px solid rgba(255,255,255,.25); border-radius:9px;
-  padding:7px 10px; font-weight:800; cursor:pointer; }
+  border:1px solid rgba(255,255,255,.25); border-radius:8px;
+  min-height:26px; padding:2px 6px; font-size:11px;
+  font-weight:700; line-height:1.15; cursor:pointer; }
 .casas-acoes .casas-usar { background:#ffd95e; color:#222; }
 .casas-acoes button:disabled { opacity:.45; cursor:default; }
 .chip-condicao { background:#4a3566; color:#fff; }
