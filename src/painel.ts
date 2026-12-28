@@ -14,7 +14,8 @@ import {
   type Recursos, type Recurso,
 } from "./recursos";
 import {
-  filtrarBiblioteca, gravarBibliotecaLocal, lerArquivoBiblioteca,
+  filtrarBiblioteca, gradeParaCenaAtual, gravarBibliotecaLocal,
+  lerArquivoBiblioteca,
   lerBibliotecaLocal, mesclarBiblioteca, normalizarEntrada,
   podeVerEntrada, prepararInvocacao, salvarEntrada,
   serializarBiblioteca,
@@ -1448,14 +1449,18 @@ function itemDaEntrada(
   visivel: boolean,
   posicao: { x: number; y: number },
 ): Item {
+  // Sem grade da origem: pegada em meias células e encaixe no
+  // centro, para mover pela grade da cena atual (v0.14.7).
+  const { grade, escala } = gradeParaCenaAtual(
+    entrada, IMAGEM_PADRAO_BIBLIOTECA);
   const construtor = buildImage(
     entrada.imagem ?? IMAGEM_PADRAO_BIBLIOTECA,
-    entrada.grade ?? { dpi: 200, offset: { x: 0, y: 0 } },
+    grade,
   )
     .name(nome)
     .layer("CHARACTER")
     .position(posicao)
-    .scale(entrada.escala)
+    .scale(escala)
     .rotation(entrada.rotacao)
     .visible(visivel);
   const item = construtor.build();
@@ -1841,8 +1846,11 @@ function ligarBiblioteca(
       const [largura, altura] = await Promise.all([
         OBR.viewport.getWidth(), OBR.viewport.getHeight(),
       ]);
-      const centro = await OBR.viewport.inverseTransformPoint(
+      const centroBruto = await OBR.viewport.inverseTransformPoint(
         { x: largura / 2, y: altura / 2 });
+      // Nasce encaixado na grade da cena atual (quadrada ou hex).
+      const centro = await OBR.scene.grid
+        .snapPosition(centroBruto).catch(() => centroBruto);
       const item = itemDaEntrada(entrada, invocacao.nome,
         invocacao.ficha, invocacao.recursos, invocacao.visivel, centro);
       await OBR.scene.items.addItems([item]);

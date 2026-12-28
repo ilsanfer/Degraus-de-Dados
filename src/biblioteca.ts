@@ -275,6 +275,48 @@ export function prepararInvocacao(
   };
 }
 
+/**
+ * Grade/escala para invocar na cena ATUAL (v0.14.7).
+ *
+ * Pesquisa (docs Owlbear): o tipo de grade (quadrado/hex) é da
+ * cena (`OBR.scene.grid`), mas o item carrega `grid.dpi` (tamanho
+ * de uma célula na imagem) e `grid.offset` (ponto de encaixe/
+ * centro de rotação). Token salvo numa cena em hexágonos guarda
+ * dpi/offset/escala ajustados ao hexágono: a pegada em células
+ * sai fracionária (ex.: 1 × 1,15) e o ponto de encaixe fora do
+ * centro — invocado numa cena em quadrados, o encaixe do
+ * movimento segue essa geometria da origem, não a da cena.
+ *
+ * Correção na invocação (vale também para entradas já salvas):
+ * pegada arredondada para meias células inteiras (1, 2, 0,5,
+ * 1×2…), dpi recalculado dela e ponto de encaixe no centro da
+ * imagem. O token passa a encaixar/mover pela grade da cena
+ * atual, seja ela quadrada ou hexagonal.
+ */
+export function gradeParaCenaAtual(
+  entrada: Pick<EntradaBiblioteca, "imagem" | "grade" | "escala">,
+  imagemPadrao: ImagemModelo,
+): { grade: GradeModelo; escala: { x: number; y: number } } {
+  const imagem = entrada.imagem ?? imagemPadrao;
+  const dpiOrigem = entrada.grade?.dpi ?? imagem.width;
+  // Inteiro (1, 2, 3…); meia célula só quando é mesmo meia
+  // (0,5 miúdo, 1,5) — fração de hexágono (1,15; 2,31) vira inteiro.
+  const meiaCelula = (celulas: number) => {
+    const meia = Math.round(celulas * 2) / 2;
+    return Math.max(0.5,
+      Math.abs(celulas - meia) <= 0.1 ? meia : Math.round(celulas));
+  };
+  const celulasX = meiaCelula(
+    (imagem.width / dpiOrigem) * entrada.escala.x);
+  const celulasY = meiaCelula(
+    (imagem.height / dpiOrigem) * entrada.escala.y);
+  const dpi = imagem.width / celulasX;
+  return {
+    grade: { dpi, offset: { x: imagem.width / 2, y: imagem.height / 2 } },
+    escala: { x: 1, y: (celulasY * dpi) / imagem.height },
+  };
+}
+
 /* ---- Aparelho (localStorage) ---- */
 
 export interface ArmazenamentoBiblioteca {

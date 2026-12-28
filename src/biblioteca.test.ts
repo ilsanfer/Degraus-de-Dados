@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  filtrarBiblioteca, gravarBibliotecaLocal, lerArquivoBiblioteca,
+  filtrarBiblioteca, gradeParaCenaAtual, gravarBibliotecaLocal,
+  lerArquivoBiblioteca,
   lerBibliotecaLocal, mesclarBiblioteca, normalizarEntrada,
   podeVerEntrada, prepararInvocacao, salvarEntrada,
   serializarBiblioteca, type EntradaBiblioteca,
@@ -113,5 +114,33 @@ describe("biblioteca de fichas (v0.14.0)", () => {
     expect(normalizarEntrada({
       ...entrada("Y"), imagem: { url: "javascript:alert(1)" },
     })?.imagem).toBeNull();
+  });
+
+  it("v0.14.7: invocar não carrega a grade da cena de origem", () => {
+    const padrao = { url: "https://exemplo.test/i.png",
+      mime: "image/png", width: 200, height: 200 };
+    // Salvo em hexágonos: pegada fracionária e encaixe fora do
+    // centro. Na cena atual vira 1×1 célula, encaixe no centro.
+    const hex = { ...entrada("Goblin"),
+      grade: { dpi: 200, offset: { x: 100, y: 86 } },
+      escala: { x: 1, y: 1.1547 } };
+    const atual = gradeParaCenaAtual(hex, padrao);
+    expect(atual.grade).toEqual(
+      { dpi: 200, offset: { x: 100, y: 100 } });
+    expect(atual.escala).toEqual({ x: 1, y: 1 });
+    // Grande 2×2 salvo em hex continua 2×2; miúdo 0,5 e 1×2 idem.
+    const grande = gradeParaCenaAtual({ ...hex,
+      escala: { x: 2, y: 2.3094 } }, padrao);
+    expect(grande.grade.dpi).toBe(100);
+    expect(grande.escala).toEqual({ x: 1, y: 1 });
+    const miudo = gradeParaCenaAtual({ ...hex,
+      grade: { dpi: 200, offset: { x: 0, y: 0 } },
+      escala: { x: 0.5, y: 0.5 } }, padrao);
+    expect(miudo.grade.dpi).toBe(400);
+    const montaria = gradeParaCenaAtual({ ...hex,
+      imagem: { ...padrao, height: 400 },
+      escala: { x: 1, y: 1 } }, padrao);
+    expect(montaria.grade.offset).toEqual({ x: 100, y: 200 });
+    expect(montaria.escala).toEqual({ x: 1, y: 1 });
   });
 });

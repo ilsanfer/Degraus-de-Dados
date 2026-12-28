@@ -19,6 +19,18 @@ itens/riquezas, exaustão e subida de N. Fôlego de combate, botão Preparar, re
 editáveis na iniciativa, ocultos/ameaças protegidos para jogadores
 e painel compacto semitransparente na frente das barrinhas.
 
+## v0.14.7 — biblioteca sem grade da origem
+
+Token salvo em cena de hexágonos e invocado em cena de
+quadrados movia como hexágono: a entrada guardava dpi/offset/
+escala da origem (pegada fracionária, encaixe fora do centro).
+Pesquisa nas docs: tipo de grade é da cena; dpi/offset são do
+item. Invocar agora normaliza (vale para entradas já salvas):
+pegada em meias células inteiras, encaixe no centro da imagem
+e posição inicial encaixada na grade da cena atual — o token
+move pela cena onde está. Retorno preservado:
+`manifest-0.14.6.json`.
+
 ## v0.14.6 — descida da iniciativa pela tabela do Mestre
 
 Capturas do Mestre (2026-12-28) confirmaram: com exceção
