@@ -106,6 +106,31 @@ export const precisaLevantarPainel = (_e: EstadoCamada): boolean =>
  * seguem com disableClickAway — só o painel fecha clicando fora.
  */
 export const ATRASO_SINCRONIA_FECHAMENTO_PAINEL_MS = 500;
+/** Janela em que o fechamento nativo e o clique no ícone são o
+ *  MESMO clique (fechar pelo ícone): fora dela, clicar abre. */
+export const JANELA_CLIQUE_FECHAR_PAINEL_MS = 350;
+/** Sinal de vida mais velho que isto = painel já morreu no host
+ *  (pagehide perdido): o clique no ícone abre, não "fecha" um
+ *  painel fantasma — era o clique duplo para abrir (Mestre). */
+export const LIMITE_SINAL_PARA_ABRIR_MS = 1800;
+
+export function decidirCliqueIconePainel(
+  painelAberto: boolean,
+  ultimoSinalEm: number | null,
+  fechamentoNativoEm: number | null,
+  agora: number,
+): "abrir" | "fechar" {
+  if (painelAberto) {
+    const sinalVelho = ultimoSinalEm !== null
+      && agora - ultimoSinalEm > LIMITE_SINAL_PARA_ABRIR_MS;
+    return sinalVelho ? "abrir" : "fechar";
+  }
+  if (fechamentoNativoEm !== null
+      && agora - fechamentoNativoEm <= JANELA_CLIQUE_FECHAR_PAINEL_MS) {
+    return "fechar";
+  }
+  return "abrir";
+}
 export const INTERVALO_SINAL_PAINEL_MS = 1000;
 /** Sem sinal por mais que isto, o painel morreu sem avisar. */
 export const LIMITE_SILENCIO_PAINEL_MS = 3000;

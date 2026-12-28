@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LARGURA_PAINEL, VERSAO } from "./constantes";
+import { LARGURA_PAINEL_FICHA, VERSAO } from "./constantes";
 
 // Cache/versionamento: manifest, package e URLs ?v= precisam andar juntos,
 // senão o Owlbear serve bundle velho (bug já visto). Este teste trava isso.
@@ -12,7 +12,8 @@ describe("versão única em todos os lugares", () => {
     expect(pkg.version).toBe(VERSAO);
     expect(manifest.background_url).toContain(`?v=${VERSAO}`);
     expect(manifest.action.popover).toContain(`?v=${VERSAO}`);
-    expect(manifest.action.width).toBe(LARGURA_PAINEL);
+    // Ação nasce no tamanho do painel: sem flash de menu menor.
+    expect(manifest.action.width).toBe(LARGURA_PAINEL_FICHA);
     expect(manifest.action.height).toBeLessThan(600);
     // Identidade principal: nada de "(proto rolador)" na v0.13.0.
     expect(manifest.name).toBe("Degraus de Dados");

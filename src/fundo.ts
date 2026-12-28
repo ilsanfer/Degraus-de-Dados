@@ -77,9 +77,10 @@ import {
 } from "./talentos";
 import {
   camadaInicial, editorAbriu, editorFechou,
-  fechamentoNativoPainelValido, painelAbriuNaFrente, painelFechou,
+  decidirCliqueIconePainel, fechamentoNativoPainelValido,
+  painelAbriuNaFrente, painelFechou,
   painelSilencioso,
-  ATRASO_SINCRONIA_FECHAMENTO_PAINEL_MS, INTERVALO_SINAL_PAINEL_MS,
+  INTERVALO_SINAL_PAINEL_MS,
 } from "./camada";
 
 const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: number) => {
@@ -848,6 +849,7 @@ let fichaSelecaoEm = 0;
  *  aberto. */
 let aberturaPainelEm: number | null = null;
 let ultimoSinalPainelEm: number | null = null;
+let fechamentoNativoPainelEm: number | null = null;
 let verificadorSilencioPainel: ReturnType<typeof setTimeout> | null = null;
 
 function pararVerificadorSilencioPainel() {
@@ -870,6 +872,7 @@ function sincronizarFechamentoNativoPainel(instancia: number) {
       camada.painelAberto, instancia, sequenciaPainel)) return;
     camada = painelFechou(camada);
     ultimaTransicaoPainelEm = Date.now();
+    fechamentoNativoPainelEm = Date.now();
     idsPainelAbertos.clear();
     idPainelAtual = null;
     aberturaPainelEm = null;
@@ -995,6 +998,7 @@ async function abrirPainelSerializado(
 function fecharPainelInterno(): Promise<void> {
   return enfileirarPainel(async () => {
     camada = painelFechou(camada);
+    fechamentoNativoPainelEm = null;
     ultimaTransicaoPainelEm = Date.now();
     const ids = [...idsPainelAbertos];
     if (idPainelAtual && !ids.includes(idPainelAtual)) ids.push(idPainelAtual);
@@ -3240,7 +3244,14 @@ OBR.onReady(() => {
     // abertura de barrinhas já enfileirada — painel na frente.
     enfileirarUI(async () => {
       await OBR.action.close().catch(() => undefined);
-      if (camada.painelAberto) await fecharPainelInterno();
+      // Clique duplo para abrir (Mestre): estado "aberto"
+      // fantasma (host fechou, aviso/sinal atrasados) comia o
+      // 1º clique. Decisão por frescor do sinal e pela janela
+      // do fechamento nativo do mesmo clique (camada.ts).
+      const decisao = decidirCliqueIconePainel(
+        camada.painelAberto, ultimoSinalPainelEm,
+        fechamentoNativoPainelEm, Date.now());
+      if (decisao === "fechar") await fecharPainelInterno();
       else { await abrirPainelInterno(); await aoMudarPainel(true); }
     }).catch(() => undefined);
   });
@@ -3271,9 +3282,7 @@ OBR.onReady(() => {
       const instancia = Number(
         (evento.data as { instancia?: unknown } | null)?.instancia);
       if (Number.isFinite(instancia)) {
-        setTimeout(() => {
-          void sincronizarFechamentoNativoPainel(instancia);
-        }, ATRASO_SINCRONIA_FECHAMENTO_PAINEL_MS);
+        void sincronizarFechamentoNativoPainel(instancia);
       }
       return;
     }

@@ -50,6 +50,7 @@ describe("camada painel × barrinhas", () => {
 });
 
 import {
+  decidirCliqueIconePainel,
   fechamentoNativoPainelValido, painelSilencioso,
   CARENCIA_SINAL_PAINEL_MS, LIMITE_SILENCIO_PAINEL_MS,
 } from "./camada";
@@ -76,5 +77,24 @@ describe("v0.14.2: fechar o painel clicando fora", () => {
     expect(painelSilencioso(abertura, 20_000,
       20_000 + LIMITE_SILENCIO_PAINEL_MS + 1)).toBe(true);
     expect(painelSilencioso(null, null, 99_000)).toBe(false);
+  });
+});
+
+describe("v0.16.1: clique no ícone sem clique duplo", () => {
+  it("painel aberto com sinal fresco: clique fecha", () => {
+    expect(decidirCliqueIconePainel(true, 10_000, null, 10_500))
+      .toBe("fechar");
+  });
+  it("aberto fantasma (sinal velho): clique abre de primeira", () => {
+    expect(decidirCliqueIconePainel(true, 10_000, null, 12_000))
+      .toBe("abrir");
+  });
+  it("fechamento nativo do mesmo clique: fecha; depois abre", () => {
+    expect(decidirCliqueIconePainel(false, null, 10_000, 10_100))
+      .toBe("fechar");
+    expect(decidirCliqueIconePainel(false, null, 10_000, 11_000))
+      .toBe("abrir");
+    expect(decidirCliqueIconePainel(false, null, null, 11_000))
+      .toBe("abrir");
   });
 });
