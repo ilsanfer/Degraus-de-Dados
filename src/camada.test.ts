@@ -49,76 +49,13 @@ describe("camada painel × barrinhas", () => {
   });
 });
 
-import {
-  decidirCliqueIconePainel,
-  fechamentoNativoPainelValido, painelSilencioso,
-  CARENCIA_SINAL_PAINEL_MS, LIMITE_SILENCIO_PAINEL_MS,
-} from "./camada";
-describe("v0.14.2: fechar o painel clicando fora", () => {
-  it("aviso de morte só vale para a instância atual e aberta", () => {
-    // Clicou no mapa: instância atual morre, sincroniza.
-    expect(fechamentoNativoPainelValido(true, 7, 7)).toBe(true);
-    // Instância antiga (7) com painel novo aberto (8): o aviso
-    // dela não fecha o painel novo.
-    expect(fechamentoNativoPainelValido(true, 7, 8)).toBe(false);
-    // Ícone/popup já fecharam pelo estado: aviso não reabre nada.
-    expect(fechamentoNativoPainelValido(false, 7, 7)).toBe(false);
-  });
-  it("silêncio do sinal de vida detecta fechamento sem aviso", () => {
-    const abertura = 10_000;
-    // Carência de nascimento: sem sinal ainda, não é morte.
-    expect(painelSilencioso(abertura, null,
-      abertura + CARENCIA_SINAL_PAINEL_MS)).toBe(false);
-    expect(painelSilencioso(abertura, null,
-      abertura + CARENCIA_SINAL_PAINEL_MS + 1)).toBe(true);
-    // Sinal recente: vivo. Silêncio além do limite: morreu.
-    expect(painelSilencioso(abertura, 20_000,
-      20_000 + LIMITE_SILENCIO_PAINEL_MS)).toBe(false);
-    expect(painelSilencioso(abertura, 20_000,
-      20_000 + LIMITE_SILENCIO_PAINEL_MS + 1)).toBe(true);
-    expect(painelSilencioso(null, null, 99_000)).toBe(false);
-  });
-});
-
-describe("v0.16.1: clique no ícone sem clique duplo", () => {
-  it("painel aberto com sinal fresco: clique fecha", () => {
-    expect(decidirCliqueIconePainel(true, 10_000, null, 10_500))
-      .toBe("fechar");
-  });
-  it("aberto fantasma (sinal velho): clique abre de primeira", () => {
-    expect(decidirCliqueIconePainel(true, 10_000, null, 12_000))
-      .toBe("abrir");
-  });
-  it("fechamento nativo do mesmo clique: fecha; depois abre", () => {
-    expect(decidirCliqueIconePainel(false, null, 10_000, 10_100))
-      .toBe("fechar");
-    expect(decidirCliqueIconePainel(false, null, 10_000, 11_000))
-      .toBe("abrir");
-    expect(decidirCliqueIconePainel(false, null, null, 11_000))
-      .toBe("abrir");
-  });
-});
-
-describe("v0.16.2: reabrir logo após fechar clicando fora", () => {
-  // Diagnóstico na sala (v0.16.1): reabrir logo após fechar no
-  // mapa falhou 2/2 terminando fechado — a janela de 350 ms,
-  // carimbada na sincronia e decidida após a fila, engolia o
-  // clique. Tempos agora são de recebimento e a janela é 150 ms.
-  it("reabertura rápida após o fechamento no mapa abre", () => {
-    expect(decidirCliqueIconePainel(false, null, 10_000, 10_200))
-      .toBe("abrir");
-    expect(decidirCliqueIconePainel(false, null, 10_000, 10_151))
-      .toBe("abrir");
-  });
-  it("mesmo clique no ícone continua fechando", () => {
-    expect(decidirCliqueIconePainel(false, null, 10_000, 10_150))
-      .toBe("fechar");
-  });
-  it("fantasma sem aviso: três sinais perdidos já abrem", () => {
-    // Sinal a cada 250 ms; 900 ms sem sinal = morreu sem avisar.
-    expect(decidirCliqueIconePainel(true, 10_000, null, 10_900))
-      .toBe("fechar");
-    expect(decidirCliqueIconePainel(true, 10_000, null, 10_901))
-      .toBe("abrir");
+describe("v0.16.3: painel é o popover nativo da ação", () => {
+  it("estado só espelha o host: abrir/fechar sem decisão por tempo", () => {
+    let e = camadaInicial();
+    expect(e.painelAberto).toBe(false);
+    e = painelAbriuNaFrente(e);
+    expect(e.painelAberto).toBe(true);
+    e = painelFechou(e);
+    expect(e.painelAberto).toBe(false);
   });
 });

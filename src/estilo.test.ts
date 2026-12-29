@@ -98,7 +98,7 @@ describe("v0.7.1: correções do reteste", () => {
     expect(fundo).not.toContain(
       "OBR.popover.setHeight(POPOVER_BANDEIRAS, altura)");
     expect(painel).toContain("pedirAlturaDoConteudo()");
-    expect(fundo).toContain("OBR.popover.setHeight(idPainelAtual, altura)");
+    expect(fundo).toContain("OBR.action.setHeight(altura)");
   });
 });
 
@@ -137,7 +137,7 @@ describe("guias Ficha | Bastidores | Dados (iniciativa nas bandeiras)", () => {
     expect(ordem).toEqual(["ficha", "bastidores", "dados"]);
     expect(painel).not.toContain('data-guia="iniciativa"');
     expect(fundo).toContain("LARGURA_PAINEL_FICHA");
-    expect(fundo).toContain("OBR.popover.setWidth(idPainelAtual,");
+    expect(fundo).toContain("OBR.action.setWidth(");
     expect(css).toContain(".guia-conteudo[hidden] { display:none; }");
   });
   it("sem menu de contexto do token (v0.13.9); token na ficha só imagem", () => {
@@ -336,7 +336,7 @@ describe("v0.11.1: abrir opções/log não pisca retrato nem trava rolagem", () 
   it("fundo só chama setWidth quando a largura muda de verdade", () => {
     expect(fundo).toContain("larguraDesejada !== larguraPainelAtual");
     expect(fundo).toContain(
-      "await OBR.popover.setWidth(idPainelAtual, larguraDesejada)");
+      "await OBR.action.setWidth(larguraDesejada)");
   });
 });
 
@@ -984,16 +984,12 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
     expect(painel).toContain("MAX_TALENTOS");
   });
   it("v0.13.5: painel órfão — reset fecha, abrir serializa, guia avisa", () => {
-    // Reset de cena fecha painel/ação antes de esquecer o id.
+    // Reset de cena fecha a ação (painel nativo, v0.16.3).
     const reset = fundo.slice(fundo.indexOf("function resetarEstadoCena()"));
-    expect(reset.indexOf("OBR.popover.close(id)"))
-      .toBeLessThan(reset.indexOf("idPainelAtual = null"));
     expect(reset).toContain("OBR.action.close()");
-    expect(reset).toContain("idsPainelAbertos.clear()");
-    // Abrir/fechar serializados e nunca dois painéis.
     expect(fundo).toContain("function enfileirarPainel(");
     expect(fundo).toContain("return enfileirarPainel(() => abrirPainelSerializado(destino))");
-    expect(fundo).toContain("const outros = [...idsPainelAbertos]");
+    expect(fundo).not.toContain("idsPainelAbertos");
     // Guia mudou, avisa mesmo com altura igual (largura acompanha).
     expect(painel).toContain("guiaAtual === ultimaGuiaAvisada");
     expect(painel).toContain("ultimaGuiaAvisada = guiaAtual");
@@ -1079,21 +1075,19 @@ describe("v0.14.0: biblioteca de fichas nos Bastidores", () => {
 });
 
 describe("v0.14.2: painel fecha clicando fora; roda vazia sem mensagem", () => {
-  it("só o painel sem disableClickAway; popup/macros/log/bandeiras mantêm", () => {
-    expect(fundo).toContain("disableClickAway: false");
-    // Balão, barrinhas, barra de macro, sustentação, log e bandeiras: 6 usos.
+  it("painel nativo da ação fecha clicando fora; resto mantém", () => {
+    // v0.16.3: sem popover duplicado nem sinal de vida.
+    expect(fundo).not.toContain("disableClickAway: false");
     expect(fundo.match(/disableClickAway: true/g)).toHaveLength(6);
-    // Painel avisa ao morrer e manda sinal de vida ao fundo.
-    expect(painel).toContain('"painel-fechou-nativo"');
-    expect(painel).toContain('"painel-vivo"');
-    expect(painel).toContain("pagehide");
-    expect(fundo).toContain("sincronizarFechamentoNativoPainel");
+    expect(painel).not.toContain('"painel-fechou-nativo"');
+    expect(painel).not.toContain('"painel-vivo"');
+    expect(fundo).toContain("OBR.action.onOpenChange");
+    expect(fundo).not.toContain("decidirCliqueIconePainel");
   });
   it("bug v0.14.2: painel não levanta sobre o menu nativo do token", () => {
     expect(fundo).not.toContain("agendarLevantarPainel");
     expect(fundo).not.toContain("precisaLevantarPainel(camada)");
-    // Fechar clicando fora continua: só o painel sem disableClickAway.
-    expect(fundo).toContain("disableClickAway: false");
+    expect(fundo).toContain("OBR.action.onOpenChange");
   });
   it("preparo sem espaço morto: barra encostada no limite superior", () => {
     expect(cssBandeiras).toContain(

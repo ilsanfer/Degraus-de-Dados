@@ -1,0 +1,17 @@
+{
+  "action": {
+    "height": 560,
+    "icon": "/Degraus-de-Dados/icon-0.16.2.svg",
+    "popover": "/Degraus-de-Dados/index-0.16.2.html",
+    "title": "Degraus de Dados",
+    "width": 400
+  },
+  "author": "Degraus de Dados",
+  "background_url": "/Degraus-de-Dados/background-0.16.2.html",
+  "description": "Recursos no token, ficha, biblioteca, bandeiras de iniciativa, rolador 3D nativo e macros.",
+  "homepage_url": "https://github.com/ilsanfer/Degraus-de-Dados",
+  "icon": "/Degraus-de-Dados/icon-0.16.2.svg",
+  "manifest_version": 1,
+  "name": "Degraus de Dados",
+  "version": "0.16.2"
+}

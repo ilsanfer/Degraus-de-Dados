@@ -10,7 +10,7 @@ import {
   CHAVE_INICIATIVA, CHAVE_RECURSOS, LARGURA_BARRA_ACOES,
   LARGURA_BARRA_RECURSO, LARGURA_PAINEL, LARGURA_PAINEL_FICHA,
   FOLGA_INFERIOR_LOG, LARGURA_LOG, MODAL_MESA, MODAL_POPUP_ROLAGEM,
-  POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_BALAO, POPOVER_BANDEIRAS, POPOVER_LOG, POPOVER_PAINEL,
+  POPOVERS_EDITOR, POPOVER_ACOES, POPOVER_BALAO, POPOVER_BANDEIRAS, POPOVER_LOG,
   POPOVER_MACRO_ALVOS, POPOVER_MACRO_CRITICO,
   ALTURA_BANDEIRAS_INICIAL, LARGURA_BANDEIRAS_INICIAL,
   ALTURA_BALAO, LARGURA_BALAO,
@@ -77,10 +77,7 @@ import {
 } from "./talentos";
 import {
   camadaInicial, editorAbriu, editorFechou,
-  decidirCliqueIconePainel, fechamentoNativoPainelValido,
   painelAbriuNaFrente, painelFechou,
-  painelSilencioso,
-  INTERVALO_SINAL_PAINEL_MS,
 } from "./camada";
 
 const pontosArco = (cx: number, cy: number, raio: number, inicio: number, fim: number) => {
@@ -811,13 +808,6 @@ function agendarReposicionarEditor(token: Item) {
     }).catch(() => undefined);
   }, 180);
 }
-let sequenciaPainel = 0;
-let idPainelAtual: string | null = null;
-/** Todos os popovers de painel já abertos e ainda não fechados
- *  (v0.13.5): abrir um novo fecha qualquer outro e o reset de
- *  cena fecha todos — nunca dois painéis, nenhum órfão preso no
- *  tamanho da guia anterior (bug ao levar token entre cenas). */
-const idsPainelAbertos = new Set<string>();
 /** Trava própria de abrir/fechar painel (v0.13.5): nem todo
  *  chamador passa pela fila de UI (popup de rolagem chama direto),
  *  então aberturas concorrentes serializam aqui. */
@@ -842,68 +832,7 @@ let painelTokenFicha: string | null = null;
 /** Quando a seleção fixou a ficha (v0.15.4): aviso de altura
  *  gerado antes do clique, chegando depois, não sobrescreve. */
 let fichaSelecaoEm = 0;
-/** Fechar clicando fora (v0.14.2): o host fecha o popover sem
- *  avisar o SDK; o painel avisa ao morrer e manda sinal de vida
- *  (ver camada.ts). Estes são a abertura/sinal da instância
- *  atual e o verificador de silêncio, que só roda com o painel
- *  aberto. */
-let aberturaPainelEm: number | null = null;
-let ultimoSinalPainelEm: number | null = null;
-let fechamentoNativoPainelEm: number | null = null;
-let verificadorSilencioPainel: ReturnType<typeof setTimeout> | null = null;
 
-function pararVerificadorSilencioPainel() {
-  if (verificadorSilencioPainel !== null) {
-    clearTimeout(verificadorSilencioPainel);
-    verificadorSilencioPainel = null;
-  }
-}
-
-/**
- * O host fechou o painel clicando fora: sincroniza o estado sem
- * reabrir nem restaurar seleção (clicar no mapa também
- * desseleciona — reselecionar o agindo desfaria o clique).
- * Aviso de instância antiga (levantamento já reabriu) ou com o
- * painel já fechado pelo ícone/popup é ignorado.
- */
-function sincronizarFechamentoNativoPainel(
-  instancia: number, avisoEm: number = Date.now(),
-) {
-  return enfileirarPainel(async () => {
-    if (!fechamentoNativoPainelValido(
-      camada.painelAberto, instancia, sequenciaPainel)) return;
-    camada = painelFechou(camada);
-    ultimaTransicaoPainelEm = Date.now();
-    // Carimbo do RECEBIMENTO do aviso, não desta sincronia:
-    // a fila pode atrasar e esticar a janela do mesmo clique,
-    // engolindo a reabertura seguinte (diagnóstico v0.16.1).
-    fechamentoNativoPainelEm = avisoEm;
-    idsPainelAbertos.clear();
-    idPainelAtual = null;
-    aberturaPainelEm = null;
-    ultimoSinalPainelEm = null;
-    pararVerificadorSilencioPainel();
-  });
-}
-
-function iniciarVerificadorSilencioPainel() {
-  if (verificadorSilencioPainel !== null) return;
-  // Cadeia de timeouts (sem temporizador periódico de pulso):
-  // só existe com o painel aberto e só lê o relógio local.
-  const verificar = () => {
-    verificadorSilencioPainel = null;
-    if (!camada.painelAberto) return;
-    if (painelSilencioso(
-      aberturaPainelEm, ultimoSinalPainelEm, Date.now())) {
-      void sincronizarFechamentoNativoPainel(sequenciaPainel);
-      return;
-    }
-    verificadorSilencioPainel =
-      setTimeout(verificar, INTERVALO_SINAL_PAINEL_MS);
-  };
-  verificadorSilencioPainel =
-    setTimeout(verificar, INTERVALO_SINAL_PAINEL_MS);
-}
 
 function abrirPainelInterno(
   destino?: { guia: "ficha" | "bastidores" | "dados"; token?: string },
@@ -939,6 +868,18 @@ async function registrarFichaDaSelecao(selecao: string[] | undefined) {
   if (painelTokenFicha !== antes) fichaSelecaoEm = Date.now();
 }
 
+/** Estado guia/token para o iframe da ação (v0.16.3): o painel
+ *  É o popover nativo da ação — o host alterna abrir/fechar e
+ *  fecha clicando fora deterministicamente, sem estado fantasma
+ *  nosso para sincronizar. Guia/token viajam por broadcast
+ *  local: ao abrir (onOpenChange) e quando o iframe pede
+ *  ("painel-pronto" ao carregar). */
+function enviarEstadoPainel() {
+  void OBR.broadcast.sendMessage(CANAL_UI,
+    { tipo: "painel-estado", guia: painelGuiaAtual, token: painelTokenFicha },
+    { destination: "LOCAL" }).catch(() => undefined);
+}
+
 async function abrirPainelSerializado(
   destino?: { guia: "ficha" | "bastidores" | "dados"; token?: string },
 ) {
@@ -946,76 +887,27 @@ async function abrirPainelSerializado(
     painelGuiaAtual = destino.guia;
     if (destino.token !== undefined) painelTokenFicha = destino.token;
   } else {
-    // Token ainda selecionado ao abrir (sem clique-fora no
-    // caminho): a ficha dele entra já na abertura.
     await registrarFichaDaSelecao(
       await OBR.player.getSelection().catch(() => undefined));
   }
-  const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
-  sequenciaPainel += 1;
-  const novoId = `${POPOVER_PAINEL}-${sequenciaPainel}`;
+  ultimaTransicaoPainelEm = Date.now();
   const larguraAbertura = painelGuiaAtual === "dados"
     ? LARGURA_PAINEL : LARGURA_PAINEL_FICHA;
-  ultimaTransicaoPainelEm = Date.now();
-  try {
-    await OBR.popover.open({
-    id: novoId,
-    url: `/Degraus-de-Dados/index.html?v=${VERSAO}`
-      + `&instancia=${sequenciaPainel}`
-      + `&guia=${painelGuiaAtual}`
-      + (painelTokenFicha ? `&token=${encodeURIComponent(painelTokenFicha)}` : ""),
-    width: larguraAbertura,
-    height: Math.max(ALTURA_PAINEL_MINIMA,
-      Math.min(alturaPainelAtual, ALTURA_PAINEL_MAXIMA, alturaTela - 72)),
-    anchorReference: "POSITION",
-    anchorPosition: { left: 12, top: 56 },
-    anchorOrigin: { horizontal: "LEFT", vertical: "TOP" },
-    transformOrigin: { horizontal: "LEFT", vertical: "TOP" },
-    hidePaper: true,
-    // Fechar clicando fora (v0.14.2): sem disableClickAway, o
-    // host fecha ao clicar no mapa/outra interface, como nos
-    // outros plugins; o estado sincroniza pelo aviso/sinal do
-    // painel (camada.ts). Popup, macros, log e bandeiras seguem
-    // com disableClickAway — só o painel fecha clicando fora.
-    disableClickAway: false,
-    marginThreshold: 0,
-    });
-  } catch (erro) {
-    // Falha ao abrir não pode marcar o painel como aberto/na frente:
-    // estado continua o anterior e o próximo clique tenta de novo.
-    console.error("Degraus: painel não abriu", erro);
-    return;
+  if (larguraAbertura !== larguraPainelAtual) {
+    larguraPainelAtual = larguraAbertura;
+    await OBR.action.setWidth(larguraAbertura).catch(() => undefined);
   }
-  const outros = [...idsPainelAbertos].filter((id) => id !== novoId);
-  idsPainelAbertos.clear();
-  idsPainelAbertos.add(novoId);
-  idPainelAtual = novoId;
-  larguraPainelAtual = larguraAbertura;
   camada = painelAbriuNaFrente(camada);
-  aberturaPainelEm = Date.now();
-  ultimoSinalPainelEm = null;
-  fechamentoNativoPainelEm = null;
-  iniciarVerificadorSilencioPainel();
-  for (const outro of outros) {
-    await OBR.popover.close(outro).catch(() => undefined);
-  }
+  await OBR.action.open().catch((erro) =>
+    console.error("Degraus: painel não abriu", erro));
+  enviarEstadoPainel();
 }
 
 function fecharPainelInterno(): Promise<void> {
   return enfileirarPainel(async () => {
     camada = painelFechou(camada);
-    fechamentoNativoPainelEm = null;
     ultimaTransicaoPainelEm = Date.now();
-    const ids = [...idsPainelAbertos];
-    if (idPainelAtual && !ids.includes(idPainelAtual)) ids.push(idPainelAtual);
-    idsPainelAbertos.clear();
-    idPainelAtual = null;
-    aberturaPainelEm = null;
-    ultimoSinalPainelEm = null;
-    pararVerificadorSilencioPainel();
-    for (const id of ids) {
-      await OBR.popover.close(id).catch(() => undefined);
-    }
+    await OBR.action.close().catch(() => undefined);
     await aoMudarPainel(false);
   });
 }
@@ -2929,23 +2821,7 @@ function resetarEstadoCena() {
   }
   geracaoMesa += 1;
   camada = camadaInicial();
-  // Fecha o painel (e a ação) ANTES de esquecer o id (v0.13.5):
-  // zerar sem fechar deixava o popover órfão aberto no tamanho
-  // da guia anterior, com outro painel abrindo por cima.
-  for (const id of idsPainelAbertos) {
-    void OBR.popover.close(id).catch(() => undefined);
-  }
-  if (idPainelAtual && !idsPainelAbertos.has(idPainelAtual)) {
-    void OBR.popover.close(idPainelAtual).catch(() => undefined);
-  }
-  idsPainelAbertos.clear();
   void OBR.action.close().catch(() => undefined);
-  sequenciaPainel += 1; // aviso de altura do painel antigo não vale
-  idPainelAtual = null;
-  aberturaPainelEm = null;
-  ultimoSinalPainelEm = null;
-  fechamentoNativoPainelEm = null;
-  pararVerificadorSilencioPainel();
   painelTokenFicha = null;
   tokenEditorAtual = null;
   posicaoEditorAtual = null;
@@ -3244,26 +3120,24 @@ OBR.onReady(() => {
     void aoMudarCombate(
       normalizarCombate(metadados[CHAVE_INICIATIVA]), true);
   });
+  // Painel = popover nativo da ação (v0.16.3, estrutural):
+  // o host alterna abrir/fechar no ícone e fecha clicando
+  // fora, avisando aqui nos dois sentidos. Sem popover
+  // duplicado, sem sinal de vida, sem decisão por tempo —
+  // o estado fantasma que comia o primeiro clique (v0.16.x)
+  // não tem onde nascer: quem manda é o host.
   OBR.action.onOpenChange((aberto) => {
-    if (!aberto) return;
-    // Decisão NA HORA do evento, com os tempos de recebimento:
-    // decidir depois da fila de UI e do action.close() atrasava
-    // o "agora" e fazia a janela do mesmo clique engolir a
-    // reabertura logo após fechar clicando fora (v0.16.1).
-    // Sem sinal ainda (iframe nascendo), a abertura faz as
-    // vezes do último sinal para o fantasma não comer o clique.
-    const decisao = decidirCliqueIconePainel(
-      camada.painelAberto,
-      ultimoSinalPainelEm ?? aberturaPainelEm,
-      fechamentoNativoPainelEm, Date.now());
-    // Abrir o menu com zoom sobre token selecionado: fechar o popover
-    // da ação e abrir o nosso por último, na fila, depois de qualquer
-    // abertura de barrinhas já enfileirada — painel na frente.
-    enfileirarUI(async () => {
-      await OBR.action.close().catch(() => undefined);
-      if (decisao === "fechar") await fecharPainelInterno();
-      else { await abrirPainelInterno(); await aoMudarPainel(true); }
-    }).catch(() => undefined);
+    camada = aberto ? painelAbriuNaFrente(camada) : painelFechou(camada);
+    ultimaTransicaoPainelEm = Date.now();
+    if (aberto) {
+      void OBR.player.getSelection()
+        .then((selecao) => registrarFichaDaSelecao(selecao))
+        .then(() => enviarEstadoPainel())
+        .catch(() => enviarEstadoPainel());
+      enfileirarUI(() => aoMudarPainel(true)).catch(() => undefined);
+    } else {
+      enfileirarUI(() => aoMudarPainel(false)).catch(() => undefined);
+    }
   });
   OBR.broadcast.onMessage(CANAL_UI, (evento) => {
     // CANAL_UI é local por desenho (revisão P1 20): aviso de
@@ -3274,28 +3148,7 @@ OBR.onReady(() => {
     // Editor carregou: nada a fazer — levantar o painel aqui
     // cobria o menu nativo do token (bug v0.14.2).
     if (tipo === "editor-pronto") return;
-    // Fechar clicando fora (v0.14.2): sinal de vida e aviso de
-    // morte do painel sincronizam o estado que o host fechou
-    // sem avisar o SDK. Aviso de instância antiga é ignorado;
-    // o carimbo é o do recebimento (janela do mesmo clique).
-    if (tipo === "painel-vivo") {
-      const instancia = Number(
-        (evento.data as { instancia?: unknown } | null)?.instancia);
-      if (camada.painelAberto && instancia === sequenciaPainel) {
-        ultimoSinalPainelEm = Date.now();
-      }
-      return;
-    }
-    if (tipo === "painel-fechou-nativo") {
-      const instancia = Number(
-        (evento.data as { instancia?: unknown } | null)?.instancia);
-      if (Number.isFinite(instancia)) {
-        // Carimba o recebimento já aqui: é este instante que a
-        // janela do mesmo clique compara com o clique no ícone.
-        void sincronizarFechamentoNativoPainel(instancia, Date.now());
-      }
-      return;
-    }
+    if (tipo === "painel-pronto") { enviarEstadoPainel(); return; }
     if (tipo === "abrir-popup-rolagem") {
       void abrirPopupRolagem(evento.data as PedidoPopup);
       return;
@@ -3631,11 +3484,6 @@ OBR.onReady(() => {
           altura?: unknown; guia?: unknown; token?: unknown;
           instancia?: unknown;
         } | null;
-        // Aviso de iframe antigo não redimensiona o painel novo
-        // (revisão P2 26).
-        if (dados?.instancia !== undefined
-            && Number(dados.instancia) !== sequenciaPainel) return;
-        if (camada.painelAberto) ultimoSinalPainelEm = Date.now();
         if (dados?.guia === "ficha"
             || dados?.guia === "bastidores" || dados?.guia === "dados") {
           painelGuiaAtual = dados.guia;
@@ -3646,20 +3494,20 @@ OBR.onReady(() => {
         }
         const larguraDesejada = painelGuiaAtual === "dados"
           ? LARGURA_PAINEL : LARGURA_PAINEL_FICHA;
-        if (idPainelAtual && larguraDesejada !== larguraPainelAtual) {
+        if (larguraDesejada !== larguraPainelAtual) {
           // Trocar de guia redimensiona o MESMO popover (sem recarregar):
           // dados 260 px, ficha/bastidores expandem. Largura igual
           // não chama setWidth (v0.11.1): redimensionar à toa repinta
           // o iframe e amplificava a piscada dos retratos.
           larguraPainelAtual = larguraDesejada;
-          await OBR.popover.setWidth(idPainelAtual, larguraDesejada)
+          await OBR.action.setWidth(larguraDesejada)
             .catch((erro) => {
               larguraPainelAtual = 0; // tenta de novo no próximo aviso
               console.error("Degraus: painel não alargou", erro);
             });
         }
         const pedida = Number(dados?.altura);
-        if (Number.isFinite(pedida) && idPainelAtual) {
+        if (Number.isFinite(pedida)) {
           const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
           const altura = Math.round(Math.max(ALTURA_PAINEL_MINIMA,
             Math.min(pedida, ALTURA_PAINEL_MAXIMA, alturaTela - 72)));
@@ -3667,7 +3515,7 @@ OBR.onReady(() => {
           // fechar, recarregar e reabrir (bug relatado na v0.7.2).
           if (altura !== alturaPainelAtual) {
             alturaPainelAtual = altura;
-            await OBR.popover.setHeight(idPainelAtual, altura)
+            await OBR.action.setHeight(altura)
               .catch((erro) => console.error("Degraus: painel não redimensionou", erro));
           }
         }

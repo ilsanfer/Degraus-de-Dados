@@ -64,7 +64,6 @@ import {
   CASAS_PADRAO, contaCasas, faixaDoNivel, fraseCasas, podeSalvarCasas,
   rotuloAcaoCasas, rotuloDuracao, type CasasTalento,
 } from "./talentos";
-import { INTERVALO_SINAL_PAINEL_MS } from "./camada";
 
 /**
  * Painel do plugin (popover customizado hidePaper aberto pelo fundo
@@ -95,28 +94,31 @@ let guiaAtual: Guia = (["ficha", "bastidores", "dados"] as Guia[])
   .includes(parametrosPainel.get("guia") as Guia)
   ? parametrosPainel.get("guia") as Guia : "ficha";
 let tokenFichaId: string | null = parametrosPainel.get("token") || null;
-/** Instância deste iframe (revisão P2 26): aviso de altura de
- *  painel antigo não aplica no painel novo. */
-const instanciaPainel = parametrosPainel.get("instancia") || "";
 
-// Fechar clicando fora (v0.14.2): o host fecha este popover ao
-// clicar no mapa/outra interface, sem avisar o fundo pelo SDK.
-// Sinal de vida enquanto aberto + aviso ao morrer (pagehide)
-// sincronizam o estado no fundo; instância antiga (levantamento
-// já reabriu outro painel) é ignorada lá. Só broadcast local,
-// 4×/s, e só com o painel aberto.
-const avisarFundoPainel = (tipo: string) => {
+// Painel = popover nativo da ação (v0.16.3): host alterna e
+// fecha clicando fora. Guia/token vêm do fundo por broadcast
+// ("painel-estado"); ao carregar, pede o estado atual.
+OBR.broadcast.onMessage(CANAL_UI, (evento) => {
+  const dados = evento.data as {
+    tipo?: string; guia?: string; token?: string | null;
+  } | null;
+  if (dados?.tipo !== "painel-estado") return;
+  if (dados.guia === "ficha" || dados.guia === "bastidores"
+      || dados.guia === "dados") guiaAtual = dados.guia;
+  if (typeof dados.token === "string" || dados.token === null) {
+    tokenFichaId = dados.token;
+  }
+  mostrarGuia();
+  ultimaAlturaPedida = 0;
+  void desenhar();
+});
+const pedirEstadoPainel = () => {
   try {
     void OBR.broadcast.sendMessage(CANAL_UI,
-      { tipo, instancia: instanciaPainel },
-      { destination: "LOCAL" }).catch(() => undefined);
-  } catch { /* SDK ainda não pronto: o próximo sinal avisa */ }
+      { tipo: "painel-pronto" }, { destination: "LOCAL" })
+      .catch(() => undefined);
+  } catch { /* SDK ainda não pronto */ }
 };
-avisarFundoPainel("painel-vivo");
-setInterval(() => avisarFundoPainel("painel-vivo"),
-  INTERVALO_SINAL_PAINEL_MS);
-window.addEventListener("pagehide",
-  () => avisarFundoPainel("painel-fechou-nativo"));
 
 // Casca fixa: barra de guias + um container por guia. Render inicial
 // imediato para o popover não nascer vazio (bug do teste v0.5.0).
@@ -194,7 +196,7 @@ function pedirAlturaDoConteudo(rolarListaAoFim = false) {
     ultimaGuiaAvisada = guiaAtual;
     OBR.broadcast.sendMessage(CANAL_UI,
       { tipo: "painel-altura", altura, guia: guiaAtual, token: tokenFichaId,
-        instancia: instanciaPainel },
+        },
       { destination: "LOCAL" })
       .catch(() => undefined);
   });
@@ -2497,6 +2499,7 @@ let painelIniciado = false;
 OBR.onReady(() => {
   if (painelIniciado) return;
   painelIniciado = true;
+  pedirEstadoPainel();
   exporContadoresConsole();
   // Guardas de impressão digital em todos os ouvintes (leveza
   // v0.11.0): antes player/party/metadados redesenhavam direto,
