@@ -91,7 +91,8 @@ export const precisaLevantarPainel = (_e: EstadoCamada): boolean =>
 
 /**
  * Painel = popover nativo da ação (v0.16.3, estrutural): o
- * host alterna abrir/fechar no ícone e fecha clicando fora,
+ * host alterna abrir/fechar no ícone (mas NÃO fecha clicando
+ * fora: ação não tem click-away nativo, v0.16.4),
  * avisando por OBR.action.onOpenChange nos dois sentidos.
  * Antes o painel era popover customizado duplicado e o fundo
  * precisava adivinhar o fechamento nativo por sinal de vida/
@@ -99,3 +100,20 @@ export const precisaLevantarPainel = (_e: EstadoCamada): boolean =>
  * clique repetidamente (v0.14.2–v0.16.2). Sem duplicado, não
  * há o que sincronizar: painelAberto só espelha o host.
  */
+
+/**
+ * Click-away do painel nativo (v0.16.4): clicar no mapa vazio
+ * desseleciona — seleção que existia e some com o painel aberto
+ * há mais de 800 ms fecha o painel. A carência protege a
+ * desseleção do próprio abrir. Trocar de ferramenta também é
+ * clicar em outra interface: fecha.
+ */
+export function fecharPainelPorCliqueFora(entrada: {
+  painelAberto: boolean; selecaoAntes: number; selecaoAgora: number;
+  abertoHaMs: number; trocouFerramenta?: boolean;
+}): boolean {
+  if (!entrada.painelAberto) return false;
+  if (entrada.trocouFerramenta) return true;
+  return entrada.selecaoAntes > 0 && entrada.selecaoAgora === 0
+    && entrada.abertoHaMs > 800;
+}

@@ -95,23 +95,12 @@ let guiaAtual: Guia = (["ficha", "bastidores", "dados"] as Guia[])
   ? parametrosPainel.get("guia") as Guia : "ficha";
 let tokenFichaId: string | null = parametrosPainel.get("token") || null;
 
-// Painel = popover nativo da ação (v0.16.3): host alterna e
-// fecha clicando fora. Guia/token vêm do fundo por broadcast
-// ("painel-estado"); ao carregar, pede o estado atual.
-OBR.broadcast.onMessage(CANAL_UI, (evento) => {
-  const dados = evento.data as {
-    tipo?: string; guia?: string; token?: string | null;
-  } | null;
-  if (dados?.tipo !== "painel-estado") return;
-  if (dados.guia === "ficha" || dados.guia === "bastidores"
-      || dados.guia === "dados") guiaAtual = dados.guia;
-  if (typeof dados.token === "string" || dados.token === null) {
-    tokenFichaId = dados.token;
-  }
-  mostrarGuia();
-  ultimaAlturaPedida = 0;
-  void desenhar();
-});
+// Painel = popover nativo da ação (v0.16.3): host alterna no
+// ícone. Guia/token vêm do fundo por broadcast ("painel-estado");
+// ao carregar, pede o estado atual. O ouvinte só registra dentro
+// do onReady (v0.16.4): broadcast.onMessage antes do pronto lança
+// "Unable to send message: not ready" e matava o módulo antes da
+// casca — painel preto/vazio no teste da v0.16.3.
 const pedirEstadoPainel = () => {
   try {
     void OBR.broadcast.sendMessage(CANAL_UI,
@@ -119,6 +108,22 @@ const pedirEstadoPainel = () => {
       .catch(() => undefined);
   } catch { /* SDK ainda não pronto */ }
 };
+function ouvirEstadoPainel() {
+  OBR.broadcast.onMessage(CANAL_UI, (evento) => {
+    const dados = evento.data as {
+      tipo?: string; guia?: string; token?: string | null;
+    } | null;
+    if (dados?.tipo !== "painel-estado") return;
+    if (dados.guia === "ficha" || dados.guia === "bastidores"
+        || dados.guia === "dados") guiaAtual = dados.guia;
+    if (typeof dados.token === "string" || dados.token === null) {
+      tokenFichaId = dados.token;
+    }
+    mostrarGuia();
+    ultimaAlturaPedida = 0;
+    void desenhar();
+  });
+}
 
 // Casca fixa: barra de guias + um container por guia. Render inicial
 // imediato para o popover não nascer vazio (bug do teste v0.5.0).
@@ -2499,6 +2504,7 @@ let painelIniciado = false;
 OBR.onReady(() => {
   if (painelIniciado) return;
   painelIniciado = true;
+  ouvirEstadoPainel();
   pedirEstadoPainel();
   exporContadoresConsole();
   // Guardas de impressão digital em todos os ouvintes (leveza

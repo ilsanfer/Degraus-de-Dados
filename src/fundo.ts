@@ -76,7 +76,7 @@ import {
   type CasasTalento,
 } from "./talentos";
 import {
-  camadaInicial, editorAbriu, editorFechou,
+  camadaInicial, editorAbriu, editorFechou, fecharPainelPorCliqueFora,
   painelAbriuNaFrente, painelFechou,
 } from "./camada";
 
@@ -715,6 +715,9 @@ function enfileirarUI(tarefa: () => Promise<void>): Promise<void> {
 // barrinhas, pequenas, ficam acima dele onde sobrepõem, e
 // clicar no token/mapa fecha o painel como nos outros plugins.
 let ultimaTransicaoPainelEm: number | null = null;
+/** Click-away v0.16.4: seleção vista e abertura do painel. */
+let selecaoVistaPainel = 0;
+let painelAbertoEm = 0;
 let focoRecemLimpo: { tokenId: string; em: number } | null = null;
 
 async function sincronizarFocoIniciativa(selecao: string[] | undefined) {
@@ -2919,6 +2922,16 @@ OBR.onReady(() => {
   // recursos nas barrinhas ao selecionar.
   let ultimoPapelJogador: string | null = null;
   OBR.player.onChange((jogador) => {
+    // Click-away (v0.16.4): mapa vazio desseleciona e fecha o
+    // painel nativo, que não tem click-away próprio. Macro
+    // escolhendo alvos e fila ativa não fecham.
+    const selecaoAgora = jogador.selection?.length ?? 0;
+    if (!selecionandoAlvos && !filaMacro && fecharPainelPorCliqueFora({
+      painelAberto: camada.painelAberto,
+      selecaoAntes: selecaoVistaPainel, selecaoAgora,
+      abertoHaMs: Date.now() - painelAbertoEm,
+    })) void fecharPainelInterno();
+    selecaoVistaPainel = selecaoAgora;
     // Papel mudou (GM <-> jogador): quem pode comandar muda sem
     // seleção/indicação mudarem — a próxima sincronia não pode pular.
     if (jogador.role !== ultimoPapelJogador) {
@@ -3129,6 +3142,7 @@ OBR.onReady(() => {
   OBR.action.onOpenChange((aberto) => {
     camada = aberto ? painelAbriuNaFrente(camada) : painelFechou(camada);
     ultimaTransicaoPainelEm = Date.now();
+    if (aberto) painelAbertoEm = Date.now();
     if (aberto) {
       void OBR.player.getSelection()
         .then((selecao) => registrarFichaDaSelecao(selecao))
@@ -3138,6 +3152,12 @@ OBR.onReady(() => {
     } else {
       enfileirarUI(() => aoMudarPainel(false)).catch(() => undefined);
     }
+  });
+  OBR.tool.onToolChange(() => {
+    if (fecharPainelPorCliqueFora({
+      painelAberto: camada.painelAberto, selecaoAntes: 0,
+      selecaoAgora: 0, abertoHaMs: 0, trocouFerramenta: true,
+    })) void fecharPainelInterno();
   });
   OBR.broadcast.onMessage(CANAL_UI, (evento) => {
     // CANAL_UI é local por desenho (revisão P1 20): aviso de

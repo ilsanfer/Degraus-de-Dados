@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   camadaInicial, editorAbriu, editorFechou,
-  painelAbriuNaFrente, painelFechou, precisaLevantarPainel,
+  fecharPainelPorCliqueFora, painelAbriuNaFrente, painelFechou,
+  precisaLevantarPainel,
 } from "./camada";
 
 // Bug de camada: barrinhas acima do painel do plugin, inclusive ao
@@ -57,5 +58,18 @@ describe("v0.16.3: painel é o popover nativo da ação", () => {
     expect(e.painelAberto).toBe(true);
     e = painelFechou(e);
     expect(e.painelAberto).toBe(false);
+  });
+});
+
+describe("v0.16.4: click-away do painel nativo", () => {
+  const base = { painelAberto: true, selecaoAntes: 1,
+    selecaoAgora: 0, abertoHaMs: 2000 };
+  it("mapa vazio desseleciona e fecha; abrir não fecha", () => {
+    expect(fecharPainelPorCliqueFora(base)).toBe(true);
+    expect(fecharPainelPorCliqueFora({ ...base, abertoHaMs: 100 })).toBe(false);
+    expect(fecharPainelPorCliqueFora({ ...base, selecaoAgora: 1 })).toBe(false);
+    expect(fecharPainelPorCliqueFora({ ...base, painelAberto: false })).toBe(false);
+    expect(fecharPainelPorCliqueFora({ ...base, selecaoAntes: 0,
+      trocouFerramenta: true })).toBe(true);
   });
 });

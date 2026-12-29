@@ -1083,6 +1083,12 @@ describe("v0.14.2: painel fecha clicando fora; roda vazia sem mensagem", () => {
     expect(painel).not.toContain('"painel-vivo"');
     expect(fundo).toContain("OBR.action.onOpenChange");
     expect(fundo).not.toContain("decidirCliqueIconePainel");
+    // v0.16.4: broadcast só dentro do onReady (antes lança e
+    // mata o módulo: painel preto) e click-away por desseleção.
+    expect(painel).toContain("ouvirEstadoPainel();");
+    expect(painel.indexOf("OBR.broadcast.onMessage"))
+      .toBeGreaterThan(painel.indexOf("function ouvirEstadoPainel"));
+    expect(fundo).toContain("fecharPainelPorCliqueFora");
   });
   it("bug v0.14.2: painel não levanta sobre o menu nativo do token", () => {
     expect(fundo).not.toContain("agendarLevantarPainel");
