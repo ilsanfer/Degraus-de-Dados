@@ -65,6 +65,11 @@ export interface CondicaoAtiva {
   id: string;
   nome: string;
   gravidade: GravidadeCondicao;
+  /** Nível numérico sem limite (editor manual, Mestre
+   *  2026-12-29): quando presente, manda no número do selo;
+   *  `gravidade` fica derivada (1 leve, 2 média, 3+ grave)
+   *  para leitores antigos. Ausente = nível da gravidade. */
+  nivel?: number;
   duracao: DuracaoTalento;
   fonte: string;
   /** Rodada/agindo na aplicação: expira no início do próximo
@@ -318,6 +323,17 @@ export function condicaoExpirou(
     && condicao.aplicadaAgindoId === donoTurno);
 }
 
+/** Nível numérico da condição: `nivel` explícito (sem teto)
+ *  ou o da gravidade (leve 1, média 2, grave 3). */
+export function nivelCondicao(
+  condicao: { nivel?: unknown; gravidade?: unknown },
+): number {
+  const n = Math.floor(Number(condicao.nivel));
+  if (Number.isFinite(n) && n >= 1) return n;
+  return condicao.gravidade === "grave" ? 3
+    : condicao.gravidade === "media" ? 2 : 1;
+}
+
 export function normalizarCondicoes(bruto: unknown): CondicaoAtiva[] {
   if (!Array.isArray(bruto)) return [];
   return bruto.slice(0, 30).flatMap((c) => {
@@ -330,6 +346,10 @@ export function normalizarCondicoes(bruto: unknown): CondicaoAtiva[] {
       nome: item.nome.slice(0, 200),
       gravidade: item.gravidade === "media" || item.gravidade === "grave"
         ? item.gravidade : "leve",
+      // Nível numérico sem limite superior (só inteiro >= 1).
+      ...(Number.isFinite(Math.floor(Number(item.nivel)))
+        && Math.floor(Number(item.nivel)) >= 1
+        ? { nivel: Math.floor(Number(item.nivel)) } : {}),
       duracao: ["instantanea", "proximo-turno", "sustentado", "manual"]
         .includes(item.duracao ?? "") ? item.duracao! : "manual",
       fonte: typeof item.fonte === "string" ? item.fonte.slice(0, 200) : "",

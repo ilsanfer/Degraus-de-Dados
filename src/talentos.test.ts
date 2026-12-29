@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   CASAS_PADRAO, condicaoExpirou, contaCasas, dentroDoAlcance,
-  distanciaQuadrados, fraseCasas, normalizarCasas, podeSalvarCasas,
+  distanciaQuadrados, fraseCasas, nivelCondicao, normalizarCasas,
+  normalizarCondicoes, podeSalvarCasas,
   rotuloAcaoCasas, rotuloAlcance, sucessoDoAutor, tetoDoNivel,
   type CasasTalento,
 } from "./talentos";
@@ -218,5 +219,21 @@ describe("sustentação e ajuste PM (v0.15.6)", () => {
     expect(fraseCasas("Lança", casas)).toContain("sustentar 2 PM/turno");
     expect(normalizarCasas({ ...casas, sustentacaoPm: 99 })
       ?.sustentacaoPm).toBe(5);
+  });
+});
+
+describe("nível numérico da condição (editor manual)", () => {
+  it("sem limite superior; inválido cai na gravidade", () => {
+    const [c] = normalizarCondicoes([
+      { id: "c1", nome: "Sangrando", gravidade: "grave", nivel: 42 },
+    ]);
+    expect(c.nivel).toBe(42);
+    expect(nivelCondicao(c)).toBe(42);
+    expect(nivelCondicao({ gravidade: "media" })).toBe(2);
+    expect(nivelCondicao({ nivel: 0, gravidade: "grave" })).toBe(3);
+    const [semNivel] = normalizarCondicoes([
+      { id: "c2", nome: "Cego", gravidade: "leve", nivel: -3 },
+    ]);
+    expect(semNivel.nivel).toBeUndefined();
   });
 });

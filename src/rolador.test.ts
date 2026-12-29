@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   CD_PADRAO_POPUP, ajustarCd, ajustarModificador, definirCd, analisarConjunto,
-  TIPOS_ROLAGEM, ajustarSelecao, aplicarPisoDano, pisoDado,
+  TIPOS_ROLAGEM, adicionarDadoSelecao, aplicarPisoDano,
+  clicarDadoSelecao, pisoDado, removerDadoSelecao,
   precisaPerguntarAtributo, simularCustoRiqueza,
   tipoContaIniciativa, tipoPedeAtributoCd, tipoRolagemValido,
-  conjuntoDaSelecao, deslocarSelecaoDegrau, ErroRolador, grauResultado,
+  conjuntoDaSelecao, dadosPadraoTeste, deslocarSelecaoDegrau,
+  ErroRolador, grauResultado, selecaoDeDados,
   MAX_DADOS, montarNotacao, previaSelecao, rolarConjunto, rolarDado,
   AREA_DADOS, lugaresDados, selecaoPadrao, totalSelecao,
   validarDadosMesa,
@@ -46,27 +48,51 @@ describe("rolador nativo (protótipo)", () => {
     expect(previaSelecao(selecao, -1)).toBe("2d8 − 1");
   });
 
-  it("seletor: adicionar e tirar por degrau, sem digitar notação", () => {
-    let selecao = selecaoPadrao();
-    selecao = ajustarSelecao(selecao, 10, 1); // clique esquerdo no d10
-    expect(conjuntoDaSelecao(selecao)).toBe("2d8+d10");
-    selecao = ajustarSelecao(selecao, 8, -1); // clique direito no d8
-    expect(conjuntoDaSelecao(selecao)).toBe("d8+d10");
-    selecao = ajustarSelecao(selecao, 8, -1);
-    selecao = ajustarSelecao(selecao, 10, -1);
-    expect(conjuntoDaSelecao(selecao)).toBe("");
-    expect(previaSelecao(selecao, 1)).toBe("Escolha os dados");
-    // Tirar de degrau vazio e degrau fora do sistema: nada muda.
-    expect(conjuntoDaSelecao(ajustarSelecao(selecao, 4, -1))).toBe("");
-    expect(conjuntoDaSelecao(ajustarSelecao(selecao, 20, 1))).toBe("");
+  it("seletor em par: clique troca um dos dois, de novo forma o par", () => {
+    // Pedido do Mestre (2026-12-29): sem botão de tirar.
+    let dados = [8, 8];
+    dados = clicarDadoSelecao(dados, 10, 2);
+    expect(dados).toEqual([8, 10]);
+    expect(conjuntoDaSelecao(selecaoDeDados(dados))).toBe("d8+d10");
+    dados = clicarDadoSelecao(dados, 10, 2);
+    expect(dados).toEqual([10, 10]);
+    expect(conjuntoDaSelecao(selecaoDeDados(dados))).toBe("2d10");
+    // Terceiro dado entra e o mais antigo sai (fila dos cliques).
+    dados = clicarDadoSelecao(dados, 6, 2);
+    expect(dados).toEqual([10, 6]);
+    dados = clicarDadoSelecao(dados, 6, 2);
+    expect(dados).toEqual([6, 6]);
+    // Clicar no par já formado não muda; degrau fora do
+    // sistema também não.
+    expect(clicarDadoSelecao(dados, 6, 2)).toEqual([6, 6]);
+    expect(clicarDadoSelecao(dados, 20, 2)).toEqual([6, 6]);
+    // Seleção curta completa com o clicado; longa fica com os
+    // mais recentes, sempre no total pedido.
+    expect(clicarDadoSelecao([8], 10, 2)).toEqual([8, 10]);
+    expect(clicarDadoSelecao([], 12, 2)).toEqual([12, 12]);
+    expect(clicarDadoSelecao([4, 6, 8], 10, 2)).toEqual([8, 10]);
   });
 
-  it("seletor: teto de dados por rolagem respeitado", () => {
-    let selecao = selecaoPadrao();
-    for (let i = 0; i < MAX_DADOS + 3; i += 1) {
-      selecao = ajustarSelecao(selecao, 12, 1);
-    }
-    expect(totalSelecao(selecao)).toBe(MAX_DADOS);
+  it("seletor de dano: nasce um dado, clique adiciona mais", () => {
+    // Pedido do Mestre (2026-12-29): dano permite selecionar
+    // mais de um dado; clique direito tira um, sem zerar.
+    let dados = [8];
+    dados = adicionarDadoSelecao(dados, 10);
+    expect(dados).toEqual([8, 10]);
+    dados = adicionarDadoSelecao(dados, 10);
+    expect(dados).toEqual([8, 10, 10]);
+    expect(conjuntoDaSelecao(selecaoDeDados(dados))).toBe("d8+2d10");
+    dados = removerDadoSelecao(dados, 10);
+    expect(dados).toEqual([8, 10]);
+    dados = removerDadoSelecao(dados, 8);
+    expect(dados).toEqual([10]);
+    // Nunca zera e degrau fora do sistema não muda nada.
+    expect(removerDadoSelecao(dados, 10)).toEqual([10]);
+    expect(adicionarDadoSelecao(dados, 20)).toEqual([10]);
+    expect(removerDadoSelecao([8, 10], 6)).toEqual([8, 10]);
+    // Teto da rolagem respeitado.
+    const cheio = Array.from({ length: MAX_DADOS }, () => 8);
+    expect(adicionarDadoSelecao(cheio, 12)).toEqual(cheio);
   });
 
   it("guia Dados: modificador +/− ajustável, preso a ±99", () => {
@@ -397,6 +423,18 @@ describe("v0.13.1: dado da mesa validado (P0 9)", () => {
 });
 
 describe("vantagem/desvantagem por degrau (v0.15.6)", () => {
+  it("par padrão do Teste já nasce deslocado na escada", () => {
+    expect(dadosPadraoTeste(null)).toEqual([8, 8]);
+    expect(dadosPadraoTeste("vantagem")).toEqual([10, 10]);
+    expect(dadosPadraoTeste("desvantagem")).toEqual([6, 6]);
+    // E o clique troca um dos dois já deslocados, sem
+    // deslocar de novo: vantagem 2d10 + clique d12 = d10+d12.
+    expect(clicarDadoSelecao(dadosPadraoTeste("vantagem"), 12, 2))
+      .toEqual([10, 12]);
+    expect(clicarDadoSelecao(dadosPadraoTeste("desvantagem"), 4, 2))
+      .toEqual([6, 4]);
+  });
+
   it("2d8 vira 2d10 com vantagem e 2d6 com desvantagem", () => {
     expect(conjuntoDaSelecao(deslocarSelecaoDegrau(selecaoPadrao(), 1)))
       .toBe("2d10");

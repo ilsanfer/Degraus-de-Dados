@@ -7,7 +7,7 @@ import { novoId, podeAcessarFicha, type Ficha } from "./ficha";
 import {
   CATALOGO_CONDICOES, aplicarCondicaoManual, removerCondicao,
 } from "./selos-condicoes";
-import { rotuloDuracao, type GravidadeCondicao } from "./talentos";
+import { nivelCondicao, rotuloDuracao } from "./talentos";
 import { escaparHtml } from "./texto";
 
 /**
@@ -15,21 +15,18 @@ import { escaparHtml } from "./texto";
  * expansível): selecionar um token e abrir o menu dele mostra
  * "Condições" — ativas com × para remover, vantagem/
  * desvantagem e, expandindo, o catálogo de selos (12) +
- * personalizada com gravidade. Mesma escrita dos Bastidores
+ * personalizada com nível numérico (+ e −, sem limite;
+ * Mestre 2026-12-29). Mesma escrita dos Bastidores
  * (editarFichaToken, duração manual): selo no token e chip na
  * ficha aparecem na hora. Sem acesso à ficha, nada vaza.
  */
 const app = document.getElementById("app")!;
 const escapar = escaparHtml;
 let expandido = false;
-let gravidade: GravidadeCondicao = "leve";
+let nivel = 1;
 let nomePersonalizada = "";
 let desenhando = false;
 let redesenharDepois = false;
-
-const ROTULO_GRAVIDADE: Record<GravidadeCondicao, string> = {
-  leve: "leve", media: "média", grave: "grave",
-};
 
 function mensagem(texto: string) {
   app.innerHTML = `<div class="cond-menu"><h1>Condições</h1>
@@ -81,7 +78,7 @@ function desenharToken(
   const chips = (ficha.condicoes ?? []).map((c) =>
     `<span class="cond-chip" title="${escapar(c.fonte)} · ${
       escapar(rotuloDuracao(c.duracao))}">${escapar(c.nome)} · ${
-      ROTULO_GRAVIDADE[c.gravidade]} <button data-remover="${
+      nivelCondicao(c)} <button data-remover="${
       escapar(c.id)}" aria-label="Remover ${escapar(c.nome)}">×</button></span>`)
     .join("");
   app.innerHTML = `<div class="cond-menu">
@@ -89,24 +86,24 @@ function desenharToken(
     <div class="cond-chips">${chips
       || `<span class="sub">Sem condições.</span>`}
       ${ficha.vantagem
-        ? `<span class="cond-chip vantagem">⭐ Vantagem</span>` : ""}
+        ? `<span class="cond-chip vantagem">🔺 Vantagem</span>` : ""}
       ${ficha.desvantagem
         ? `<span class="cond-chip desvantagem">🔻 Desvantagem</span>` : ""}
     </div>
     <div class="cond-linha">
-      <button data-vantagem class="${ficha.vantagem ? "on" : ""}">⭐ Vantagem</button>
+      <button data-vantagem class="${ficha.vantagem ? "on" : ""}">🔺 Vantagem</button>
       <button data-desvantagem class="${ficha.desvantagem ? "on" : ""}">🔻 Desvantagem</button>
     </div>
     <button class="cond-expandir" data-expandir aria-expanded="${expandido}">
       ${expandido ? "▾" : "▸"} Aplicar condição</button>
     ${expandido ? `
     <div class="cond-linha">
-      <label class="sub">Gravidade
-        <select class="cond-gravidade" data-gravidade aria-label="Gravidade">
-          ${(["leve", "media", "grave"] as GravidadeCondicao[]).map((g) =>
-            `<option value="${g}" ${gravidade === g ? "selected" : ""}>${
-              ROTULO_GRAVIDADE[g]}</option>`).join("")}
-        </select></label>
+      <span class="sub">Nível</span>
+      <span class="cond-nivel" role="group" aria-label="Nível da condição">
+        <button data-nivel="-1" aria-label="Diminuir nível">−</button>
+        <span class="cond-numero" aria-label="Nível">${nivel}</span>
+        <button data-nivel="1" aria-label="Aumentar nível">+</button>
+      </span>
     </div>
     <div class="cond-catalogo">
       ${CATALOGO_CONDICOES.map((c) =>
@@ -133,7 +130,7 @@ function desenharToken(
     void gravar((f) => ({
       ...f,
       condicoes: aplicarCondicaoManual(f.condicoes ?? [], {
-        id: novoId("condicao"), nome, gravidade,
+        id: novoId("condicao"), nome, nivel,
       }),
     }));
   };
@@ -141,10 +138,12 @@ function desenharToken(
     expandido = !expandido;
     void desenhar();
   });
-  app.querySelector<HTMLSelectElement>("[data-gravidade]")
-    ?.addEventListener("change", (e) => {
-      gravidade = (e.target as HTMLSelectElement).value as GravidadeCondicao;
-    });
+  app.querySelectorAll<HTMLButtonElement>("[data-nivel]")
+    .forEach((b) => b.addEventListener("click", () => {
+      // Só + e −, sem limite superior; piso 1.
+      nivel = Math.max(1, nivel + Number(b.dataset.nivel));
+      void desenhar();
+    }));
   app.querySelector<HTMLInputElement>("#cond-nome")
     ?.addEventListener("input", (e) => {
       nomePersonalizada = (e.target as HTMLInputElement).value;

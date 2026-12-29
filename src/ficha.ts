@@ -93,7 +93,7 @@ export interface Ficha {
   profissao: string;
   atributos: Atributos;
   exaustao: number;
-  /** ⭐ Vantagem marcada: sucesso crítico do macro (0.0.19). */
+  /** 🔺 Vantagem marcada: sucesso crítico do macro (0.0.19). */
   vantagem: boolean;
   /** Condições aplicadas por talentos (v0.15.0). */
   condicoes: CondicaoAtiva[];
@@ -672,19 +672,22 @@ export function tokenFichaSeguindoSelecao(
   return acessiveis[0] ?? null;
 }
 
-/** Guia Dados com token (v0.13.6): só seleção ÚNICA de token
- *  acessível com ficha abre o menu completo de rolagem pelo
- *  token (Teste/Dano/Riqueza com custo, iniciativa e privacidade
- *  dele). Grupo, vazio, inacessível ou sem ficha = rolagem
- *  avulsa, como antes — nunca automação no token errado.
+/** Guia Dados com token: o MESMO menu completo do atributo
+ *  clicado na ficha (Mestre, 2026-12-29), para o mesmo token da
+ *  ficha — selecionar um token acessível com ficha troca o
+ *  contexto; grupo/vazio mantém o token fixado da ficha (abrir
+ *  o painel desseleciona, e a guia caía na rolagem avulsa
+ *  básica); sem fixado válido, o primeiro acessível com ficha.
+ *  Só sem nenhum token com ficha acessível é rolagem avulsa —
+ *  nunca automação no token errado/inacessível.
  *  `comFichaAcessiveis` já vem filtrado por podeAcessarFicha e
  *  pela presença de ficha. */
 export function tokenDadosSeguindoSelecao(
+  atual: string | null,
   selecao: string[] | undefined,
   comFichaAcessiveis: string[],
 ): string | null {
-  if (selecao?.length !== 1) return null;
-  return comFichaAcessiveis.includes(selecao[0]) ? selecao[0] : null;
+  return tokenFichaSeguindoSelecao(atual, selecao, comFichaAcessiveis);
 }
 
 /* ---- Duplicar token (v0.10.0) ---- */

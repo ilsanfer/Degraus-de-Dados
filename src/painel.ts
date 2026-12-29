@@ -51,9 +51,8 @@ import {
 } from "./ficha";
 import {
   CORES_DEGRAU, CONJUNTO_PADRAO, DEGRAUS,
-  ajustarModificador, ajustarSelecao,
-  previaSelecao,
-  selecaoPadrao, totalSelecao, type SelecaoDados,
+  ajustarModificador, clicarDadoSelecao, previaSelecao,
+  selecaoDeDados,
 } from "./rolador";
 import {
   contar, exporContadoresConsole, medir, medirAsync,
@@ -61,8 +60,7 @@ import {
 import { escaparHtml } from "./texto";
 import {
   CASAS_PADRAO, contaCasas, faixaDoNivel, fraseCasas, podeSalvarCasas,
-  rotuloAcaoCasas, rotuloDuracao, type CasasTalento,
-  type GravidadeCondicao,
+  nivelCondicao, rotuloAcaoCasas, rotuloDuracao, type CasasTalento,
 } from "./talentos";
 import {
   CATALOGO_CONDICOES, aplicarCondicaoManual, removerCondicao,
@@ -255,12 +253,12 @@ const casasRascunho = new Map<string, CasasTalento>();
 let buscaBastidores = "";
 /** Editor de condições manuais aberto nos Bastidores > Tokens
  *  (um token por vez) e a escolha em curso, que sobrevive a
- *  redesenhos: condição do catálogo ou personalizada escrita,
- *  gravidade leve/média/grave. */
+ *  redesenhos: condição do catálogo ou personalizada escrita
+ *  e o nível numérico (+ e −, sem limite; Mestre 2026-12-29). */
 let condicoesBastidorAbertoId: string | null = null;
 let condicaoManualEscolha = CATALOGO_CONDICOES[0].id;
 let condicaoManualNome = "";
-let condicaoManualGravidade: GravidadeCondicao = "leve";
+let condicaoManualNivel = 1;
 /** Bastidores (v0.14.0): subguias Tokens | Biblioteca. A lista
  *  da biblioteca só é lida/montada ao abrir a subguia dela
  *  (performance): `entradasBiblioteca` null = ainda não lida. */
@@ -284,16 +282,17 @@ let recusadasAbertas = false;
  * Ameaça/oculto nunca transmite — só quem rolou vê, log
  * só-do-mestre, sem espera de rede.
  */
-/** Guia Dados: sem token, seletor aparente e rolagem avulsa
- *  (só Comum, modificador +/−, popup livre). Com UM token
- *  selecionado acessível e com ficha (v0.13.7), a própria guia
- *  vira o menu completo de rolagem do popup — tipos
+/** Guia Dados: o MESMO menu completo do atributo clicado na
+ *  ficha (Mestre, 2026-12-29), para o token da ficha — tipos
  *  Comum/Teste/Dano/Riqueza, atributo escolhido no Teste, CD
  *  editável, custo PA/PR — rolando direto da guia, com as
  *  automações do token (passagem ao esgotar, destino da
- *  iniciativa/Chefe, privacidade) revalidadas no fundo.
- *  Estado sobrevive à troca de guia e a redesenhos. */
-let selecaoGuiaDados: SelecaoDados = selecaoPadrao();
+ *  iniciativa/Chefe, privacidade) revalidadas no fundo. Só sem
+ *  nenhum token com ficha acessível cai na rolagem avulsa
+ *  (só Comum, modificador +/−, popup livre).
+ *  Estado sobrevive à troca de guia e a redesenhos; os dados
+ *  vão na ordem dos cliques (fila do par). */
+let dadosGuiaDados: number[] = [8, 8];
 let modificadorGuiaDados = 0;
 let ultimoHtmlDados = "";
 let tokenDadosAtual: { id: string; nome: string } | null = null;
@@ -897,7 +896,7 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
       const conteudo = subguiaFicha === "jogo"
         ? `<div class="ficha-cartao"><div class="linha-espaco">
             <strong>Estados ativos</strong><span class="chip">Exaustão ${ficha.exaustao}</span>${
-            ficha.vantagem ? `<span class="chip chip-vantagem">⭐ Vantagem${
+            ficha.vantagem ? `<span class="chip chip-vantagem">🔺 Vantagem${
               editavel ? ` <button data-vantagem-remover aria-label="Remover vantagem">×</button>` : ""
             }</span>` : ""}${
             ficha.desvantagem ? `<span class="chip chip-desvantagem">🔻 Desvantagem${
@@ -1862,23 +1861,20 @@ function bibliotecaHtml(
 /**
  * Editor de condições sem macro (Bastidores > Tokens): lista as
  * condições ativas do token com x para remover, seletor do
- * catálogo de selos (12) ou personalizada escrita, gravidade
- * (nível do selo: leve 1, média 2, grave 3 — aplicar de novo
- * acumula e o selo mostra o número) e vantagem/desvantagem.
+ * catálogo de selos (12) ou personalizada escrita, nível
+ * numérico com + e − sem limite (aplicar de novo acumula e o
+ * selo mostra o número) e vantagem/desvantagem.
  * Grava na mesma lista da ficha que o macro usa, duração
  * manual: selo no token e chip na ficha aparecem na hora.
  */
 function condicoesBastidorHtml(token: Item, ficha: Ficha): string {
   if (condicoesBastidorAbertoId !== token.id) return "";
-  const rotuloGravidade: Record<GravidadeCondicao, string> = {
-    leve: "leve", media: "média", grave: "grave",
-  };
   const chips = (ficha.condicoes ?? []).map((c) =>
-    `<span class="chip chip-condicao" title="${escapar(c.fonte)} · ${escapar(rotuloDuracao(c.duracao))}">${escapar(c.nome)} · ${rotuloGravidade[c.gravidade]} <button data-bastidor-cond-remover="${token.id}" data-cond-id="${escapar(c.id)}" aria-label="Remover ${escapar(c.nome)}">×</button></span>`).join("");
+    `<span class="chip chip-condicao" title="${escapar(c.fonte)} · ${escapar(rotuloDuracao(c.duracao))}">${escapar(c.nome)} · ${nivelCondicao(c)} <button data-bastidor-cond-remover="${token.id}" data-cond-id="${escapar(c.id)}" aria-label="Remover ${escapar(c.nome)}">×</button></span>`).join("");
   return `<div class="bastidor-condicoes">
     <div class="bastidor-cond-chips">${chips
       || `<span class="sub">Sem condições.</span>`}
-      ${ficha.vantagem ? `<span class="chip chip-vantagem">⭐ Vantagem</span>` : ""}
+      ${ficha.vantagem ? `<span class="chip chip-vantagem">🔺 Vantagem</span>` : ""}
       ${ficha.desvantagem ? `<span class="chip chip-desvantagem">🔻 Desvantagem</span>` : ""}
     </div>
     <div class="bastidor-cond-linha">
@@ -1891,16 +1887,19 @@ function condicoesBastidorHtml(token: Item, ficha: Ficha): string {
         ? `<input data-bastidor-cond-nome maxlength="${MAX_TEXTO_CURTO}"
             placeholder="Nome da condição" autocomplete="off"
             value="${escapar(condicaoManualNome)}" />` : ""}
-      <select data-bastidor-cond-gravidade aria-label="Gravidade">
-        ${(["leve", "media", "grave"] as GravidadeCondicao[]).map((g) =>
-          `<option value="${g}" ${condicaoManualGravidade === g ? "selected" : ""}>${rotuloGravidade[g]}</option>`).join("")}
-      </select>
+      <span class="bastidor-cond-nivel" role="group" aria-label="Nível da condição">
+        <button class="controle" data-bastidor-cond-nivel="-1"
+          aria-label="Diminuir nível">−</button>
+        <span class="bastidor-cond-numero" aria-label="Nível">${condicaoManualNivel}</span>
+        <button class="controle" data-bastidor-cond-nivel="1"
+          aria-label="Aumentar nível">+</button>
+      </span>
       <button class="controle principal"
         data-bastidor-cond-aplicar="${token.id}">Aplicar</button>
     </div>
     <div class="bastidor-cond-linha">
       <button class="controle ${ficha.vantagem ? "on" : ""}"
-        data-bastidor-vantagem="${token.id}">⭐ Vantagem</button>
+        data-bastidor-vantagem="${token.id}">🔺 Vantagem</button>
       <button class="controle ${ficha.desvantagem ? "on" : ""}"
         data-bastidor-desvantagem="${token.id}">🔻 Desvantagem</button>
     </div>
@@ -2086,11 +2085,14 @@ function ligarBastidores(
     ?.addEventListener("input", (e) => {
       condicaoManualNome = (e.target as HTMLInputElement).value;
     });
-  secao.querySelector<HTMLSelectElement>("[data-bastidor-cond-gravidade]")
-    ?.addEventListener("change", (e) => {
-      condicaoManualGravidade =
-        (e.target as HTMLSelectElement).value as GravidadeCondicao;
-    });
+  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-cond-nivel]")
+    .forEach((b) => b.addEventListener("click", () => {
+      // Só + e −, sem limite superior; o piso é 1 (nível 0
+      // não aplica nada).
+      condicaoManualNivel = Math.max(1,
+        condicaoManualNivel + Number(b.dataset.bastidorCondNivel));
+      redesenharBastidores();
+    }));
   secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-cond-aplicar]")
     .forEach((b) => b.addEventListener("click", () => {
       const nome = condicaoManualEscolha === "personalizada"
@@ -2102,7 +2104,7 @@ function ligarBastidores(
         ...f,
         condicoes: aplicarCondicaoManual(f.condicoes ?? [], {
           id: novoId("condicao"), nome,
-          gravidade: condicaoManualGravidade,
+          nivel: condicaoManualNivel,
         }),
       }));
     }));
@@ -2526,15 +2528,16 @@ function ligarBiblioteca(
 }
 
 /**
- * Guia Dados (260 px). Com UM token selecionado acessível e
- * com ficha (v0.13.7), a guia É o menu completo de rolagem —
- * o mesmo do popup (src/menu-rolagem.ts): tipos
- * Comum/Teste/Dano/Riqueza, atributo escolhido no Teste, CD
- * editável, custo PA/PR, rolando direto da guia com as
- * automações do token revalidadas no fundo. Sem token (grupo,
- * vazio, inacessível, sem ficha), rolagem avulsa como antes:
- * seletor aparente, modificador +/− e Rolar abre o popup
- * livre (só Comum, sem fabricar teste de iniciativa).
+ * Guia Dados (260 px): o mesmo menu completo do atributo
+ * clicado na ficha (src/menu-rolagem.ts), para o token da
+ * ficha — selecionar troca, grupo/vazio mantém o fixado
+ * (abrir o painel desseleciona; antes a guia caía na avulsa
+ * básica). Tipos Comum/Teste/Dano/Riqueza, atributo escolhido
+ * no Teste, CD editável, custo PA/PR, rolando direto da guia
+ * com as automações do token revalidadas no fundo. Só sem
+ * nenhum token com ficha acessível: rolagem avulsa, seletor
+ * aparente em par, modificador +/− e Rolar abre o popup livre
+ * (só Comum, sem fabricar teste de iniciativa).
  */
 function desenharDados(
   tokens?: Map<string, Item>, quem?: Quem,
@@ -2545,7 +2548,8 @@ function desenharDados(
     const comFicha = tokensAcessiveis(tokens, quem)
       .filter((t) => fichaDoToken(t));
     const id = tokenDadosSeguindoSelecao(
-      selecao, comFicha.map((t) => t.id));
+      tokenFichaId, selecao, comFicha.map((t) => t.id));
+    if (id) tokenFichaId = id;
     const token = id ? tokens.get(id) : undefined;
     const ficha = token ? fichaDoToken(token) : null;
     tokenDadosAtual = token && ficha
@@ -2602,7 +2606,8 @@ function desenharDados(
         dadoRiquezaInicial: 0,
         modificadorInicial: modificadorGuiaDados,
         mostrarModificador: true,
-        selecaoInicial: selecaoGuiaDados,
+        selecaoInicial: selecaoDeDados(dadosGuiaDados),
+        dadosIniciais: dadosGuiaDados,
         cdInicial: 0,
         confirmacaoRiqueza: null,
         confirmarRiquezaExterna: true,
@@ -2610,13 +2615,14 @@ function desenharDados(
         ...externo,
       }, {
         // Cancelar na guia não fecha painel: volta ao padrão
-        // (Teste, CD 9, 2d8) para a próxima rolagem.
+        // (Teste, CD 9, par 2d8 deslocado pelo efeito) para a
+        // próxima rolagem.
         onCancelar: () => menuDados?.reiniciar(),
         // Rolou direto da guia: painel continua aberto, dados
         // na mesa; confirmação de Riqueza volta pelo fundo.
         onFechar: () => undefined,
         onMudou: (estado) => {
-          selecaoGuiaDados = estado.selecao;
+          dadosGuiaDados = estado.dados;
           modificadorGuiaDados = estado.modificador;
           pedirAlturaDoConteudo();
         },
@@ -2629,24 +2635,28 @@ function desenharDados(
   menuDados = null;
   menuDadosTokenId = null;
   menuDadosAssinatura = "";
-  const vazio = totalSelecao(selecaoGuiaDados) === 0;
+  // Avulsa também em par (padrão 2d8): clique troca um dos
+  // dois, de novo no mesmo forma o par — sem botão de tirar.
+  const parGuia = dadosGuiaDados.length >= 2
+    ? dadosGuiaDados.slice(-2)
+    : dadosGuiaDados.length === 1
+      ? [dadosGuiaDados[0], dadosGuiaDados[0]] : [8, 8];
+  const selecaoGuiaDados = selecaoDeDados(parGuia);
   const dados = DEGRAUS.map((faces) => {
     const qtd = selecaoGuiaDados[faces] ?? 0;
     return `<span class="seletor-dado">
         <button class="seletor-forma forma-d${faces}"
           data-dado-guia="${faces}"
           style="background:${CORES_DEGRAU[faces]}"
-          title="d${faces}: clique adiciona, clique direito tira"
-          aria-label="Adicionar um d${faces} ao conjunto">${faces}</button>
-        ${qtd > 0 ? `<span class="seletor-selo">${qtd}</span>
-        <button class="seletor-tirar" data-dado-guia-tirar="${faces}"
-          aria-label="Tirar um d${faces} do conjunto">−</button>` : ""}
+          title="d${faces}: clique troca um dado do par"
+          aria-label="Selecionar d${faces} no conjunto">${faces}</button>
+        ${qtd > 0 ? `<span class="seletor-selo">${qtd}</span>` : ""}
       </span>`;
   }).join("");
   const html = `<div class="guia-dados">
-    <span class="seletor-dica">Rolagem avulsa — selecione um token com ficha para Teste/Dano/Riqueza</span>
+    <span class="seletor-dica">Rolagem avulsa — nenhum token com ficha acessível para Teste/Dano/Riqueza</span>
     <span class="seletor-dados">${dados}</span>
-    <span class="seletor-dica">clique adiciona · clique direito tira</span>
+    <span class="seletor-dica">clique troca um dos dois · de novo no mesmo forma o par</span>
     <span class="dados-modificador">
       <button class="iconbtn" data-modificador="-1"
         aria-label="Diminuir o modificador">−</button>
@@ -2656,29 +2666,21 @@ function desenharDados(
     </span>
     <span class="seletor-previa">Conjunto:
       <strong>${previaSelecao(selecaoGuiaDados, modificadorGuiaDados)}</strong></span>
-    <button class="controle principal" data-dados-rolar
-      ${vazio ? "disabled" : ""}>🎲 Rolar</button>
+    <button class="controle principal" data-dados-rolar>🎲 Rolar</button>
   </div>`;
   if (html === ultimoHtmlDados) return;
   ultimoHtmlDados = html;
   secao.innerHTML = html;
-  const ajustar = (faces: number, delta: number) => {
-    selecaoGuiaDados = ajustarSelecao(selecaoGuiaDados, faces, delta);
-    desenharDados();
-    pedirAlturaDoConteudo();
-  };
   secao.querySelectorAll<HTMLButtonElement>("[data-dado-guia]")
     .forEach((botao) => {
       const faces = Number(botao.dataset.dadoGuia);
-      botao.addEventListener("click", () => ajustar(faces, 1));
-      botao.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        ajustar(faces, -1);
+      botao.addEventListener("click", () => {
+        dadosGuiaDados = clicarDadoSelecao(parGuia, faces, 2);
+        desenharDados();
+        pedirAlturaDoConteudo();
       });
+      botao.addEventListener("contextmenu", (e) => e.preventDefault());
     });
-  secao.querySelectorAll<HTMLButtonElement>("[data-dado-guia-tirar]")
-    .forEach((botao) => botao.addEventListener("click", () =>
-      ajustar(Number(botao.dataset.dadoGuiaTirar), -1)));
   secao.querySelectorAll<HTMLButtonElement>("[data-modificador]")
     .forEach((botao) => botao.addEventListener("click", () => {
       modificadorGuiaDados = ajustarModificador(
@@ -2691,7 +2693,6 @@ function desenharDados(
       // Sem token: popup livre como antes (0.0.13), já com o
       // conjunto/modificador da guia, sem tokenId — rolagem
       // livre não fabrica teste de iniciativa (revisão P0 6).
-      if (totalSelecao(selecaoGuiaDados) === 0) return;
       void OBR.broadcast.sendMessage(CANAL_UI, {
         tipo: "abrir-popup-rolagem",
         tokenId: "",

@@ -179,7 +179,7 @@ function parteImpressaoItem(
          ...(Array.isArray(ficha.condicoes)
            ? ficha.condicoes.slice(0, 30).map((c) => {
              const condicao = (c ?? {}) as Record<string, unknown>;
-             return `${condicao.nome ?? ""}:${condicao.gravidade ?? ""}`;
+             return `${condicao.nome ?? ""}:${condicao.gravidade ?? ""}:${condicao.nivel ?? ""}`;
            })
            : []),
         ].join(",")

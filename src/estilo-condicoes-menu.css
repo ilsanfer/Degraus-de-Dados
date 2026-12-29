@@ -35,9 +35,11 @@
   padding:7px 9px; border-radius:9px;
   border:1px solid rgba(255,255,255,.25); background:#1a1c24;
   color:#eee; font:inherit; font-size:12.5px; }
-.cond-personalizada select, .cond-gravidade { padding:7px 6px;
-  border-radius:9px; border:1px solid rgba(255,255,255,.25);
-  background:#2c303c; color:#eee; font-weight:700; font-size:12.5px; }
+/* Nível numérico da condição: só − número +, sem limite. */
+.cond-nivel { display:inline-flex; align-items:center; gap:4px; }
+.cond-nivel button { min-width:28px; padding:5px 8px; }
+.cond-numero { min-width:22px; text-align:center;
+  font-weight:800; font-size:13px; color:#fff; }
 .cond-personalizada button { padding:7px 10px; border-radius:9px;
   border:0; background:#ffd95e; color:#222; font-weight:800;
   font-size:12.5px; cursor:pointer; }

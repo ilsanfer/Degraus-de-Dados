@@ -216,10 +216,15 @@ export function montarNotacao(conjunto: string, bonus: number): string {
 }
 
 /**
- * Seletor de dados por botões (interface inspirada no Dice+,
- * só o gesto: clique esquerdo adiciona, direito tira — sem
- * copiar arte nem código). A seleção é só quantidades por
- * degrau; o conjunto nasce dela, sem digitar notação.
+ * Seletor de dados por botões, sem digitar notação e sem botão
+ * de tirar (Mestre, 2026-12-29): Comum/Teste são sempre um par
+ * (padrão 2d8); clicar num dado troca um dos dois — 2d8, clique
+ * no d10 vira d8+d10 — e clicar de novo no mesmo forma o par
+ * dele (2d10), removendo o outro. A ordem dos cliques é a fila:
+ * o clique novo entra e o mais antigo sai. Dano é a exceção ao
+ * padrão de dois: nasce com um dado, mas o clique adiciona
+ * mais dados (clique direito tira um); Riqueza tem seletor
+ * próprio de um dado.
  */
 export type SelecaoDados = Readonly<Record<number, number>>;
 
@@ -228,39 +233,114 @@ export function selecaoPadrao(): Record<number, number> {
   return { 4: 0, 6: 0, 8: 2, 10: 0, 12: 0 };
 }
 
+/** Par padrão do Teste já deslocado pela vantagem/desvantagem
+ *  aplicada: 2d10 com vantagem, 2d6 com desvantagem. */
+export function dadosPadraoTeste(
+  efeito: "vantagem" | "desvantagem" | null,
+): number[] {
+  return deslocarDadosDegrau([8, 8],
+    efeito === "vantagem" ? 1 : efeito === "desvantagem" ? -1 : 0);
+}
+
 export function totalSelecao(selecao: SelecaoDados): number {
   return DEGRAUS.reduce((soma, faces) => soma + (selecao[faces] ?? 0), 0);
 }
 
-/** Adiciona (+1) ou tira (−1) um dado do degrau, sem passar de
- *  zero nem do teto de dados por rolagem. Devolve seleção nova. */
-export function ajustarSelecao(
-  selecao: SelecaoDados, faces: number, delta: number,
-): Record<number, number> {
-  const nova = { ...selecaoPadrao(), ...selecao };
-  if (!(DEGRAUS as readonly number[]).includes(faces)) return nova;
-  const alvo = (nova[faces] ?? 0) + delta;
-  if (alvo < 0) return nova;
-  if (delta > 0 && totalSelecao(nova) >= MAX_DADOS) return nova;
-  nova[faces] = alvo;
-  return nova;
+/** Seleção (quantidades) -> dados individuais, em ordem de
+ *  degrau. Só degraus do sistema, quantidades inteiras. */
+export function expandirSelecao(selecao: SelecaoDados): number[] {
+  const dados: number[] = [];
+  for (const faces of DEGRAUS) {
+    const qtd = Math.max(0, Math.floor(selecao[faces] ?? 0));
+    for (let i = 0; i < qtd; i += 1) dados.push(faces);
+  }
+  return dados;
+}
+
+/** Dados individuais -> seleção (quantidades por degrau). */
+export function selecaoDeDados(dados: readonly number[]): Record<number, number> {
+  const selecao: Record<number, number> = {};
+  for (const faces of dados) {
+    if ((DEGRAUS as readonly number[]).includes(faces)) {
+      selecao[faces] = (selecao[faces] ?? 0) + 1;
+    }
+  }
+  return selecao;
+}
+
+/**
+ * Clique no seletor em par: o dado clicado entra como o mais
+ * recente e a seleção fica com `quantidade` dados (2 no
+ * Comum/Teste, 1 no Comum nascido de um dado só). 2d8 + clique
+ * d10 = [8, 10]; + clique d10 = [10, 10]. Seleção curta
+ * completa com o clicado; longa fica com os mais recentes.
+ * Degrau fora do sistema não muda nada.
+ */
+export function clicarDadoSelecao(
+  dados: readonly number[], faces: number, quantidade: number,
+): number[] {
+  const validos = dados.filter((d) =>
+    (DEGRAUS as readonly number[]).includes(d));
+  if (!(DEGRAUS as readonly number[]).includes(faces)) return validos;
+  const alvo = Math.max(1, Math.min(MAX_DADOS, Math.floor(quantidade)));
+  const fila = [...(alvo > 1 ? validos.slice(-(alvo - 1)) : []), faces];
+  while (fila.length < alvo) fila.unshift(faces);
+  return fila;
+}
+
+/**
+ * Dano (Mestre, 2026-12-29): nasce com um dado, mas permite
+ * selecionar mais de um — cada clique adiciona um dado do
+ * degrau clicado, até o teto da rolagem. Degrau fora do
+ * sistema não muda nada.
+ */
+export function adicionarDadoSelecao(
+  dados: readonly number[], faces: number,
+): number[] {
+  const validos = dados.filter((d) =>
+    (DEGRAUS as readonly number[]).includes(d));
+  if (!(DEGRAUS as readonly number[]).includes(faces)) return validos;
+  if (validos.length >= MAX_DADOS) return validos;
+  return [...validos, faces];
+}
+
+/**
+ * Clique direito no Dano tira um dado do degrau clicado (o
+ * mais recente dele), sem botão de menos. Nunca zera: o dano
+ * fica com pelo menos um dado.
+ */
+export function removerDadoSelecao(
+  dados: readonly number[], faces: number,
+): number[] {
+  const validos = dados.filter((d) =>
+    (DEGRAUS as readonly number[]).includes(d));
+  if (validos.length <= 1) return validos;
+  const i = validos.lastIndexOf(faces);
+  if (i < 0) return validos;
+  return [...validos.slice(0, i), ...validos.slice(i + 1)];
+}
+
+/** Um dado sobe/desce um degrau da escada, travado em d4/d12. */
+export function deslocarDadoDegrau(faces: number, delta: number): number {
+  const i = DEGRAUS.indexOf(faces as typeof DEGRAUS[number]);
+  if (i < 0) return faces;
+  return DEGRAUS[Math.max(0, Math.min(DEGRAUS.length - 1, i + delta))];
 }
 
 /** Vantagem/desvantagem (Mestre): cada dado do teste sobe ou
  *  desce um degrau de categoria (2d8 -> 2d10 / 2d6), travado
  *  nas pontas d4/d12. */
+export function deslocarDadosDegrau(
+  dados: readonly number[], delta: number,
+): number[] {
+  return dados.map((faces) => deslocarDadoDegrau(faces, delta));
+}
+
 export function deslocarSelecaoDegrau(
   selecao: SelecaoDados, delta: number,
 ): SelecaoDados {
-  const nova: Record<number, number> = {};
-  for (const faces of DEGRAUS) {
-    const qtd = selecao[faces] ?? 0;
-    if (!qtd) continue;
-    const i = Math.max(0, Math.min(DEGRAUS.length - 1,
-      DEGRAUS.indexOf(faces) + delta));
-    nova[DEGRAUS[i]] = (nova[DEGRAUS[i]] ?? 0) + qtd;
-  }
-  return nova;
+  return selecaoDeDados(
+    deslocarDadosDegrau(expandirSelecao(selecao), delta));
 }
 
 /** Conjunto da seleção ("2d8", "d8+d10"); vazio = nenhum dado. */

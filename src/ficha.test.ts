@@ -413,19 +413,25 @@ describe("0.0.11: ficha segue a seleção", () => {
   });
 });
 
-describe("v0.13.6: guia Dados segue seleção única com ficha", () => {
+describe("guia Dados é o menu completo do token da ficha", () => {
   const comFicha = ["a", "b", "c"];
-  it("um token acessível com ficha vira o contexto da rolagem", () => {
-    expect(tokenDadosSeguindoSelecao(["b"], comFicha)).toBe("b");
+  it("selecionar um token acessível com ficha troca o contexto", () => {
+    expect(tokenDadosSeguindoSelecao("a", ["b"], comFicha)).toBe("b");
   });
-  it("grupo, vazio ou sem seleção é rolagem avulsa", () => {
-    expect(tokenDadosSeguindoSelecao(["a", "b"], comFicha)).toBeNull();
-    expect(tokenDadosSeguindoSelecao([], comFicha)).toBeNull();
-    expect(tokenDadosSeguindoSelecao(undefined, comFicha)).toBeNull();
+  it("grupo/vazio mantém o token fixado da ficha (painel desseleciona)", () => {
+    expect(tokenDadosSeguindoSelecao("b", ["a", "c"], comFicha)).toBe("b");
+    expect(tokenDadosSeguindoSelecao("b", [], comFicha)).toBe("b");
+    expect(tokenDadosSeguindoSelecao("b", undefined, comFicha)).toBe("b");
   });
-  it("inacessível ou sem ficha nunca vira contexto", () => {
-    expect(tokenDadosSeguindoSelecao(["alheio"], comFicha)).toBeNull();
-    expect(tokenDadosSeguindoSelecao(["a"], [])).toBeNull();
+  it("sem fixado válido, primeiro acessível com ficha", () => {
+    expect(tokenDadosSeguindoSelecao(null, [], comFicha)).toBe("a");
+    expect(tokenDadosSeguindoSelecao("sumiu", [], comFicha)).toBe("a");
+    expect(tokenDadosSeguindoSelecao("alheio", ["alheio"], comFicha))
+      .toBe("a");
+  });
+  it("só sem nenhum token com ficha acessível é rolagem avulsa", () => {
+    expect(tokenDadosSeguindoSelecao("a", ["a"], [])).toBeNull();
+    expect(tokenDadosSeguindoSelecao(null, undefined, [])).toBeNull();
   });
 });
 

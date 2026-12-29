@@ -3,7 +3,7 @@ import {
   FRACAO_GLIFO_SELO_CONDICAO,
 } from "./constantes";
 import { espessuraArcoRecurso, raioRodaIndicativa } from "./recursos";
-import type { CondicaoAtiva, GravidadeCondicao } from "./talentos";
+import { nivelCondicao, type CondicaoAtiva, type GravidadeCondicao } from "./talentos";
 import { restantesBloqueios } from "./defesa";
 
 /**
@@ -95,7 +95,7 @@ export interface SeloCondicao {
   chave: string;
   nome: string;
   cor: string;
-  /** Nível/acúmulo: leve 1, média 2, grave 3; repetições somam. */
+  /** Nível/acúmulo numérico, sem limite; repetições somam. */
   nivel: number;
   /** Hora do relógio onde o selo cola (3/9 fixos p/ vantagem/desv.). */
   hora: number;
@@ -126,8 +126,6 @@ function hashNome(nomeNormalizado: string): string {
   return (h >>> 0).toString(36);
 }
 
-const nivelGravidade = (gravidade: unknown): number =>
-  gravidade === "grave" ? 3 : gravidade === "media" ? 2 : 1;
 
 interface FichaBrutaSelos {
   condicoes?: unknown;
@@ -182,8 +180,8 @@ export function montarSelosCondicoes(fichaBruta: unknown): SeloCondicao[] {
     const chave = catalogo
       ? catalogo.id
       : `personalizada:${hashNome(normalizarNome(nome))}`;
-    const nivel = nivelGravidade(
-      (bruta as { gravidade?: unknown }).gravidade);
+    const nivel = nivelCondicao(
+      bruta as { nivel?: unknown; gravidade?: unknown });
     const existente = agrupados.get(chave);
     if (existente) existente.nivel += nivel;
     else {
@@ -511,25 +509,31 @@ export function comandosGlifoSelo(
 /* ---------- Aplicação manual (Bastidores, sem macro) ---------- */
 
 /**
- * Condição colocada à mão nos Bastidores > Tokens: entra na
- * mesma lista `condicoes` da ficha que o macro grava, então o
- * selo no token, o chip na ficha e a reorganização de posições
- * funcionam igual — sem teste, sem custo, sem fila. Duração
- * "manual": não expira por turno nem pede sustentação; sai
- * quando alguém remove (chip na ficha ou × nos Bastidores).
- * Aplicar a mesma de novo ACUMULA (nova entrada; o selo soma
- * os níveis e mostra o número), como reaplicar pelo macro.
- * Nome vazio ou lista cheia (30, teto da normalização) não
- * muda nada.
+ * Condição colocada à mão (Bastidores > Tokens e menu nativo
+ * do token): entra na mesma lista `condicoes` da ficha que o
+ * macro grava, então o selo no token, o chip na ficha e a
+ * reorganização de posições funcionam igual — sem teste, sem
+ * custo, sem fila. Duração "manual": não expira por turno nem
+ * pede sustentação; sai quando alguém remove (chip na ficha
+ * ou × no editor).
+ * O nível é NÚMERO com + e −, sem limite superior (Mestre,
+ * 2026-12-29) — nada de leve/média/grave aqui. Aplicar a
+ * mesma de novo ACUMULA (nova entrada; o selo soma os níveis
+ * e mostra o número). Nome vazio, nível inválido ou lista
+ * cheia (30, teto da normalização) não muda nada.
  */
 export function aplicarCondicaoManual(
   condicoes: CondicaoAtiva[],
-  nova: { id: string; nome: string; gravidade: GravidadeCondicao },
+  nova: { id: string; nome: string; nivel: number },
 ): CondicaoAtiva[] {
   const nome = nova.nome.trim().slice(0, 200);
-  if (!nome || condicoes.length >= 30) return condicoes;
+  const nivel = Math.floor(Number(nova.nivel));
+  if (!nome || !Number.isFinite(nivel) || nivel < 1
+    || condicoes.length >= 30) return condicoes;
+  const gravidade: GravidadeCondicao =
+    nivel === 1 ? "leve" : nivel === 2 ? "media" : "grave";
   return [...condicoes, {
-    id: nova.id, nome, gravidade: nova.gravidade,
+    id: nova.id, nome, gravidade, nivel,
     duracao: "manual", fonte: "Bastidores",
     aplicadaRodada: 0, aplicadaAgindoId: null,
     autorId: "", autorNome: "", sustentacaoPm: 0,

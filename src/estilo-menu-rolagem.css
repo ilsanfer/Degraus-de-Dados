@@ -28,14 +28,14 @@
   color:#241a00; font-weight:800; font-size:12px; display:flex;
   align-items:center; justify-content:center; border:2px solid #181820;
   pointer-events:none; }
-.popup-rolagem .seletor-tirar { position:absolute; bottom:-7px; right:-3px;
-  width:20px; height:20px; border-radius:999px; border:2px solid #181820;
-  background:#2a2e38; color:#eee; font-size:13px; line-height:1;
-  cursor:pointer; padding:0; }
 .popup-rolagem .seletor-dica { font-size:11px; color:#cfd3dc;
   text-align:center; margin-top:8px; }
 .popup-linha { display:flex; align-items:center; gap:8px; margin-top:14px; }
 .popup-rotulo { width:70px; color:#cfd3dc; flex:none; }
+/* CD centralizado (Mestre, 2026-12-29): rótulo + − valor +
+   como grupo no centro do menu, não encostado à esquerda. */
+.popup-linha-cd { justify-content:center; }
+.popup-linha-cd .popup-rotulo { width:auto; }
 .popup-atributos { display:flex; gap:6px; flex:1; }
 .popup-atributos button { flex:1; padding:7px 0; border-radius:8px;
   border:1px solid rgba(255,255,255,.25); background:#2a2e38;

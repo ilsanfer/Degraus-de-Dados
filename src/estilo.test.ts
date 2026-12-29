@@ -11,6 +11,7 @@ const editor = readFileSync("src/editor.ts", "utf8");
 const cssMesa = readFileSync("src/estilo-mesa.css", "utf8");
 const mesa = readFileSync("src/mesa.ts", "utf8");
 const log = readFileSync("src/log.ts", "utf8");
+const logHtml = readFileSync("log.html", "utf8");
 const popup = readFileSync("src/popup-rolagem.ts", "utf8")
   + readFileSync("src/menu-rolagem.ts", "utf8");
 const bandeiras = readFileSync("src/bandeiras.ts", "utf8");
@@ -151,9 +152,16 @@ describe("guias Ficha | Bastidores | Dados (iniciativa nas bandeiras)", () => {
       new URL("./condicoes-menu.ts", import.meta.url), "utf8");
     for (const trecho of ["data-expandir", "CATALOGO_CONDICOES",
       "aplicarCondicaoManual", "removerCondicao",
-      "podeAcessarFicha", "data-vantagem", "data-desvantagem"]) {
+      "podeAcessarFicha", "data-vantagem", "data-desvantagem",
+      // Ícones espelhados na mesma linguagem: triângulo para
+      // cima/desvantagem para baixo (estrela era incompatível).
+      "🔺 Vantagem", "🔻 Desvantagem"]) {
       expect(menu).toContain(trecho);
     }
+    expect(menu).not.toContain("⭐");
+    expect(painel).toContain("🔺 Vantagem");
+    expect(painel).toContain("🔻 Desvantagem");
+    expect(painel).not.toContain("⭐");
     for (const rotulo of ["Adicionar à iniciativa", "Abrir ficha",
       "Opções do plugin", "Recursos (PV/PM/PA/PR)"]) {
       expect(fundo).not.toContain(rotulo);
@@ -244,7 +252,7 @@ describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () 
       expect(painel).toContain(trecho);
     }
     expect(painel).not.toContain("data-dado-seletor");
-    for (const trecho of ["selecaoPadrao", "ajustarSelecao",
+    for (const trecho of ["clicarDadoSelecao", "dadosPadraoTeste",
       "previaSelecao", "rolarConjunto", "rolagem-mesa", "resultadoId"]) {
       expect(popup).toContain(trecho);
     }
@@ -254,12 +262,17 @@ describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () 
     expect(painel).toContain('data-guia="dados">Dados</button>');
     expect(painel).toContain('id="guia-dados"');
     expect(painel).toContain('desenharDados(tokens, quem, selecao, combate)');
-    // Seletor aparente nela: mesmo gesto, selo e − do toque.
-    for (const trecho of ["data-dado-guia", "data-dado-guia-tirar",
+    // Seletor aparente nela: par padrão, clique troca um dos
+    // dois, sem botão de tirar (Mestre, 2026-12-29).
+    for (const trecho of ["data-dado-guia",
       "data-modificador", "data-dados-rolar", "ajustarModificador",
+      "clicarDadoSelecao(parGuia, faces, 2)",
       "previaSelecao(selecaoGuiaDados, modificadorGuiaDados)"]) {
       expect(painel).toContain(trecho);
     }
+    expect(painel).not.toContain("data-dado-guia-tirar");
+    expect(popup).not.toContain("data-tirar");
+    expect(popup).not.toContain("seletor-tirar");
     // Rolagem livre abre o popup como os macros (0.0.13).
     expect(painel).toContain('tipo: "abrir-popup-rolagem"');
     expect(painel).toContain('tipoRolagem: "comum"');
@@ -277,10 +290,17 @@ describe("v0.10.0: arcos na borda, indicação leve, cópia, balão, Dice+", () 
     // Atributo só pergunta quando o macro não definiu; CD padrão 9.
     expect(popup).toContain("precisaPerguntarAtributo(atributoDefinido)");
     expect(popup).toContain("CD_PADRAO_POPUP");
-    // Clique direito tira sem menu de contexto; − do toque.
+    // Sem tirar dado: clique troca no par; clique direito só
+    // não abre o menu do navegador sobre o seletor.
     expect(popup).toContain('addEventListener("contextmenu"');
-    expect(popup).toContain("e.preventDefault();");
-    expect(popup).toContain("ajustar(faces, -1)");
+    expect(popup).toContain("e.preventDefault()");
+    expect(popup).toContain("clicarDadoSelecao(dados, faces, quantidade)");
+    // Dano aceita mais de um dado (clique adiciona, direito
+    // tira) e a linha da CD é centralizada (Mestre, 2026-12-29).
+    expect(popup).toContain("adicionarDadoSelecao(dadosDano, faces)");
+    expect(popup).toContain("removerDadoSelecao(dadosDano, faces)");
+    expect(popup).toContain("popup-linha popup-linha-cd");
+    expect(popup).not.toContain("ajustar(faces, -1)");
   });
   it("leveza: só a guia/subguia visível é montada", () => {
     expect(painel).toContain('if (guiaAtual === "ficha") desenharFicha');
@@ -519,6 +539,14 @@ describe("0.0.7: notificação de 5 s e log só de texto", () => {
       '`&aberto=${logFlutuanteAberto ? "1" : "0"}`');
     expect(cssMesa).toMatch(/\.log-lista \{[^}]*overflow-y:auto/);
     expect(cssMesa).toMatch(/\.log-lista \{[^}]*min-height:0/);
+    // Padrão mostrando o mais recente, sem rolar (Mestre,
+    // 2026-12-29): altura contida na página (senão a lista
+    // cresce além do popover e o fim fica fora) e estado de
+    // acompanhar o fim fora do DOM reconstruído a cada entrada.
+    expect(logHtml).toContain("html,body,#app{height:100%}");
+    expect(log).toContain("let seguindoFim = true;");
+    expect(log).toContain("if (aberto) seguindoFim = true;");
+    expect(log).not.toContain("dataset.noFim");
     // Limite antes das outras interfaces: altura contida e
     // lista crescendo para cima a partir da pílula.
     expect(fundo).toContain("alturaLog(alturaTela, logFlutuanteAberto)");
@@ -1011,10 +1039,11 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
     expect(painel).toContain("ultimaGuiaAvisada = guiaAtual");
   });
   it("v0.13.7: guia Dados É o menu completo; CD editável; atributo escolhível", () => {
-    // Seleção única acessível com ficha monta o menu NA guia
-    // (captura do Mestre), sem abrir popup; grupo/vazio/
-    // inacessível/sem ficha segue avulsa.
+    // Mesmo menu completo do atributo, para o token da ficha:
+    // selecionar troca, grupo/vazio mantém o fixado; só sem
+    // token com ficha acessível segue avulsa.
     expect(painel).toContain("tokenDadosSeguindoSelecao(");
+    expect(painel).toContain("tokenFichaId, selecao, comFicha.map");
     expect(painel).toContain(".filter((t) => fichaDoToken(t))");
     expect(painel).toContain("montarMenuRolagem(secao, {");
     expect(painel).toContain("envolverPopup: false");

@@ -195,6 +195,11 @@ button.iconbtn:disabled { opacity:.35; cursor:default; }
 .bastidor-cond-linha input { flex:1 1 110px; }
 .bastidor-cond-linha button.controle.on {
   background:rgba(91,62,168,.65); border-color:rgba(160,130,240,.7); }
+/* Nível numérico da condição: só − número +, sem limite. */
+.bastidor-cond-nivel { display:inline-flex; align-items:center; gap:4px; }
+.bastidor-cond-nivel button { min-width:24px; padding:2px 6px; }
+.bastidor-cond-numero { min-width:20px; text-align:center;
+  font-weight:800; font-size:12px; color:#fff; }
 /* v0.10.0: RP, descrição e notas em lista */
 textarea.ficha-campo.rp { min-height:30px; margin-bottom:6px; }
 textarea.ficha-campo.notas { min-height:56px; }
@@ -219,10 +224,6 @@ textarea.ficha-campo.notas { min-height:56px; }
   height:20px; border-radius:999px; background:#ffd95e; color:#241a00;
   font-weight:800; font-size:12px; display:flex; align-items:center;
   justify-content:center; border:2px solid #181820; pointer-events:none; }
-.seletor-tirar { position:absolute; bottom:-7px; right:-3px; width:20px;
-  height:20px; border-radius:999px; border:2px solid #181820;
-  background:#2a2e38; color:#eee; font-size:13px; line-height:1;
-  cursor:pointer; padding:0; }
 .seletor-dica { flex-basis:100%; font-size:11px; color:#cfd3dc;
   text-align:center; }
 .seletor-previa { flex:1; font-size:13px; }

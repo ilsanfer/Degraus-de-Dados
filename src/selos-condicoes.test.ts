@@ -263,11 +263,11 @@ describe("glifo na cena", () => {
 describe("condição manual dos Bastidores (sem macro)", () => {
   it("aplica na lista da ficha com duração manual e vira selo", () => {
     const condicoes = aplicarCondicaoManual([], {
-      id: "c1", nome: "Sangrando", gravidade: "media",
+      id: "c1", nome: "Sangrando", nivel: 2,
     });
     expect(condicoes).toHaveLength(1);
     expect(condicoes[0]).toMatchObject({
-      nome: "Sangrando", gravidade: "media",
+      nome: "Sangrando", gravidade: "media", nivel: 2,
       duracao: "manual", fonte: "Bastidores",
     });
     const [selo] = montarSelosCondicoes({ condicoes });
@@ -276,10 +276,10 @@ describe("condição manual dos Bastidores (sem macro)", () => {
 
   it("personalizada escrita vira losango; aplicar de novo acumula", () => {
     let condicoes = aplicarCondicaoManual([], {
-      id: "c1", nome: "  Marca do Caçador ", gravidade: "leve",
+      id: "c1", nome: "  Marca do Caçador ", nivel: 1,
     });
     condicoes = aplicarCondicaoManual(condicoes, {
-      id: "c2", nome: "Marca do Caçador", gravidade: "grave",
+      id: "c2", nome: "Marca do Caçador", nivel: 3,
     });
     expect(condicoes.map((c) => c.nome))
       .toEqual(["Marca do Caçador", "Marca do Caçador"]);
@@ -290,26 +290,42 @@ describe("condição manual dos Bastidores (sem macro)", () => {
 
   it("nome vazio e lista cheia não mudam nada; remover mantém ordem", () => {
     const uma = aplicarCondicaoManual([], {
-      id: "c1", nome: "Cego", gravidade: "leve",
+      id: "c1", nome: "Cego", nivel: 1,
     });
     expect(aplicarCondicaoManual(uma, {
-      id: "c2", nome: "   ", gravidade: "grave",
+      id: "c2", nome: "   ", nivel: 3,
     })).toBe(uma);
     const cheia = Array.from({ length: 30 }, (_, i) => ({
       ...uma[0], id: `c${i}`,
     }));
     expect(aplicarCondicaoManual(cheia, {
-      id: "extra", nome: "Lento", gravidade: "leve",
+      id: "extra", nome: "Lento", nivel: 1,
     })).toBe(cheia);
     let tres = aplicarCondicaoManual(uma, {
-      id: "c2", nome: "Lento", gravidade: "leve",
+      id: "c2", nome: "Lento", nivel: 1,
     });
     tres = aplicarCondicaoManual(tres, {
-      id: "c3", nome: "Caído", gravidade: "leve",
+      id: "c3", nome: "Caído", nivel: 1,
     });
     const semMeio = removerCondicao(tres, "c2");
     expect(semMeio.map((c) => c.nome)).toEqual(["Cego", "Caído"]);
     expect(montarSelosCondicoes({ condicoes: semMeio })
       .map((selo) => selo.hora)).toEqual([6, 5]);
+  });
+
+  it("nível é número sem limite: 7 entra, acumula e vira selo 7+", () => {
+    let condicoes = aplicarCondicaoManual([], {
+      id: "c1", nome: "Sangrando", nivel: 7,
+    });
+    expect(condicoes[0]).toMatchObject({ nivel: 7, gravidade: "grave" });
+    expect(montarSelosCondicoes({ condicoes })[0].nivel).toBe(7);
+    condicoes = aplicarCondicaoManual(condicoes, {
+      id: "c2", nome: "Sangrando", nivel: 5,
+    });
+    expect(montarSelosCondicoes({ condicoes })[0].nivel).toBe(12);
+    // Nível inválido não aplica.
+    expect(aplicarCondicaoManual(condicoes, {
+      id: "c3", nome: "Cego", nivel: 0,
+    })).toBe(condicoes);
   });
 });

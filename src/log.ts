@@ -24,6 +24,11 @@ import { escaparHtml } from "./texto";
 const app = document.getElementById("app")!;
 let aberto = new URLSearchParams(location.search).get("aberto") !== "0";
 let entradas: string[] = [];
+// Padrão: mostrar o mais recente (Mestre, 2026-12-29). Só
+// deixa de acompanhar o fim se ele rolar para ler o histórico;
+// reabrir o log volta ao mais recente. O estado mora fora do
+// DOM porque desenhar() reconstrói a lista a cada entrada.
+let seguindoFim = true;
 
 const escapar = escaparHtml;
 
@@ -48,6 +53,7 @@ function desenhar() {
   </div>`;
   app.querySelector(".log-alternar")?.addEventListener("click", () => {
     aberto = !aberto;
+    if (aberto) seguindoFim = true;
     desenhar();
     // Quem redimensiona o popover é o fundo (dono da âncora).
     OBR.broadcast.sendMessage(CANAL_UI,
@@ -56,14 +62,22 @@ function desenhar() {
   });
   if (aberto) {
     const lista = app.querySelector<HTMLElement>(".log-lista");
-    // Só acompanha o fim quem já estava no fim; ler histórico
-    // não é interrompido a cada entrada nova (v0.16.6).
-    if (lista && lista.dataset.noFim !== "nao") {
+    // Padrão no mais recente; só não acompanha o fim quem rolou
+    // para ler o histórico (v0.16.6). No próximo quadro, já com
+    // o layout do popover assentado (altura contida no log.html:
+    // sem isso a lista crescia além da janela e o fim ficava
+    // fora, exigindo rolar a página).
+    if (lista && seguindoFim) {
       lista.scrollTop = lista.scrollHeight;
+      requestAnimationFrame(() => {
+        if (seguindoFim && lista.isConnected) {
+          lista.scrollTop = lista.scrollHeight;
+        }
+      });
     }
     lista?.addEventListener("scroll", () => {
-      lista.dataset.noFim = lista.scrollHeight - lista.scrollTop
-        - lista.clientHeight < 24 ? "sim" : "nao";
+      seguindoFim = lista.scrollHeight - lista.scrollTop
+        - lista.clientHeight < 24;
     }, { passive: true });
   }
 }

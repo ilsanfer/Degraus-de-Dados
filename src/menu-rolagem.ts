@@ -4,24 +4,29 @@ import { CANAL_UI } from "./constantes";
 import { escaparHtml } from "./texto";
 import {
   CD_PADRAO_POPUP, CORES_DEGRAU, DEGRAUS, TIPOS_ROLAGEM, ajustarCd,
-  ajustarModificador, ajustarSelecao, aplicarPisoDano,
-  conjuntoDaSelecao, definirCd, deslocarSelecaoDegrau, grauResultado,
-  precisaPerguntarAtributo, previaSelecao, rolarConjunto, rolarDado,
-  selecaoPadrao, simularCustoRiqueza, tipoContaIniciativa,
-  tipoPedeAtributoCd, tipoRolagemValido, totalSelecao,
+  adicionarDadoSelecao, ajustarModificador, aplicarPisoDano,
+  clicarDadoSelecao,
+  conjuntoDaSelecao, dadosPadraoTeste, definirCd, deslocarDadosDegrau,
+  expandirSelecao, grauResultado, precisaPerguntarAtributo,
+  previaSelecao, removerDadoSelecao, rolarConjunto, rolarDado,
+  selecaoDeDados,
+  simularCustoRiqueza, tipoContaIniciativa, tipoPedeAtributoCd,
+  tipoRolagemValido, totalSelecao,
   type ResultadoCustoRiqueza, type SelecaoDados, type TipoRolagem,
 } from "./rolador";
 
 /**
  * Menu completo de rolagem, compartilhado (v0.13.7): o mesmo
  * menu vive no popup condensado (modal centralizado sobre todos
- * os menus, src/popup-rolagem.ts) e embutido na guia Dados
- * quando há um token selecionado com ficha (src/painel.ts) —
- * pedido do Mestre com capturas: a imagem do popup é o que deve
- * aparecer NA guia, rolando direto dela, sem abrir popup.
+ * os menus, src/popup-rolagem.ts) e embutido na guia Dados para
+ * o token da ficha (src/painel.ts) — o mesmo menu do atributo
+ * clicado, rolando direto da guia, sem abrir popup.
  * Condensa o processo inteiro: tipos Comum/Teste de
- * Dificuldade/Dano/Riqueza, seleção de dados (esquerdo
- * adiciona, direito tira, selo, padrão 2d8), atributo escolhido
+ * Dificuldade/Dano/Riqueza, seleção de dados (par padrão 2d8;
+ * clique troca um dos dois, clique de novo no mesmo forma o
+ * par dele, sem botão de tirar; Dano nasce com um dado e o
+ * clique adiciona mais, Riqueza seletor próprio de um dado),
+ * atributo escolhido
  * quando o macro/atributo clicado não definiu, CD editável
  * (−/+, digitar; padrão 9), custo do Teste, prévia e
  * Cancelar/Rolar. Ao rolar, os dados vão para a mesa (camada
@@ -71,7 +76,12 @@ export interface ConfigMenuRolagem {
    *  no popup ele veio montado da guia/ficha. */
   mostrarModificador: boolean;
   selecaoInicial: SelecaoDados;
-  /** Vantagem/desvantagem na ficha: teste sobe/desce um degrau. */
+  /** Dados iniciais na ordem dos cliques (guia Dados): a ordem
+   *  decide qual dado do par sai no próximo clique. Sem isto,
+   *  a ordem nasce da seleção expandida. */
+  dadosIniciais?: readonly number[];
+  /** Vantagem/desvantagem na ficha: o par padrão do Teste já
+   *  nasce deslocado um degrau na escada (2d10/2d6). */
   efeitoTeste: "vantagem" | "desvantagem" | null;
   cdInicial: number;
   /** Custo do Teste: 1 PA no próprio turno; fora dele PR
@@ -93,6 +103,11 @@ export interface ConfigMenuRolagem {
 
 export interface EstadoMenuRolagem {
   selecao: SelecaoDados;
+  /** Dados na ordem dos cliques, para a guia preservar a fila
+   *  do par entre montagens. No Teste, sem o deslocamento da
+   *  vantagem/desvantagem (base), para não deslocar de novo ao
+   *  remontar. */
+  dados: number[];
   modificador: number;
 }
 
@@ -152,12 +167,59 @@ export function montarMenuRolagem(
     ?? (categoriaCusto === config.categoriaRiquezaInicial
       ? config.dadoRiquezaInicial || 0 : 0);
   let resultadoRiqueza: ResultadoCustoRiqueza | null = null;
-  let selecao: SelecaoDados = totalSelecao(config.selecaoInicial)
-    ? config.selecaoInicial : selecaoPadrao();
-  const selecaoEfetiva = () => tipoPedeAtributoCd(tipo) && config.efeitoTeste
-    ? deslocarSelecaoDegrau(selecao,
-        config.efeitoTeste === "vantagem" ? 1 : -1)
-    : selecao;
+  // Seleção única na ordem dos cliques (Mestre, 2026-12-29):
+  // Comum/Teste sempre um par; Dano nasce com um dado e aceita
+  // mais (clique adiciona, clique direito tira um); Riqueza
+  // tem seletor próprio. O conjunto de dano vive à parte para
+  // trocar de tipo e voltar sem perder os dados a mais. O par do
+  // Teste já nasce deslocado pela vantagem/desvantagem
+  // (2d8 -> 2d10/2d6) e os cliques nele são literais, sem
+  // deslocar de novo; sair do Teste volta à base.
+  const deslocamentoEfeito = (
+    efeito: ConfigMenuRolagem["efeitoTeste"],
+  ) => efeito === "vantagem" ? 1 : efeito === "desvantagem" ? -1 : 0;
+  const dadosIniciais = (config.dadosIniciais?.length
+    ? [...config.dadosIniciais]
+    : expandirSelecao(config.selecaoInicial))
+    .filter((d) => (DEGRAUS as readonly number[]).includes(d));
+  const parBase = dadosIniciais.length >= 2
+    ? dadosIniciais.slice(-2)
+    : dadosIniciais.length === 1
+      ? [dadosIniciais[0], dadosIniciais[0]] : [8, 8];
+  // Dano: conjunto próprio, um dado ao nascer (ou todos os
+  // iniciais, quando o menu já abre em Dano / a guia guardou
+  // um conjunto de dano com mais de dois dados).
+  let dadosDano = tipo === "dano" || dadosIniciais.length > 2
+    ? (dadosIniciais.length ? [...dadosIniciais] : [8])
+    : [dadosIniciais[dadosIniciais.length - 1] ?? 8];
+  // Comum nascido de um dado só (ex.: bloqueio do item) mantém
+  // um dado; os demais nascem em par.
+  let dados = tipo === "dano"
+    ? [...dadosDano]
+    : tipo === "comum" && dadosIniciais.length === 1
+      ? [...dadosIniciais]
+      : tipo === "teste"
+        ? deslocarDadosDegrau(parBase,
+            deslocamentoEfeito(config.efeitoTeste))
+        : [...parBase];
+  const dadosAtuais = (): number[] => dados;
+  const selecaoEfetiva = (): SelecaoDados => selecaoDeDados(dados);
+  function trocarTipo(novo: TipoRolagem) {
+    if (novo === tipo) return;
+    const base = tipo === "teste"
+      ? deslocarDadosDegrau(dados,
+          -deslocamentoEfeito(config.efeitoTeste))
+      : dados;
+    const par = base.length >= 2 ? base.slice(-2)
+      : [base[0] ?? 8, base[0] ?? 8];
+    dados = novo === "dano" ? [...dadosDano]
+      : novo === "teste"
+        ? deslocarDadosDegrau(par,
+            deslocamentoEfeito(config.efeitoTeste))
+        : novo === "comum" ? par
+        : base;
+    tipo = novo;
+  }
   let modificador = Math.max(-99, Math.min(99,
     config.modificadorInicial || 0));
   let atributo: AtributoRolagem | null = atributoDefinido;
@@ -193,12 +255,11 @@ export function montarMenuRolagem(
       return `<span class="seletor-dado">
       <button class="seletor-forma forma-d${faces}" data-dado="${faces}"
         style="background:${CORES_DEGRAU[faces]}" ${rolando || config.travado ? "disabled" : ""}
-        title="d${faces}: clique adiciona, clique direito tira"
-        aria-label="Adicionar um d${faces} ao conjunto">${faces}</button>
-      ${qtd > 0 ? `<span class="seletor-selo">${qtd}</span>
-      <button class="seletor-tirar" data-tirar="${faces}"
-        ${rolando || config.travado ? "disabled" : ""}
-        aria-label="Tirar um d${faces} do conjunto">−</button>` : ""}
+        title="d${faces}: ${tipo === "dano"
+          ? "clique adiciona um dado de dano, clique direito tira um"
+          : "clique troca um dado do conjunto"}"
+        aria-label="Selecionar d${faces} no conjunto">${faces}</button>
+      ${qtd > 0 ? `<span class="seletor-selo">${qtd}</span>` : ""}
     </span>`;
     }).join("");
     container.innerHTML = envolver(`<div class="popup-rolagem${config.envolverPopup ? "" : " guia-dados-menu"}" role="dialog" aria-label="Rolagem de ${escapar(nome)}">
@@ -248,9 +309,13 @@ export function montarMenuRolagem(
       <div class="seletor-dados">${dados}</div>
       <div class="seletor-dica">${config.travado
         ? "Teste do macro: conjunto fixo, CD editável"
-        : "clique adiciona · clique direito tira"}${pedeTeste && config.efeitoTeste
-        ? ` · ${config.efeitoTeste}: dado de categoria `
-          + `${config.efeitoTeste === "vantagem" ? "maior" : "menor"}`
+        : tipo === "dano"
+          ? "clique adiciona dado de dano · clique direito tira um"
+          : dadosAtuais().length === 1
+            ? "clique troca o dado"
+            : "clique troca um dos dois · de novo no mesmo forma o par"}${pedeTeste && config.efeitoTeste
+        ? ` · ${config.efeitoTeste}: par um degrau `
+          + `${config.efeitoTeste === "vantagem" ? "acima" : "abaixo"}`
         : ""}</div>`}
       ${tipo === "comum" && config.mostrarModificador ? `
       <div class="popup-linha"><span class="popup-rotulo">Modificador</span>
@@ -270,7 +335,7 @@ export function montarMenuRolagem(
         : custo && custo.saldo > 0
         ? `Teste consome 1 ${custo.recurso} (restam ${custo.saldo})`
         : "Sem PR e sem PA: o teste não pode rolar (decisão manual do mestre fora do popup)"}</div>` : ""}
-      ${pedeTeste ? `<div class="popup-linha"><span class="popup-rotulo">CD</span>
+      ${pedeTeste ? `<div class="popup-linha popup-linha-cd"><span class="popup-rotulo">CD</span>
         <span class="popup-cd">
           <button data-cd="-1" ${rolando ? "disabled" : ""} aria-label="Diminuir CD">−</button>
           <input class="popup-cd-valor" data-cd-valor type="number"
@@ -309,30 +374,49 @@ export function montarMenuRolagem(
   }
 
   function estado(): EstadoMenuRolagem {
-    return { selecao, modificador };
+    // Teste volta à base (sem vantagem/desvantagem) para a guia
+    // remontar sem deslocar de novo; os demais vão como estão.
+    const dadosEstado = tipo === "teste"
+      ? deslocarDadosDegrau(dados,
+          -deslocamentoEfeito(config.efeitoTeste))
+      : [...dados];
+    return {
+      selecao: selecaoDeDados(dadosEstado),
+      dados: dadosEstado, modificador,
+    };
   }
 
   function ligar() {
-    const ajustar = (faces: number, delta: number) => {
-      if (rolando) return;
-      selecao = ajustarSelecao(selecao, faces, delta);
-      desenhar();
-    };
     container.querySelectorAll<HTMLButtonElement>("[data-dado]")
       .forEach((b) => {
         const faces = Number(b.dataset.dado);
-        b.addEventListener("click", () => ajustar(faces, 1));
+        b.addEventListener("click", () => {
+          if (rolando || config.travado) return;
+          if (tipo === "dano") {
+            // Dano aceita mais de um dado: clique adiciona.
+            dadosDano = adicionarDadoSelecao(dadosDano, faces);
+            dados = [...dadosDano];
+          } else {
+            // Par no Comum/Teste (e um dado no Comum nascido de
+            // um dado só): clique troca, sem tirar.
+            const quantidade = tipo === "comum" ? dados.length : 2;
+            dados = clicarDadoSelecao(dados, faces, quantidade);
+          }
+          desenhar();
+        });
         b.addEventListener("contextmenu", (e) => {
+          // Não abre o menu do navegador; no Dano, clique
+          // direito tira um dado do degrau clicado.
           e.preventDefault();
-          ajustar(faces, -1);
+          if (rolando || config.travado || tipo !== "dano") return;
+          dadosDano = removerDadoSelecao(dadosDano, faces);
+          dados = [...dadosDano];
+          desenhar();
         });
       });
-    container.querySelectorAll<HTMLButtonElement>("[data-tirar]")
-      .forEach((b) => b.addEventListener("click", () =>
-        ajustar(Number(b.dataset.tirar), -1)));
     container.querySelectorAll<HTMLButtonElement>("[data-tipo]")
       .forEach((b) => b.addEventListener("click", () => {
-        tipo = tipoRolagemValido(b.dataset.tipo);
+        trocarTipo(tipoRolagemValido(b.dataset.tipo));
         resultadoRiqueza = null;
         desenhar();
       }));
@@ -573,6 +657,15 @@ export function montarMenuRolagem(
   return {
     desenhar,
     atualizar(parcial) {
+      // Vantagem/desvantagem entrou, saiu ou trocou com o menu
+      // aberto: o par do Teste desloca junto na escada.
+      if (parcial.efeitoTeste !== undefined
+          && parcial.efeitoTeste !== config.efeitoTeste
+          && tipo === "teste") {
+        dados = deslocarDadosDegrau(dados,
+          deslocamentoEfeito(parcial.efeitoTeste)
+            - deslocamentoEfeito(config.efeitoTeste));
+      }
       Object.assign(config, parcial);
       desenhar();
     },
@@ -581,7 +674,10 @@ export function montarMenuRolagem(
       tipo = config.livre ? "comum" : config.tipoInicial;
       atributo = atributoDefinido;
       cd = config.cdInicial > 0 ? config.cdInicial : CD_PADRAO_POPUP;
-      selecao = selecaoPadrao();
+      dadosDano = [8];
+      dados = tipo === "teste"
+        ? dadosPadraoTeste(config.efeitoTeste)
+        : tipo === "dano" ? [8] : [8, 8];
       modificador = 0;
       danoEmArea = config.danoModoInicial;
       area = config.areaInicial;
