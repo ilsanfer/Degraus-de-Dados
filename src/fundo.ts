@@ -715,8 +715,7 @@ function enfileirarUI(tarefa: () => Promise<void>): Promise<void> {
 // barrinhas, pequenas, ficam acima dele onde sobrepõem, e
 // clicar no token/mapa fecha o painel como nos outros plugins.
 let ultimaTransicaoPainelEm: number | null = null;
-/** Click-away v0.16.4: seleção vista e abertura do painel. */
-let selecaoVistaPainel = 0;
+/** Click-away: quando o painel abriu (carência do abrir). */
 let painelAbertoEm = 0;
 let focoRecemLimpo: { tokenId: string; em: number } | null = null;
 
@@ -2922,16 +2921,15 @@ OBR.onReady(() => {
   // recursos nas barrinhas ao selecionar.
   let ultimoPapelJogador: string | null = null;
   OBR.player.onChange((jogador) => {
-    // Click-away (v0.16.4): mapa vazio desseleciona e fecha o
-    // painel nativo, que não tem click-away próprio. Macro
-    // escolhendo alvos e fila ativa não fecham.
+    // Click-away (v0.16.5): jogador muda com seleção vazia =
+    // clicou no mapa/outra interface, mesmo sem seleção anterior
+    // (abrir pelo ícone já desselecionou). Macro escolhendo
+    // alvos e fila ativa não fecham.
     const selecaoAgora = jogador.selection?.length ?? 0;
     if (!selecionandoAlvos && !filaMacro && fecharPainelPorCliqueFora({
-      painelAberto: camada.painelAberto,
-      selecaoAntes: selecaoVistaPainel, selecaoAgora,
+      painelAberto: camada.painelAberto, selecaoAgora,
       abertoHaMs: Date.now() - painelAbertoEm,
     })) void fecharPainelInterno();
-    selecaoVistaPainel = selecaoAgora;
     // Papel mudou (GM <-> jogador): quem pode comandar muda sem
     // seleção/indicação mudarem — a próxima sincronia não pode pular.
     if (jogador.role !== ultimoPapelJogador) {
@@ -3155,8 +3153,9 @@ OBR.onReady(() => {
   });
   OBR.tool.onToolChange(() => {
     if (fecharPainelPorCliqueFora({
-      painelAberto: camada.painelAberto, selecaoAntes: 0,
-      selecaoAgora: 0, abertoHaMs: 0, trocouFerramenta: true,
+      painelAberto: camada.painelAberto,
+      abertoHaMs: Date.now() - painelAbertoEm,
+      trocouFerramenta: true,
     })) void fecharPainelInterno();
   });
   OBR.broadcast.onMessage(CANAL_UI, (evento) => {
@@ -3169,6 +3168,18 @@ OBR.onReady(() => {
     // cobria o menu nativo do token (bug v0.14.2).
     if (tipo === "editor-pronto") return;
     if (tipo === "painel-pronto") { enviarEstadoPainel(); return; }
+    // Click-away (v0.16.5): painel perdeu o foco = clique no
+    // mapa ou em outra interface. Host continua dono do
+    // abrir/fechar; isto só pede o fechamento, sem fantasma.
+    if (tipo === "painel-perdeu-foco") {
+      if (!selecionandoAlvos && !filaMacro
+          && fecharPainelPorCliqueFora({
+            painelAberto: camada.painelAberto,
+            abertoHaMs: Date.now() - painelAbertoEm,
+            perdeuFoco: true,
+          })) void fecharPainelInterno();
+      return;
+    }
     if (tipo === "abrir-popup-rolagem") {
       void abrirPopupRolagem(evento.data as PedidoPopup);
       return;

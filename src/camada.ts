@@ -102,18 +102,22 @@ export const precisaLevantarPainel = (_e: EstadoCamada): boolean =>
  */
 
 /**
- * Click-away do painel nativo (v0.16.4): clicar no mapa vazio
- * desseleciona — seleção que existia e some com o painel aberto
- * há mais de 800 ms fecha o painel. A carência protege a
- * desseleção do próprio abrir. Trocar de ferramenta também é
- * clicar em outra interface: fecha.
+ * Click-away do painel nativo (v0.16.5): a ação não tem
+ * click-away próprio e clicar no mapa com a seleção JÁ vazia
+ * (abrir pelo ícone desseleciona) não gera desseleção — era o
+ * buraco da v0.16.4, que exigia seleção anterior. Sinais reais
+ * de clique fora, todos com o host dono do abrir/fechar (sem
+ * estado fantasma nosso): o painel perde o foco (clicou no
+ * mapa/outra interface), o jogador muda com seleção vazia, ou
+ * troca a ferramenta. A carência de 800 ms protege a
+ * desseleção/perda de foco do próprio abrir.
  */
 export function fecharPainelPorCliqueFora(entrada: {
-  painelAberto: boolean; selecaoAntes: number; selecaoAgora: number;
+  painelAberto: boolean; selecaoAgora?: number;
   abertoHaMs: number; trocouFerramenta?: boolean;
+  perdeuFoco?: boolean;
 }): boolean {
-  if (!entrada.painelAberto) return false;
-  if (entrada.trocouFerramenta) return true;
-  return entrada.selecaoAntes > 0 && entrada.selecaoAgora === 0
-    && entrada.abertoHaMs > 800;
+  if (!entrada.painelAberto || entrada.abertoHaMs <= 800) return false;
+  if (entrada.trocouFerramenta || entrada.perdeuFoco) return true;
+  return entrada.selecaoAgora === 0;
 }

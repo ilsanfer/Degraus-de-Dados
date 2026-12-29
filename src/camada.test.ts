@@ -61,15 +61,20 @@ describe("v0.16.3: painel é o popover nativo da ação", () => {
   });
 });
 
-describe("v0.16.4: click-away do painel nativo", () => {
-  const base = { painelAberto: true, selecaoAntes: 1,
-    selecaoAgora: 0, abertoHaMs: 2000 };
-  it("mapa vazio desseleciona e fecha; abrir não fecha", () => {
+describe("v0.16.5: click-away do painel nativo", () => {
+  const base = { painelAberto: true, selecaoAgora: 0, abertoHaMs: 2000 };
+  it("mapa com seleção já vazia fecha; abrir não fecha", () => {
+    // v0.16.4 exigia seleção anterior: abrir desseleciona, então
+    // clicar no mapa nunca fechava no teste real.
     expect(fecharPainelPorCliqueFora(base)).toBe(true);
     expect(fecharPainelPorCliqueFora({ ...base, abertoHaMs: 100 })).toBe(false);
     expect(fecharPainelPorCliqueFora({ ...base, selecaoAgora: 1 })).toBe(false);
     expect(fecharPainelPorCliqueFora({ ...base, painelAberto: false })).toBe(false);
-    expect(fecharPainelPorCliqueFora({ ...base, selecaoAntes: 0,
+    expect(fecharPainelPorCliqueFora({ ...base, selecaoAgora: 1,
       trocouFerramenta: true })).toBe(true);
+    expect(fecharPainelPorCliqueFora({ ...base, selecaoAgora: 1,
+      perdeuFoco: true })).toBe(true);
+    expect(fecharPainelPorCliqueFora({ ...base, abertoHaMs: 100,
+      perdeuFoco: true })).toBe(false);
   });
 });

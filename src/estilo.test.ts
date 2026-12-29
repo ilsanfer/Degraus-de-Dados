@@ -1089,6 +1089,12 @@ describe("v0.14.2: painel fecha clicando fora; roda vazia sem mensagem", () => {
     expect(painel.indexOf("OBR.broadcast.onMessage"))
       .toBeGreaterThan(painel.indexOf("function ouvirEstadoPainel"));
     expect(fundo).toContain("fecharPainelPorCliqueFora");
+    // v0.16.5: seleção já vazia também fecha (mapa) e o painel
+    // avisa perda de foco; seletores suprimem o blur.
+    expect(fundo).toContain('"painel-perdeu-foco"');
+    expect(painel).toContain('"painel-perdeu-foco"');
+    expect(painel).toContain("suprimirBlurPainel");
+    expect(fundo).not.toContain("selecaoAntes");
   });
   it("bug v0.14.2: painel não levanta sobre o menu nativo do token", () => {
     expect(fundo).not.toContain("agendarLevantarPainel");

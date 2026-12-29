@@ -108,6 +108,27 @@ const pedirEstadoPainel = () => {
       .catch(() => undefined);
   } catch { /* SDK ainda não pronto */ }
 };
+// Click-away (v0.16.5): o painel foca a si mesmo ao abrir e
+// avisa o fundo quando perde o foco (clique no mapa/outra
+// interface) — a ação nativa não tem click-away próprio e
+// clicar no mapa com seleção já vazia não gera evento nenhum.
+// Seletores (arquivo/drive do Owlbear) tiram o foco sem ser
+// clique fora: suprimidos por uma janela curta.
+let suprimirBlurAte = 0;
+const suprimirBlurPainel = () => { suprimirBlurAte = Date.now() + 3000; };
+function focarPainel() {
+  try { window.focus(); } catch { /* host decide */ }
+  document.querySelector<HTMLElement>(".painel-shell")
+    ?.focus({ preventScroll: true });
+}
+window.addEventListener("blur", () => {
+  if (Date.now() < suprimirBlurAte) return;
+  try {
+    void OBR.broadcast.sendMessage(CANAL_UI,
+      { tipo: "painel-perdeu-foco" }, { destination: "LOCAL" })
+      .catch(() => undefined);
+  } catch { /* SDK ainda não pronto */ }
+});
 function ouvirEstadoPainel() {
   OBR.broadcast.onMessage(CANAL_UI, (evento) => {
     const dados = evento.data as {
@@ -121,6 +142,7 @@ function ouvirEstadoPainel() {
     }
     mostrarGuia();
     ultimaAlturaPedida = 0;
+    focarPainel();
     void desenhar();
   });
 }
@@ -128,7 +150,7 @@ function ouvirEstadoPainel() {
 // Casca fixa: barra de guias + um container por guia. Render inicial
 // imediato para o popover não nascer vazio (bug do teste v0.5.0).
 app.innerHTML = `
-<div class="painel-shell">
+<div class="painel-shell" tabindex="-1">
   <nav class="guias" role="tablist" aria-label="Guias do plugin">
     <button role="tab" data-guia="ficha">Ficha</button>
     <button role="tab" data-guia="bastidores">Bastidores</button>
@@ -2142,7 +2164,9 @@ function ligarBiblioteca(
   });
 
   const arquivos = secao.querySelector<HTMLInputElement>("#bib-arquivos");
-  on("[data-bib-importar]", () => arquivos?.click());
+  on("[data-bib-importar]", () => {
+    suprimirBlurPainel(); arquivos?.click();
+  });
   arquivos?.addEventListener("change", async () => {
     const listaArquivos = [...(arquivos.files ?? [])];
     if (!listaArquivos.length) return;
@@ -2194,6 +2218,7 @@ function ligarBiblioteca(
       const itens = visiveis.map((entrada, i) => itemDaEntrada(
         entrada, entrada.nome, entrada.ficha, entrada.recursos, true,
         { x: (i % 5) * 300, y: Math.floor(i / 5) * 300 }));
+      suprimirBlurPainel();
       await OBR.assets.uploadScenes([{
         name: "Biblioteca Degraus",
         grid: { dpi: 150,
@@ -2214,6 +2239,7 @@ function ligarBiblioteca(
   });
   on("[data-bib-owlbear-carregar]", async () => {
     try {
+      suprimirBlurPainel();
       const cenas = await OBR.assets.downloadScenes(
         false, "Biblioteca Degraus");
       if (!cenas.length) {
