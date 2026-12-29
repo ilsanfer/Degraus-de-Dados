@@ -18,10 +18,48 @@ export type AlvoTipoTalento = "si" | "aliados" | "ameacas";
 export type GravidadeCondicao = "leve" | "media" | "grave";
 export type CondicaoTalento = "sem" | GravidadeCondicao | "personalizada";
 export type EfeitoTalento = "nenhum" | "vantagem" | "desvantagem";
-/** Segunda parte do talento (v1.10 Cap. 3): sub macro de
- *  efeito secundário no fim da frase. */
-export type SegundaParteTalento =
-  | "nenhuma" | "secundaria" | "condicional" | "atenuante";
+/** Efeito secundário do talento (v1.10 Cap. 3, mockup
+ *  aprovado 2026-12-29): subtalento/upgrade como GATILHO —
+ *  nem sempre ativa; ao clicar em Usar, pergunta se ativa.
+ *  Secundário: ativado, sempre resolve, conta como efeito
+ *  no preço (soma das casas dele). Condicional: ativado,
+ *  depende do gatilho, soma das casas + 1 PM. Condição
+ *  atenuante: risco/preço de quem usa, não desconta (0 PM),
+ *  alvos travados em si. */
+export type TipoEfeitoSecundario =
+  | "secundaria" | "condicional" | "atenuante";
+/** Quando o condicional/atenuante dispara (grau do teste
+ *  principal é detectável; ficção vira pergunta na hora). */
+export type DisparaEfeitoSecundario =
+  | "sempre" | "alvo-falha" | "alvo-falha-critica"
+  | "alvo-sucesso" | "perguntar";
+/** Efeito extra que só existe no efeito secundário. */
+export type ExtraEfeitoSecundario = "nenhum" | "mover" | "informacao";
+
+/** Sub-macro do efeito secundário: as MESMAS casas do macro
+ *  principal (sem N — teto é do talento) + efeito extra.
+ *  Colapsado e neutro por padrão, como os macros vigentes. */
+export interface EfeitoSecundario {
+  tipo: TipoEfeitoSecundario;
+  disparaQuando: DisparaEfeitoSecundario;
+  quando: QuandoTalento;
+  alcance: AlcanceTalento;
+  alvoTipo: AlvoTipoTalento;
+  alvoNumero: number;
+  atributo: Atributo | "sem-teste";
+  danoFaces: number;
+  condicao: CondicaoTalento;
+  condicaoNome: string;
+  gravidade: GravidadeCondicao;
+  duracao: DuracaoTalento;
+  efeito: EfeitoTalento;
+  extra: ExtraEfeitoSecundario;
+  /** Informação parcial (1 PM) ou revelar (2 PM). */
+  informacao: "parcial" | "revelar";
+  bloqueiosGratuitos: number;
+  ajustePm: number;
+  sustentacaoPm: number;
+}
 export type DuracaoTalento =
   | "instantanea" | "proximo-turno" | "sustentado" | "manual";
 
@@ -54,10 +92,8 @@ export interface CasasTalento {
   ajustePm: number;
   /** PM cobrado a cada turno sustentado (0 = sem custo). */
   sustentacaoPm: number;
-  /** Sub macro de efeito secundário (segunda parte). */
-  segundaParte: SegundaParteTalento;
-  /** Texto escrito do efeito da segunda parte. */
-  segundaParteTexto: string;
+  /** Efeito secundário (gatilho); null = nenhum (colapsado). */
+  efeitoSecundario: EfeitoSecundario | null;
 }
 
 /** Condição aplicada no token (estado ativo na ficha). */
@@ -92,13 +128,92 @@ export const CASAS_PADRAO: CasasTalento = {
   nivel: 1, quando: "propria", alcance: "curto", alvoTipo: "si", alvoNumero: 1,
   atributo: "sem-teste", danoFaces: 0, condicao: "sem",
   condicaoNome: "", gravidade: "leve", duracao: "instantanea", efeito: "nenhum", bloqueiosGratuitos: 0, ajustePm: 0, sustentacaoPm: 0,
-  segundaParte: "nenhuma", segundaParteTexto: "",
+  efeitoSecundario: null,
+};
+
+/** Efeito secundário recém-aberto: opções neutras dos macros
+ *  vigentes (própria 1 PA, curto, em si, 1, sem teste/dano/
+ *  condição/efeito/extra, ajuste 0, instantânea). */
+export const EFEITO_SECUNDARIO_PADRAO: EfeitoSecundario = {
+  tipo: "secundaria", disparaQuando: "sempre",
+  quando: "propria", alcance: "curto", alvoTipo: "si", alvoNumero: 1,
+  atributo: "sem-teste", danoFaces: 0, condicao: "sem",
+  condicaoNome: "", gravidade: "leve", duracao: "instantanea",
+  efeito: "nenhum", extra: "nenhum", informacao: "parcial",
+  bloqueiosGratuitos: 0, ajustePm: 0, sustentacaoPm: 0,
 };
 
 const inteiro = (v: unknown, padrao: number, min: number, max: number) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : padrao;
 };
+
+
+/** Efeito secundário lido de metadata: inválido/ausente vira
+ *  null (nenhum). Legado segundaParte/segundaParteTexto (caixa
+ *  de texto removida na v0.15.4) NÃO migra — era outro desenho.
+ *  Atenuante trava alvos em si; condicional sem teste no
+ *  principal só pode ser "perguntar na hora" (sem grau). */
+export function normalizarEfeitoSecundario(
+  bruto: unknown, atributoPrincipal?: string,
+): EfeitoSecundario | null {
+  if (!bruto || typeof bruto !== "object") return null;
+  const e = bruto as Partial<EfeitoSecundario>;
+  if (e.tipo !== "secundaria" && e.tipo !== "condicional"
+      && e.tipo !== "atenuante") return null;
+  const tipo = e.tipo;
+  const semTestePrincipal = atributoPrincipal === "sem-teste";
+  let disparaQuando: DisparaEfeitoSecundario =
+    tipo === "secundaria" ? "sempre"
+    : e.disparaQuando === "alvo-falha"
+      || e.disparaQuando === "alvo-falha-critica"
+      || e.disparaQuando === "alvo-sucesso"
+      || e.disparaQuando === "perguntar"
+      ? e.disparaQuando
+      : tipo === "condicional"
+        ? semTestePrincipal ? "perguntar" : "alvo-falha-critica"
+        : "sempre";
+  if (tipo === "condicional" && semTestePrincipal
+      && disparaQuando !== "perguntar") disparaQuando = "perguntar";
+  if (tipo === "atenuante" && disparaQuando !== "alvo-sucesso") {
+    disparaQuando = "sempre";
+  }
+  const alvoTipo: AlvoTipoTalento = tipo === "atenuante" ? "si"
+    : e.alvoTipo === "aliados" || e.alvoTipo === "ameacas"
+      ? e.alvoTipo : "si";
+  const duracao: DuracaoTalento =
+    e.duracao === "manual" ? "sustentado"
+    : ["instantanea", "proximo-turno", "sustentado"]
+      .includes(e.duracao ?? "") ? e.duracao! : "instantanea";
+  return {
+    tipo, disparaQuando,
+    quando: e.quando === "reacao" || e.quando === "propria-2pa"
+      ? e.quando : "propria",
+    alcance: e.alcance === "medio" || e.alcance === "longo"
+      ? e.alcance : "curto",
+    alvoTipo,
+    alvoNumero: alvoTipo === "si" ? 1 : inteiro(e.alvoNumero, 1, 1, 4),
+    atributo: ["FOR", "DES", "INT", "VON", "sem-teste"]
+      .includes(e.atributo ?? "") ? e.atributo! : "sem-teste",
+    danoFaces: [0, 4, 6, 8, 10, 12].includes(Number(e.danoFaces))
+      ? Number(e.danoFaces) : 0,
+    condicao: ["sem", "leve", "media", "grave", "personalizada"]
+      .includes(e.condicao ?? "") ? e.condicao! : "sem",
+    condicaoNome: typeof e.condicaoNome === "string"
+      ? e.condicaoNome.slice(0, 200) : "",
+    gravidade: e.gravidade === "media" || e.gravidade === "grave"
+      ? e.gravidade : "leve",
+    duracao,
+    efeito: e.efeito === "vantagem" || e.efeito === "desvantagem"
+      ? e.efeito : "nenhum",
+    extra: e.extra === "mover" || e.extra === "informacao"
+      ? e.extra : "nenhum",
+    informacao: e.informacao === "revelar" ? "revelar" : "parcial",
+    bloqueiosGratuitos: inteiro(e.bloqueiosGratuitos, 0, 0, 2),
+    ajustePm: inteiro(e.ajustePm, 0, -5, 5),
+    sustentacaoPm: inteiro(e.sustentacaoPm, 0, 0, 5),
+  };
+}
 
 /** Casas lidas de metadata/broadcast: inválida vira null (legado). */
 export function normalizarCasas(bruto: unknown): CasasTalento | null {
@@ -134,10 +249,6 @@ export function normalizarCasas(bruto: unknown): CasasTalento | null {
   const efeito: EfeitoTalento =
     c.efeito === "vantagem" || c.efeito === "desvantagem"
       ? c.efeito : "nenhum";
-  // Segunda parte removida por enquanto (Mestre, v0.15.4):
-  // deveria ser outro menu de macro, não caixa de texto.
-  // Legado normaliza para nenhuma — sem custo, frase ou log.
-  const segundaParte: SegundaParteTalento = "nenhuma";
   return {
     nivel: inteiro(c.nivel, 1, 1, 12),
     quando, alcance, alvoTipo, alvoNumero, atributo, danoFaces, condicao,
@@ -147,8 +258,8 @@ export function normalizarCasas(bruto: unknown): CasasTalento | null {
     bloqueiosGratuitos: inteiro(c.bloqueiosGratuitos, 0, 0, 2),
     ajustePm: inteiro(c.ajustePm, 0, -5, 5),
     sustentacaoPm: inteiro(c.sustentacaoPm, 0, 0, 5),
-    segundaParte,
-    segundaParteTexto: "",
+    efeitoSecundario: normalizarEfeitoSecundario(
+      c.efeitoSecundario, atributo),
   };
 }
 
@@ -176,12 +287,41 @@ const PRECO_ALCANCE: Record<AlcanceTalento, number> =
 
 export interface ContaTalento {
   dano: number; condicao: number; alcance: number; alvos: number;
-  efeito: number; bloqueios: number; segundaParte: number; ajuste: number;
+  efeito: number; bloqueios: number; efeitoSecundario: number; ajuste: number;
   custo: number; teto: number; dentroDoTeto: boolean;
 }
 
-/** Conta aberta das casas (mockup aprovado). Em si/aliado não
- *  pagam alcance nem alvo extra; aliado é 1 alvo. */
+/** Preço das casas do efeito secundário: mesma conta do
+ *  macro principal (dano, condição, efeito, alcance, alvos
+ *  extras, bloqueio gratuito, ajuste) + efeito extra
+ *  (mover outro 2q = 2 PM; informação parcial 1, revelar 2). */
+export function precoCasasEfeitoSecundario(e: EfeitoSecundario): number {
+  const emSi = e.alvoTipo === "si";
+  const gravidade = e.condicao === "personalizada" ? e.gravidade : e.condicao;
+  const extra = e.extra === "mover" ? 2
+    : e.extra === "informacao" ? (e.informacao === "revelar" ? 2 : 1) : 0;
+  return Math.max(0,
+    (PRECO_DANO[e.danoFaces] ?? 0)
+    + (PRECO_CONDICAO[gravidade] ?? 0)
+    + (e.efeito === "nenhum" ? 0 : 1)
+    + (emSi ? 0 : PRECO_ALCANCE[e.alcance])
+    + (emSi ? 0 : Math.max(0, e.alvoNumero - 1))
+    + inteiro(e.bloqueiosGratuitos, 0, 0, 2)
+    + extra + inteiro(e.ajustePm, 0, -5, 5));
+}
+
+/** Parcela do efeito secundário na conta (mockup aprovado):
+ *  secundário soma as casas dele; condicional soma + 1 PM;
+ *  condição atenuante não desconta nem cobra (0). */
+export function precoEfeitoSecundario(
+  e: EfeitoSecundario | null | undefined,
+): number {
+  if (!e || e.tipo === "atenuante") return 0;
+  return precoCasasEfeitoSecundario(e) + (e.tipo === "condicional" ? 1 : 0);
+}
+
+/** Conta aberta das casas (mockup aprovado). Em si não paga
+ *  alcance nem alvo extra. */
 export function contaCasas(casas: CasasTalento): ContaTalento {
   const emSi = casas.alvoTipo === "si";
   const gravidade = casas.condicao === "personalizada"
@@ -194,20 +334,15 @@ export function contaCasas(casas: CasasTalento): ContaTalento {
   // Bloqueio gratuito fornecido (v1.10): 1 PM na construção
   // por bloqueio; subir de categoria (1 -> 2), +1 PM.
   const bloqueios = inteiro(casas.bloqueiosGratuitos, 0, 0, 2);
-  // Segunda parte (Cap. 3): secundária conta como efeito no
-  // preço — do terceiro efeito em diante, +2 PM; condicional
-  // custa +1 PM; atenuante/risco não desconta (0).
-  const efeitosAntes = (casas.danoFaces ? 1 : 0)
-    + (casas.condicao !== "sem" ? 1 : 0) + (efeito ? 1 : 0);
-  const segundaParte = casas.segundaParte === "secundaria"
-    ? efeitosAntes >= 2 ? 2 : 1
-    : casas.segundaParte === "condicional" ? 1 : 0;
+  const efeitoSecundario = precoEfeitoSecundario(casas.efeitoSecundario);
   const ajuste = inteiro(casas.ajustePm, 0, -5, 5);
   const custoBase = Math.max(0,
-    dano + condicao + alcance + alvos + efeito + bloqueios + segundaParte);
+    dano + condicao + alcance + alvos + efeito + bloqueios
+    + efeitoSecundario);
   const custo = Math.max(0, custoBase + ajuste);
   const teto = tetoDoNivel(casas.nivel);
-  return { dano, condicao, alcance, alvos, efeito, bloqueios, segundaParte, ajuste,
+  return { dano, condicao, alcance, alvos, efeito, bloqueios,
+    efeitoSecundario, ajuste,
     custo, teto,
     // Ajuste PM é a única exceção ao teto (Mestre): a conta
     // sem o ajuste positivo precisa caber; o excesso dele passa.
@@ -224,7 +359,9 @@ export const podeSalvarCasas = (casas: CasasTalento) =>
 const ROTULO_GRAVIDADE: Record<GravidadeCondicao, string> =
   { leve: "leve", media: "média", grave: "grave" };
 
-export function nomeCondicaoCasas(casas: CasasTalento): string {
+export function nomeCondicaoCasas(
+  casas: Pick<CasasTalento, "condicao" | "condicaoNome" | "gravidade">,
+): string {
   if (casas.condicao === "sem") return "";
   if (casas.condicao === "personalizada") {
     return casas.condicaoNome.trim()
@@ -239,8 +376,100 @@ export const rotuloDuracao = (duracao: DuracaoTalento) =>
     : duracao === "sustentado" ? "enquanto sustentado"
     : "até encerrar manualmente";
 
-/** Frase montada das casas, como no mockup aprovado. */
-export function fraseCasas(nome: string, casas: CasasTalento): string {
+export const rotuloTipoEfeitoSecundario = (tipo: TipoEfeitoSecundario) =>
+  tipo === "secundaria" ? "Secundário"
+    : tipo === "condicional" ? "Condicional" : "Condição atenuante";
+
+/** O que o efeito secundário faz, em frase, sem o "dispara
+ *  quando" (cartão: caixa do gatilho). Neutro declara nenhum
+ *  efeito, como no mockup. */
+export function fragmentoEfeitoSecundario(e: EfeitoSecundario): string {
+  const quem = e.alvoTipo === "si" ? "quem usa"
+    : e.alvoTipo === "aliados" ? "aliado(s)" : "ameaça(s)";
+  const efeitos: string[] = [];
+  if (e.danoFaces) efeitos.push(`sofre 1d${e.danoFaces}`);
+  const condicao = nomeCondicaoCasas(e);
+  if (condicao) {
+    efeitos.push(`fica ${condicao} (${rotuloDuracao(e.duracao)}`
+      + `${e.duracao === "sustentado"
+        ? `, sustentar ${e.sustentacaoPm} PM/turno` : ""})`);
+  }
+  if (e.efeito !== "nenhum") efeitos.push(`fica com ${e.efeito}`);
+  if (e.extra === "mover") {
+    efeitos.push(e.alvoTipo === "si" ? "se move 2q" : "é movido 2q");
+  } else if (e.extra === "informacao") {
+    efeitos.push(e.informacao === "revelar"
+      ? "tem informação revelada por completo"
+      : "tem informação parcial revelada");
+  }
+  if (e.bloqueiosGratuitos > 0) {
+    efeitos.push(`fornece ${e.bloqueiosGratuitos} bloqueio(s) `
+      + "gratuito(s) por turno");
+  }
+  const alvo = e.alvoTipo === "si" ? quem
+    : `${e.alvoNumero} ${quem} em alcance ${rotuloAlcance(e.alcance)}`;
+  const teste = e.atributo === "sem-teste" ? ", sem teste"
+    : ` testa(m) ${e.atributo}`;
+  const acao = e.quando === "reacao" ? "em reação (1 PR), "
+    : e.quando === "propria-2pa" ? "em ação própria (2 PA), "
+    : "em ação própria (1 PA), ";
+  return acao + alvo + teste + (efeitos.length
+    ? `${e.atributo === "sem-teste" ? ": " : "; se falhar, "}`
+      + efeitos.join(" e ")
+    : ": nenhum efeito (opções neutras)");
+}
+
+/** Trecho final da frase do construtor: marca a opcionalidade
+ *  do gatilho ("se ativar o efeito secundário"). */
+export function trechoEfeitoSecundario(casas: CasasTalento): string {
+  const e = casas.efeitoSecundario;
+  if (!e) return "";
+  const frag = fragmentoEfeitoSecundario(e);
+  if (e.tipo === "secundaria") {
+    return `; e, se ativar o efeito secundário, ${frag}`;
+  }
+  if (e.tipo === "atenuante") {
+    return e.disparaQuando === "alvo-sucesso"
+      ? `; e, se ativar o efeito secundário e o alvo tiver sucesso, ${frag}`
+      : `; e, se ativar o efeito secundário, ${frag}`;
+  }
+  const cond = {
+    "alvo-falha": "se o alvo falhar",
+    "alvo-falha-critica": "se o alvo falhar crítico",
+    "alvo-sucesso": "se o alvo tiver sucesso",
+    "perguntar": "se a condição se cumprir (perguntar na hora)",
+    "sempre": "se a condição se cumprir",
+  }[e.disparaQuando];
+  return `; e, se ativar o efeito secundário e ${cond}, ${frag}`;
+}
+
+/** Portão do gatilho pelo grau do teste principal: true
+ *  dispara, false não se cumpriu, null = perguntar na hora
+ *  (ficção). Sem teste principal (grau null) só perguntar/
+ *  sempre disparam. Bloqueio conta como sem grau (null):
+ *  condicional por grau não se cumpre, atenuante sempre vai. */
+export function efeitoSecundarioDispara(
+  e: EfeitoSecundario, grau: string | null,
+): boolean | null {
+  if (e.tipo === "secundaria") return true;
+  if (e.disparaQuando === "perguntar") return null;
+  if (e.disparaQuando === "sempre") return true;
+  if (!grau) return false;
+  if (e.disparaQuando === "alvo-falha") {
+    return grau === "falha" || grau === "falha-critica";
+  }
+  if (e.disparaQuando === "alvo-falha-critica") {
+    return grau === "falha-critica";
+  }
+  return grau === "sucesso" || grau === "sucesso-critico";
+}
+
+/** Frase montada das casas, como no mockup aprovado. No
+ *  cartão (incluirSecundario=false) o efeito secundário sai
+ *  da frase principal e vira caixa de gatilho própria. */
+export function fraseCasas(
+  nome: string, casas: CasasTalento, incluirSecundario = true,
+): string {
   const acao = rotuloAcaoCasas(casas.quando);
   const cabeca = `${nome.trim() || "Talento"} (${acao}, `
     + `${custoPmCasas(casas)} PM) — `;
@@ -269,14 +498,8 @@ export function fraseCasas(nome: string, casas: CasasTalento): string {
     + (casas.bloqueiosGratuitos > 0
       ? `; fornece ${casas.bloqueiosGratuitos} bloqueio(s) gratuito(s) por turno`
       : "");
-  if (casas.segundaParte === "nenhuma") return principal + ".";
-  const texto = casas.segundaParteTexto.trim();
-  const rotulo = casas.segundaParte === "secundaria"
-    ? texto || "efeito secundário"
-    : casas.segundaParte === "condicional"
-      ? `se a condição se cumprir, ${texto || "efeito condicional"}`
-      : `quem usa paga o risco: ${texto || "risco/atenuante"}`;
-  return `${principal}; e ${rotulo}.`;
+  return principal
+    + (incluirSecundario ? trechoEfeitoSecundario(casas) : "") + ".";
 }
 
 /**

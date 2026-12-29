@@ -107,3 +107,11 @@
 .cartao-acoes-item { flex-wrap:wrap; }
 .cartao-acoes-item button { flex:1 1 auto; }
 .cartao-talento .balao-texto { white-space:pre-line; }
+
+.cartao-gatilho { margin-top:8px; padding:8px 10px;
+  border:1px dashed #9d8cff; border-radius:10px;
+  background:rgba(157,140,255,.14); font-size:12px; line-height:1.4; }
+.cartao-gatilho-rotulo { color:#b7a8ff; font-size:10px; font-weight:800;
+  letter-spacing:.04em; text-transform:uppercase; display:block; }
+.cartao-gatilho p { margin:3px 0 0; overflow-wrap:anywhere; }
+.cartao-gatilho-nota { opacity:.8; }

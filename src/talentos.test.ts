@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  CASAS_PADRAO, condicaoExpirou, contaCasas, dentroDoAlcance,
-  distanciaQuadrados, fraseCasas, nivelCondicao, normalizarCasas,
-  normalizarCondicoes, podeSalvarCasas,
-  rotuloAcaoCasas, rotuloAlcance, sucessoDoAutor, tetoDoNivel,
-  type CasasTalento,
+  CASAS_PADRAO, EFEITO_SECUNDARIO_PADRAO, condicaoExpirou, contaCasas,
+  dentroDoAlcance, distanciaQuadrados, efeitoSecundarioDispara,
+  fragmentoEfeitoSecundario, fraseCasas, nivelCondicao,
+  normalizarCasas, normalizarCondicoes, podeSalvarCasas,
+  precoEfeitoSecundario, rotuloAcaoCasas, rotuloAlcance,
+  sucessoDoAutor, tetoDoNivel,
+  type CasasTalento, type EfeitoSecundario,
 } from "./talentos";
 import { compactarFicha, fichaDaCriacao, normalizarFicha } from "./ficha";
 
@@ -113,15 +115,14 @@ describe("casas do talento (v0.15.0)", () => {
       .toBe("nenhum");
   });
 
-  it("segunda parte removida por enquanto: legado vira nenhuma", () => {
-    // Mestre (v0.15.4): deveria ser outro menu de macro, não
-    // caixa de texto — menu fora, sem custo/frase da segunda parte.
-    const sec = { ...lanca, nivel: 9, segundaParte: "secundaria" as const,
+  it("legado caixa de texto não migra para efeito secundário", () => {
+    // Mestre (v0.15.4): caixa de texto não — outro menu de
+    // macro. O legado segundaParte/texto vira nenhum.
+    const sec = { ...lanca, nivel: 9, segundaParte: "secundaria",
       segundaParteTexto: "empurra 1 quadrado" };
     const norm = normalizarCasas(sec)!;
-    expect(norm.segundaParte).toBe("nenhuma");
-    expect(norm.segundaParteTexto).toBe("");
-    expect(contaCasas(norm).segundaParte).toBe(0);
+    expect(norm.efeitoSecundario).toBeNull();
+    expect(contaCasas(norm).efeitoSecundario).toBe(0);
     expect(fraseCasas("Lança", norm)).not.toContain("empurra");
   });
 
@@ -208,6 +209,110 @@ describe("casas do talento (v0.15.0)", () => {
       { nome: "Congelado", autorId: "autor", sustentacaoPm: 2 });
     expect(volta.equipamentos[0].macro).toMatchObject(
       { ataque: "FOR", danoFaces: 6, bloqueioFaces: 6 });
+  });
+});
+
+describe("efeito secundário — gatilho (mockup aprovado 2026-12-29)", () => {
+  const principal: CasasTalento = { ...CASAS_PADRAO, nivel: 5,
+    alvoTipo: "ameacas", atributo: "DES", danoFaces: 6,
+    condicao: "leve", duracao: "proximo-turno" };
+  const sec = (parcial: Partial<EfeitoSecundario>): EfeitoSecundario =>
+    ({ ...EFEITO_SECUNDARIO_PADRAO, alvoTipo: "ameacas", ...parcial });
+
+  it("padrão colapsado e neutro: nenhum, 0 PM", () => {
+    expect(CASAS_PADRAO.efeitoSecundario).toBeNull();
+    expect(EFEITO_SECUNDARIO_PADRAO).toMatchObject({
+      quando: "propria", alcance: "curto", alvoTipo: "si",
+      alvoNumero: 1, atributo: "sem-teste", danoFaces: 0,
+      condicao: "sem", efeito: "nenhum", extra: "nenhum",
+      ajustePm: 0, duracao: "instantanea" });
+    expect(precoEfeitoSecundario(EFEITO_SECUNDARIO_PADRAO)).toBe(0);
+    expect(fragmentoEfeitoSecundario(EFEITO_SECUNDARIO_PADRAO))
+      .toContain("nenhum efeito (opções neutras)");
+  });
+
+  it("exemplos do mockup fecham a conta: 5/5, 5/5, 3/5", () => {
+    // Condicional atordoa na falha crítica: principal 3 +
+    // casas do secundário 1 (condição leve) + 1 = 5.
+    const condicional = { ...principal, efeitoSecundario: sec({
+      tipo: "condicional", disparaQuando: "alvo-falha-critica",
+      condicao: "personalizada", condicaoNome: "Atordoado",
+      duracao: "proximo-turno" }) };
+    expect(contaCasas(condicional)).toMatchObject(
+      { efeitoSecundario: 2, custo: 5, teto: 5, dentroDoTeto: true });
+    // Secundário empurra: principal 3 + mover 2 = 5.
+    const secundaria = { ...principal, efeitoSecundario: sec({
+      tipo: "secundaria", extra: "mover" }) };
+    expect(contaCasas(secundaria)).toMatchObject(
+      { efeitoSecundario: 2, custo: 5, dentroDoTeto: true });
+    // Atenuante desvantagem em quem usa: não desconta, 3.
+    const atenuante = { ...principal, efeitoSecundario: sec({
+      tipo: "atenuante", alvoTipo: "si", efeito: "desvantagem" }) };
+    expect(contaCasas(atenuante)).toMatchObject(
+      { efeitoSecundario: 0, custo: 3, dentroDoTeto: true });
+  });
+
+  it("frase marca o gatilho; cartão tira da frase principal", () => {
+    const casas = { ...principal, efeitoSecundario: sec({
+      tipo: "condicional", disparaQuando: "alvo-falha-critica",
+      condicao: "personalizada", condicaoNome: "Atordoado",
+      duracao: "proximo-turno" }) };
+    expect(fraseCasas("Lança de Gelo", casas)).toContain(
+      "se ativar o efeito secundário e se o alvo falhar crítico");
+    expect(fraseCasas("Lança de Gelo", casas)).toContain("Atordoado");
+    expect(fraseCasas("Lança de Gelo", casas, false))
+      .not.toContain("efeito secundário");
+    expect(fragmentoEfeitoSecundario(casas.efeitoSecundario))
+      .toContain("1 ameaça(s) em alcance curto (até 6q), sem teste");
+  });
+
+  it("normaliza: atenuante trava em si, condicional sem teste pergunta", () => {
+    const atenuante = normalizarCasas({ ...principal,
+      efeitoSecundario: sec({ tipo: "atenuante",
+        alvoTipo: "ameacas", alvoNumero: 4,
+        disparaQuando: "alvo-falha" }) })!;
+    expect(atenuante.efeitoSecundario).toMatchObject(
+      { alvoTipo: "si", alvoNumero: 1, disparaQuando: "sempre" });
+    const semTeste = normalizarCasas({ ...principal,
+      atributo: "sem-teste",
+      efeitoSecundario: sec({ tipo: "condicional",
+        disparaQuando: "alvo-falha" }) })!;
+    expect(semTeste.efeitoSecundario?.disparaQuando).toBe("perguntar");
+    expect(normalizarCasas({ ...principal,
+      efeitoSecundario: { tipo: "x" } })?.efeitoSecundario).toBeNull();
+  });
+
+  it("portão pelo grau: dispara, não cumpre ou pergunta", () => {
+    const cond = sec({ tipo: "condicional",
+      disparaQuando: "alvo-falha-critica" });
+    expect(efeitoSecundarioDispara(cond, "falha-critica")).toBe(true);
+    expect(efeitoSecundarioDispara(cond, "falha")).toBe(false);
+    expect(efeitoSecundarioDispara(cond, null)).toBe(false);
+    expect(efeitoSecundarioDispara(
+      sec({ tipo: "condicional", disparaQuando: "perguntar" }), null))
+      .toBeNull();
+    expect(efeitoSecundarioDispara(sec({ tipo: "secundaria" }), null))
+      .toBe(true);
+    expect(efeitoSecundarioDispara(
+      sec({ tipo: "atenuante", disparaQuando: "alvo-sucesso" }),
+      "sucesso-critico")).toBe(true);
+  });
+
+  it("ficha guarda o efeito secundário na ida e volta", () => {
+    const ficha = fichaDaCriacao({
+      tipo: "jogador", categoria: null, nivel: 1,
+      ancestralidade: "Humano", origem: "Nômade", profissao: "Caçador",
+      atributos: { FOR: 0, DES: 1, INT: 0, VON: 0 },
+      pontosPv: 0, pontosPm: 0, kit: null,
+    });
+    const casas = { ...principal, efeitoSecundario: sec({
+      tipo: "secundaria", extra: "informacao",
+      informacao: "revelar" }) };
+    ficha.talentos[0] = { ...ficha.talentos[0], nome: "Lança",
+      texto: "", casas };
+    const volta = normalizarFicha(compactarFicha(ficha))!;
+    expect(volta.talentos[0].casas).toEqual(casas);
+    expect(precoEfeitoSecundario(casas.efeitoSecundario)).toBe(2);
   });
 });
 

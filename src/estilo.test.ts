@@ -16,6 +16,7 @@ const popup = readFileSync("src/popup-rolagem.ts", "utf8")
   + readFileSync("src/menu-rolagem.ts", "utf8");
 const bandeiras = readFileSync("src/bandeiras.ts", "utf8");
 const cssBandeiras = readFileSync("src/estilo-bandeiras.css", "utf8");
+const balao = readFileSync("src/balao.ts", "utf8");
 
 describe("v0.13.3: criação com 1 ponto de ancestralidade", () => {
   it("personalizada indica o restrito e o texto é 1 ponto", () => {
@@ -1214,5 +1215,28 @@ describe("itens menores (2026-12-29): biblioteca, bandeiras, balão", () => {
     expect(fundo).toContain(
       "Barra de alvos/defesa/crítico manda no canto inferior");
     expect(fundo).toContain("ehAtaqueComDefesa");
+  });
+});
+
+describe("efeito secundário — gatilho (mockup aprovado)", () => {
+  it("construtor: linha colapsada, mini-bloco, sem legenda", () => {
+    expect(painel).toContain("efeito secundário (gatilho)");
+    expect(painel).toContain("mini-bloco-segunda");
+    expect(painel).toContain("condição atenuante — não desconta");
+    expect(painel).not.toContain("legenda curta");
+    expect(css).toContain(".mini-bloco-segunda");
+  });
+  it("cartão: caixa do gatilho fora da frase principal", () => {
+    expect(balao).toContain("⚡ Gatilho · efeito secundário");
+    expect(balao).toContain("Subtalento/upgrade: nem sempre ativa");
+    expect(fundo).toContain("fraseCasas(titulo, casas, false)");
+    expect(cssMesa).toContain(".cartao-gatilho");
+  });
+  it("usar pergunta ativar; passo 7 resolve na fila única", () => {
+    expect(fundo).toContain("Ativar efeito secundário?");
+    expect(fundo).toContain("macro-ativar-secundario");
+    expect(fundo).toContain("iniciarEfeitoSecundario()");
+    expect(fundo).toContain("macro-secundario-pergunta");
+    expect(balao).toContain("Não ativar");
   });
 });

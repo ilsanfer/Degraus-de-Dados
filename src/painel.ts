@@ -59,7 +59,8 @@ import {
 } from "./contadores";
 import { escaparHtml } from "./texto";
 import {
-  CASAS_PADRAO, contaCasas, faixaDoNivel, fraseCasas, podeSalvarCasas,
+  CASAS_PADRAO, EFEITO_SECUNDARIO_PADRAO, contaCasas, faixaDoNivel,
+  fraseCasas, podeSalvarCasas, precoCasasEfeitoSecundario,
   nivelCondicao, rotuloAcaoCasas, rotuloDuracao, type CasasTalento,
 } from "./talentos";
 import {
@@ -685,9 +686,10 @@ function casasTalentoHtml(
         placeholder="ex.: Congelado" value="${escapar(atual.condicaoNome)}" ${dis} /></label>
       ${sel("gravidade", "gravidade (preço)", [["leve", "leve"], ["media", "média"], ["grave", "grave"]], atual.gravidade)}
     </div>` : ""}
+    ${efeitoSecundarioHtml(t, atual, sel, dis)}
     <p class="casas-frase">${escapar(fraseCasas(t.nome, atual))}</p>
     <p class="casas-conta">Conta aberta: dano ${conta.dano} + condição ${conta.condicao}
-      + alcance ${conta.alcance} + alvos extras ${conta.alvos} + efeito ${conta.efeito} + bloqueio gratuito ${conta.bloqueios} ${conta.ajuste >= 0 ? "+" : "−"} PM ${Math.abs(conta.ajuste)} = <b>${conta.custo} PM</b>
+      + alcance ${conta.alcance} + alvos extras ${conta.alvos} + efeito ${conta.efeito} + bloqueio gratuito ${conta.bloqueios}${atual.efeitoSecundario ? ` + efeito secundário ${conta.efeitoSecundario}` : ""} ${conta.ajuste >= 0 ? "+" : "−"} PM ${Math.abs(conta.ajuste)} = <b>${conta.custo} PM</b>
       · teto ${faixaDoNivel(atual.nivel)}: ${conta.teto} PM
       <span class="selo-teto ${conta.dentroDoTeto ? "ok" : "acima"}">${
         conta.dentroDoTeto ? "✓ dentro do teto" : "⚠ acima do teto"}</span></p>
@@ -699,6 +701,83 @@ function casasTalentoHtml(
         ${editavel && conta.dentroDoTeto ? "" : "disabled"}>Pronto</button>
       ${t.casas ? `<button data-casas-remover="${t.id}" ${dis}>Remover macro</button>` : ""}
     </div>
+  </div>`;
+}
+
+/** Efeito secundário (gatilho, mockup aprovado): linha
+ *  "e [efeito secundário]" colapsada e neutra por padrão;
+ *  escolhendo o tipo, mini-bloco indentado com as MESMAS
+ *  casas do macro principal + efeito extra. Sem legenda. */
+function efeitoSecundarioHtml(
+  t: Ficha["talentos"][number], atual: CasasTalento,
+  sel: (campo: string, rotulo: string,
+    opcoes: [string, string][], valor: string) => string,
+  dis: string,
+) {
+  const sec = atual.efeitoSecundario;
+  const linha = `<div class="linha-segunda"><span class="e">e</span>
+    ${sel("sec.tipo", "efeito secundário (gatilho)", [
+      ["nenhuma", "nenhum"],
+      ["secundaria", "secundário — ao ativar, sempre resolve"],
+      ["condicional", "condicional — ao ativar, depende do gatilho"],
+      ["atenuante", "condição atenuante — não desconta"],
+    ], sec?.tipo ?? "nenhuma")}</div>`;
+  if (!sec) return linha;
+  const semTeste = atual.atributo === "sem-teste";
+  const opcoesQuando: [string, string][] = sec.tipo === "condicional"
+    ? semTeste ? [["perguntar", "perguntar na hora (ficção)"]]
+      : [["alvo-falha", "alvo falhar"],
+        ["alvo-falha-critica", "alvo falhar crítico"],
+        ["alvo-sucesso", "alvo tiver sucesso"],
+        ["perguntar", "perguntar na hora (ficção)"]]
+    : sec.tipo === "atenuante"
+      ? semTeste ? [["sempre", "sempre ao usar"]]
+        : [["sempre", "sempre ao usar"],
+          ["alvo-sucesso", "se o alvo tiver sucesso"]]
+      : [];
+  const preco = sec.tipo === "atenuante" ? 0
+    : precoCasasEfeitoSecundario(sec) + (sec.tipo === "condicional" ? 1 : 0);
+  return `${linha}
+  <div class="mini-bloco-segunda">
+    <div class="casas-grade">
+      ${opcoesQuando.length
+        ? sel("sec.disparaQuando", "dispara quando", opcoesQuando,
+          sec.disparaQuando) : ""}
+      ${sel("sec.quando", "Quando", [["propria", "própria · 1 PA"], ["propria-2pa", "própria · 2 PA"], ["reacao", "reação · 1 PR"]], sec.quando)}
+      ${sel("sec.alcance", "alcance", [["curto", "curto (até 6q)"], ["medio", "médio (até 12q)"], ["longo", "longo (até 18q)"]], sec.alcance)}
+      ${sel("sec.alvoTipo", "alvos", [["si", "em si"], ["aliados", "aliados"], ["ameacas", "ameaças"]], sec.alvoTipo)}
+      ${sel("sec.alvoNumero", "número de alvos", [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]], String(sec.alvoNumero))}
+      ${sel("sec.atributo", "testa", [["sem-teste", "sem teste"], ...ATRIBUTOS.map((a) => [a, a] as [string, string])], sec.atributo)}
+      ${sel("sec.danoFaces", "se falhar", [["0", "sem dano"], ...DEGRAUS.map((d) => [String(d), `dano d${d}`] as [string, string])], String(sec.danoFaces))}
+      ${sel("sec.condicao", "condição", [["sem", "sem condição"], ["leve", "leve"], ["media", "média"], ["grave", "grave"], ["personalizada", "personalizada"]], sec.condicao)}
+      ${sel("sec.efeito", "efeito", [["nenhum", "sem efeito"], ["vantagem", "vantagem"], ["desvantagem", "desvantagem"]], sec.efeito)}
+      ${sel("sec.extra", "efeito extra", [["nenhum", "sem efeito extra"], ["mover", "mover outro 2q"], ["informacao", "informação"]], sec.extra)}
+      ${sec.extra === "informacao"
+        ? sel("sec.informacao", "informação",
+          [["parcial", "parcial · 1 PM"], ["revelar", "revelar · 2 PM"]],
+          sec.informacao) : ""}
+      ${sel("sec.bloqueiosGratuitos", "bloqueio gratuito", [["0", "não fornece"], ["1", "fornece 1/turno · +1 PM"], ["2", "fornece 2/turno · +2 PM"]], String(sec.bloqueiosGratuitos))}
+      ${sel("sec.ajustePm", "PM", Array.from({ length: 11 }, (_, i) => { const v = i - 5; return [String(v), v === 0 ? "0 PM" : `${v > 0 ? "+" : "−"}${Math.abs(v)} PM`] as [string, string]; }), String(sec.ajustePm))}
+      ${sel("sec.duracao", "duração", [["instantanea", "instantânea"], ["proximo-turno", "início do próximo turno"], ["sustentado", "sustentado"]], sec.duracao)}
+      ${sec.duracao === "sustentado"
+        ? sel("sec.sustentacaoPm", "sustentar (PM/turno)",
+            Array.from({ length: 6 }, (_, i) =>
+              [String(i), `${i} PM`] as [string, string]),
+            String(sec.sustentacaoPm))
+        : ""}
+    </div>
+    ${sec.condicao === "personalizada" ? `<div class="casas-grade">
+      <label class="casa-campo">Nome da condição<input
+        data-casa-nome-sec="${t.id}" maxlength="${MAX_TEXTO_CURTO}"
+        placeholder="ex.: Atordoado" value="${escapar(sec.condicaoNome)}" ${dis} /></label>
+      ${sel("sec.gravidade", "gravidade (preço)", [["leve", "leve"], ["media", "média"], ["grave", "grave"]], sec.gravidade)}
+    </div>` : ""}
+    <p class="casas-conta">Efeito secundário nesta conta: <b>+${preco} PM</b>${
+      sec.tipo === "secundaria" ? " (soma das casas dele)"
+      : sec.tipo === "condicional"
+        ? ` (casas dele ${precoCasasEfeitoSecundario(sec)} + 1 do condicional)`
+        : " (não desconta)"}. Gatilho: ao clicar em Usar, pergunta
+      se ativa.</p>
   </div>`;
 }
 
@@ -1322,7 +1401,45 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     if (!fichaAgora || !talento) return;
     const base = casasAtuais(talento, fichaAgora);
     const novas: CasasTalento = { ...base };
-    if (campo === "nivel") novas.nivel = Number(valor) || 1;
+    if (campo.startsWith("sec.")) {
+      // Sub-macro do efeito secundário: mesmas casas, neutro
+      // ao abrir; "nenhum" colapsa (null). Atenuante trava
+      // alvos em si; condicional sem teste só perguntar.
+      const sub = campo.slice(4);
+      if (sub === "tipo" && valor === "nenhuma") {
+        novas.efeitoSecundario = null;
+      } else {
+        const sec = { ...(base.efeitoSecundario
+          ?? EFEITO_SECUNDARIO_PADRAO) };
+        if (sub === "tipo") {
+          sec.tipo = valor as typeof sec.tipo;
+          sec.disparaQuando = sec.tipo === "condicional"
+            ? novas.atributo === "sem-teste"
+              ? "perguntar" : "alvo-falha-critica"
+            : "sempre";
+          if (sec.tipo === "atenuante") {
+            sec.alvoTipo = "si"; sec.alvoNumero = 1;
+          }
+        } else if (sub === "danoFaces") sec.danoFaces = Number(valor) || 0;
+        else if (sub === "bloqueiosGratuitos") {
+          sec.bloqueiosGratuitos =
+            Math.max(0, Math.min(2, Number(valor) || 0));
+        } else if (sub === "ajustePm") {
+          sec.ajustePm = Math.max(-5, Math.min(5, Number(valor) || 0));
+        } else if (sub === "sustentacaoPm") {
+          sec.sustentacaoPm = Math.max(0, Math.min(5, Number(valor) || 0));
+        } else if (sub === "alvoNumero") {
+          sec.alvoNumero = Math.max(1, Math.min(4, Number(valor) || 1));
+        } else if (sub === "alvoTipo") {
+          sec.alvoTipo = sec.tipo === "atenuante" ? "si"
+            : valor as typeof sec.alvoTipo;
+          if (sec.alvoTipo === "si") sec.alvoNumero = 1;
+        } else if (sub === "condicaoNome") sec.condicaoNome = valor;
+        else (sec as unknown as Record<string, string>)[sub] = valor;
+        novas.efeitoSecundario = sec;
+      }
+    }
+    else if (campo === "nivel") novas.nivel = Number(valor) || 1;
     else if (campo === "danoFaces") novas.danoFaces = Number(valor) || 0;
     else if (campo === "bloqueiosGratuitos") {
       novas.bloqueiosGratuitos = Math.max(0, Math.min(2, Number(valor) || 0));
@@ -1360,6 +1477,10 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
   secao.querySelectorAll<HTMLInputElement>("[data-casa-nome]").forEach((input) =>
     input.addEventListener("change", () =>
       editarCasa(input.dataset.casaNome!, "condicaoNome", input.value)));
+  secao.querySelectorAll<HTMLInputElement>("[data-casa-nome-sec]")
+    .forEach((input) => input.addEventListener("change", () =>
+      editarCasa(input.dataset.casaNomeSec!, "sec.condicaoNome",
+        input.value)));
   on("[data-talento-mais]", () => {
     const id = novoId("talento");
     casasAbertas.add(id); // construtor só na criação

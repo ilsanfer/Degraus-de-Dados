@@ -84,9 +84,10 @@ import {
 } from "./selos-condicoes";
 import {
   condicaoExpirou, contaCasas, dentroDoAlcance, distanciaQuadrados,
-  fraseCasas, nomeCondicaoCasas, podeSalvarCasas, rotuloAcaoCasas,
-  rotuloAlcance, sucessoDoAutor,
-  type CasasTalento,
+  efeitoSecundarioDispara, fragmentoEfeitoSecundario, fraseCasas,
+  nomeCondicaoCasas, podeSalvarCasas, rotuloAcaoCasas,
+  rotuloAlcance, rotuloTipoEfeitoSecundario, sucessoDoAutor,
+  type CasasTalento, type EfeitoSecundario,
 } from "./talentos";
 import {
   camadaInicial, editorAbriu, editorFechou, fecharPainelPorCliqueFora,
@@ -485,7 +486,8 @@ async function abrirPopoverCartao(
     height: alturaJanelaMacroInferior({
       titulo: params.get("titulo") ?? undefined,
       frase: params.get("frase") ?? undefined,
-      texto: params.get("texto") ?? undefined,
+      texto: [params.get("texto"), params.get("gatilho")]
+        .filter(Boolean).join(" ") || undefined,
       motivo: params.get("motivo") ?? undefined,
       temAcao: !!(params.get("usar") || params.get("acao-ataque")
         || params.get("acao-dano") || params.get("acao-bloqueio")),
@@ -509,7 +511,12 @@ async function abrirBalaoHtml(
     ...(talentoId ? { talento: talentoId } : {}),
     ...(motivo ? { motivo } : {}),
     ...(casas ? {
-      frase: fraseCasas(titulo, casas),
+      frase: fraseCasas(titulo, casas, false),
+      ...(casas.efeitoSecundario ? {
+        gatilho: `${rotuloTipoEfeitoSecundario(
+          casas.efeitoSecundario.tipo)}: `
+          + `${fragmentoEfeitoSecundario(casas.efeitoSecundario)}.`,
+      } : {}),
       usar: `Usar · ${rotuloAcaoCasas(casas.quando)}`
         + ` + ${contaCasas(casas).custo} PM`,
     } : {}),
@@ -1604,6 +1611,8 @@ async function abrirPopupRolagem(pedido: PedidoPopup,
  * não há mais macro pelo corpo do texto do talento. */
 interface ContextoCasas {
   talentoId: string; casas: CasasTalento;
+  /** Gatilho ativado na pergunta ao usar (mockup aprovado). */
+  ativarSecundario?: boolean;
 }
 interface ContextoItem {
   equipId: string; atributo: string; danoFaces: number;
@@ -1629,6 +1638,14 @@ interface FilaMacro {
   resolvendoTeste: boolean;
   resolvendoCritico: boolean;
   resolvendoDefesa?: boolean;
+  /** Grau do teste principal por alvo (portão do efeito
+   *  secundário condicional); null = sem teste/bloqueio. */
+  grausAlvos?: (string | null)[];
+  /** Passo 7: resolução do efeito secundário ativado. */
+  secundario?: {
+    alvos: string[]; graus: (string | null)[]; atual: number;
+    testeAtual?: boolean; perguntaAtual?: boolean;
+  };
 }
 let selecionandoAlvos: SelecaoAlvosMacro | null = null;
 /** Desseleção feita pelo próprio macro (alvo não fica
@@ -1636,7 +1653,8 @@ let selecionandoAlvos: SelecaoAlvosMacro | null = null;
 let ignorarDesselecaoMacro = false;
 let filaMacro: FilaMacro | null = null;
 
-async function abrirBarraMacro(modo: "alvos" | "critico" | "defesa",
+async function abrirBarraMacro(
+  modo: "alvos" | "critico" | "defesa" | "ativar" | "perguntar",
   params: Record<string, string>) {
   const alturaTela = await OBR.viewport.getHeight().catch(() => 800);
   const busca = new URLSearchParams({ modo, ...params });
@@ -1659,7 +1677,7 @@ async function abrirBarraMacro(modo: "alvos" | "critico" | "defesa",
     width: LARGURA_BALAO,
     height: alturaJanelaMacroInferior({
       titulo: params.nome ?? params.ataque,
-      texto: [params.nomes, params.ataque, params.motivo]
+      texto: [params.nomes, params.ataque, params.motivo, params.texto]
         .filter(Boolean).join(" "),
       temAcao: true,
     }, alturaTela),
@@ -1693,7 +1711,15 @@ async function atualizarBarraAlvos() {
  * a alvo sem cobrar do alvo, dano/condição em falha e
  * iniciativa do autor.
  */
-async function usarTalento(tokenId: string, talentoId: string) {
+/** Pergunta "Ativar efeito secundário?" aberta ao clicar em
+ *  Usar (mockup aprovado): a resposta retoma o usarTalento. */
+let ativarSecundarioPendente: {
+  tokenId: string; talentoId: string;
+} | null = null;
+
+async function usarTalento(
+  tokenId: string, talentoId: string, ativarSecundario?: boolean,
+) {
   const [token] = await OBR.scene.items.getItems<Item>([tokenId])
     .catch(() => [] as Item[]);
   if (!token) return;
@@ -1727,13 +1753,31 @@ async function usarTalento(tokenId: string, talentoId: string) {
     await OBR.notification.show(aviso, "WARNING")
       .catch(() => undefined);
   }
+  // Gatilho (mockup aprovado): nem sempre ativa — ao clicar
+  // em Usar, pergunta antes de escolher alvos/gastar.
+  if (talento.casas.efeitoSecundario
+      && ativarSecundario === undefined) {
+    ativarSecundarioPendente = { tokenId: token.id, talentoId };
+    await fecharBalaoTalento().catch(() => undefined);
+    await fecharFlutuantes().catch(() => undefined);
+    const sec = talento.casas.efeitoSecundario;
+    await abrirBarraMacro("ativar", {
+      nome: talento.nome || "Talento",
+      texto: `Ativar efeito secundário? `
+        + `${rotuloTipoEfeitoSecundario(sec.tipo)}: `
+        + `${fragmentoEfeitoSecundario(sec)}.`,
+    });
+    return;
+  }
   selecionandoAlvos = {
     origemId: token.id,
     atributo: talento.casas.atributo === "sem-teste"
       ? undefined : talento.casas.atributo,
     talentoNome: talento.nome || "Talento",
     alvos: talento.casas.alvoTipo === "si" ? [token.id] : [],
-    contextoCasas: { talentoId, casas: talento.casas },
+    contextoCasas: { talentoId, casas: talento.casas,
+      ativarSecundario: ativarSecundario === true
+        && !!talento.casas.efeitoSecundario },
   };
   await fecharBalaoTalento().catch(() => undefined);
   await fecharFlutuantes().catch(() => undefined);
@@ -1833,10 +1877,13 @@ async function prepararFilaCasas(
   await atualizarCombate((c) => registrarLog(c,
     `${origem.name || "Token"} usou ${selecao.talentoNome}: `
     + `${gasto} + ${custoPm} PM`
-    + (casas.segundaParte !== "nenhuma"
-      ? `; segunda parte (${casas.segundaParte === "secundaria"
-          ? "secundária" : casas.segundaParte}): `
-        + (casas.segundaParteTexto.trim() || "efeito secundário")
+    + (casas.efeitoSecundario
+      ? selecao.contextoCasas?.ativarSecundario
+        ? `; efeito secundário ativado `
+          + `(${rotuloTipoEfeitoSecundario(
+            casas.efeitoSecundario.tipo).toLowerCase()}): `
+          + fragmentoEfeitoSecundario(casas.efeitoSecundario)
+        : "; efeito secundário não ativado"
       : ""),
     soMestreDoToken(origem))).catch(() => null);
   return true;
@@ -1980,10 +2027,14 @@ async function usarItemMacro(
  *  direta na ficha relida (como o dano no PV): o autor pode
  *  ser jogador mirando ficha alheia/Ameaça, e a condição
  *  precisa entrar mesmo assim. Duração instantânea só loga. */
-async function aplicarCondicaoCasas(alvo: Item) {
+async function aplicarCondicaoCasas(
+  alvo: Item, fonteSecundaria?: EfeitoSecundario,
+) {
   const fila = filaMacro;
-  const casas = fila?.contextoCasas?.casas;
+  const casas = fonteSecundaria ?? fila?.contextoCasas?.casas;
   if (!fila || !casas) return;
+  const rotuloFonte = fonteSecundaria
+    ? `${fila.talentoNome} · efeito secundário` : fila.talentoNome;
   const nome = casas.condicao === "sem" ? "" : nomeCondicaoCasas(casas);
   const combate = await lerCombate().catch(() => null);
   let aplicouEfeito = false;
@@ -2004,10 +2055,10 @@ async function aplicarCondicaoCasas(alvo: Item) {
           ? casas.gravidade
           : casas.condicao as "leve" | "media" | "grave";
         const condicoes = (nova.condicoes ?? []).filter(
-          (c) => !(c.nome === nome && c.fonte === fila.talentoNome));
+          (c) => !(c.nome === nome && c.fonte === rotuloFonte));
         condicoes.push({
           id: novoId("condicao"), nome, gravidade,
-          duracao: casas.duracao, fonte: fila.talentoNome,
+          duracao: casas.duracao, fonte: rotuloFonte,
           aplicadaRodada: combate?.rodada ?? 0,
           aplicadaAgindoId: combate?.agindoId ?? null,
           autorId: fila.origemId, autorNome: fila.origemNome,
@@ -2025,12 +2076,12 @@ async function aplicarCondicaoCasas(alvo: Item) {
   }).catch(() => undefined);
   if (aplicouEfeito) {
     await atualizarCombate((c) => registrarLog(c,
-      `${alvo.name || "Token"} ficou com ${casas.efeito} (${fila.talentoNome})`,
+      `${alvo.name || "Token"} ficou com ${casas.efeito} (${rotuloFonte})`,
       soMestreDoToken(alvo))).catch(() => null);
   }
   if (nome && (aplicouCondicao || casas.duracao === "instantanea")) {
     await atualizarCombate((c) => registrarLog(c,
-      `${alvo.name || "Token"} ficou ${nome} (${fila.talentoNome})`,
+      `${alvo.name || "Token"} ficou ${nome} (${rotuloFonte})`,
       soMestreDoToken(alvo))).catch(() => null);
   }
 }
@@ -2333,6 +2384,201 @@ async function escolhaDefesaMacro(escolha: string) {
   }
 }
 
+/** Passo 7 da fila (mockup aprovado): efeito secundário
+ *  ativado resolve depois do principal de cada alvo.
+ *  Atenuante/em si: uma vez, em quem usa. Aliados/ameaças:
+ *  os alvos do principal, até o número do sub-macro, com o
+ *  alcance dele conferido (fora impede aquele alvo).
+ *  Condicional é portão pelo grau do teste principal;
+ *  ficção pergunta no cartão e a fila espera. Gasto continua
+ *  único na declaração: o sub-macro não cobra PA/PR/PM de
+ *  novo (a casa Quando dele é declarativa na frase). */
+async function iniciarEfeitoSecundario() {
+  const fila = filaMacro;
+  const casas = fila?.contextoCasas?.casas;
+  const sec = casas?.efeitoSecundario;
+  if (!fila || !casas || !sec || fila.secundario) return;
+  const graus = fila.grausAlvos ?? fila.alvos.map(() => null);
+  if (sec.tipo === "atenuante" || sec.alvoTipo === "si") {
+    // Atenuante "se o alvo tiver sucesso": qualquer sucesso
+    // do principal dispara, uma vez só, em quem usa.
+    const algumSucesso = graus.some(
+      (g) => g === "sucesso" || g === "sucesso-critico");
+    fila.secundario = {
+      alvos: [fila.origemId],
+      graus: [algumSucesso ? "sucesso" : graus[0] ?? null],
+      atual: 0,
+    };
+  } else {
+    fila.secundario = {
+      alvos: fila.alvos.slice(0, sec.alvoNumero),
+      graus: graus.slice(0, sec.alvoNumero),
+      atual: 0,
+    };
+  }
+  await continuarEfeitoSecundario();
+}
+
+async function finalizarFilaMacro(fila: FilaMacro) {
+  if (filaMacro !== fila) return;
+  filaMacro = null;
+  if (filaSustentacao.length) void abrirPerguntaSustentacao();
+  if (fila.contextoCasas || fila.contextoItem) {
+    await passarSeEsgotou(fila.origemId, fila.origemNome)
+      .catch(() => undefined);
+  }
+}
+
+async function continuarEfeitoSecundario() {
+  const fila = filaMacro;
+  const sec = fila?.contextoCasas?.casas.efeitoSecundario;
+  const estado = fila?.secundario;
+  if (!fila || !sec || !estado) return;
+  while (estado.atual < estado.alvos.length) {
+    if (filaMacro !== fila) return;
+    const alvoId = estado.alvos[estado.atual];
+    const [alvo] = await OBR.scene.items.getItems<Item>([alvoId])
+      .catch(() => [] as Item[]);
+    if (!alvo || !fichaDoToken(alvo)) {
+      estado.atual += 1;
+      continue;
+    }
+    const dispara = efeitoSecundarioDispara(
+      sec, estado.graus[estado.atual] ?? null);
+    if (dispara === false) {
+      await atualizarCombate((c) => registrarLog(c,
+        `Efeito secundário de ${fila.talentoNome} não se cumpriu `
+        + `para ${alvo.name || "Token"} (condição do gatilho)`,
+        soMestreDoToken(alvo))).catch(() => null);
+      estado.atual += 1;
+      continue;
+    }
+    if (dispara === null) {
+      estado.perguntaAtual = true;
+      await abrirBarraMacro("perguntar", {
+        nome: fila.talentoNome,
+        texto: `Efeito secundário: a condição se cumpriu para `
+          + `${alvo.name || "Token"}? `
+          + `${fragmentoEfeitoSecundario(sec)}.`,
+      });
+      return;
+    }
+    const seguir = await aplicarEfeitoSecundarioAlvo(alvo);
+    if (filaMacro !== fila) return;
+    if (!seguir) return; // teste do sub-macro aberto; retoma no resultado
+    estado.atual += 1;
+  }
+  await finalizarFilaMacro(fila);
+}
+
+/** Resposta da pergunta de ficção do condicional. */
+async function respostaPerguntaSecundario(aplicar: boolean) {
+  const fila = filaMacro;
+  const estado = fila?.secundario;
+  if (!fila || !estado?.perguntaAtual) return;
+  estado.perguntaAtual = false;
+  await OBR.popover.close(POPOVER_MACRO_CRITICO).catch(() => undefined);
+  const alvoId = estado.alvos[estado.atual];
+  const [alvo] = await OBR.scene.items.getItems<Item>([alvoId])
+    .catch(() => [] as Item[]);
+  if (filaMacro !== fila) return;
+  if (!aplicar || !alvo) {
+    if (alvo) {
+      await atualizarCombate((c) => registrarLog(c,
+        `Efeito secundário de ${fila.talentoNome} não aplicado `
+        + `em ${alvo.name || "Token"} (condição não se cumpriu)`,
+        soMestreDoToken(alvo))).catch(() => null);
+    }
+    estado.atual += 1;
+    await continuarEfeitoSecundario();
+    return;
+  }
+  const seguir = await aplicarEfeitoSecundarioAlvo(alvo);
+  if (filaMacro !== fila || !seguir) return;
+  estado.atual += 1;
+  await continuarEfeitoSecundario();
+}
+
+/** Aplica o sub-macro num alvo. Com teste próprio, abre o
+ *  popup (custo já pago, sem iniciativa/crítico novos) e
+ *  devolve false — o resultado retoma a fila. Sem teste,
+ *  efeito direto. Mover/informação/bloqueio gratuito do
+ *  sub-macro: declarado com log, sem automação de mapa
+ *  nesta leva (como no mockup). */
+async function aplicarEfeitoSecundarioAlvo(
+  alvo: Item, jaTestou = false,
+): Promise<boolean> {
+  const fila = filaMacro;
+  const sec = fila?.contextoCasas?.casas.efeitoSecundario;
+  const estado = fila?.secundario;
+  if (!fila || !sec || !estado) return true;
+  if (alvo.id !== fila.origemId) {
+    const [origem] = await OBR.scene.items.getItems<Item>(
+      [fila.origemId]).catch(() => [] as Item[]);
+    // Tipo do sub-macro vale contra o alvo real: aliados são
+    // do mesmo lado de quem usa, ameaças do lado oposto.
+    const tipoOrigem = origem ? fichaDoToken(origem)?.tipo : null;
+    const tipoAlvo = fichaDoToken(alvo)?.tipo;
+    if (sec.alvoTipo !== "si" && tipoOrigem && tipoAlvo
+        && (sec.alvoTipo === "aliados"
+          ? tipoAlvo !== tipoOrigem
+          : tipoAlvo === tipoOrigem)) {
+      await atualizarCombate((c) => registrarLog(c,
+        `Efeito secundário de ${fila.talentoNome}: `
+        + `${alvo.name || "Token"} não é `
+        + `${sec.alvoTipo === "aliados" ? "aliado" : "ameaça"} `
+        + "para o sub-macro — não aplicou",
+        soMestreDoToken(alvo))).catch(() => null);
+      return true;
+    }
+    const dpi = await OBR.scene.grid.getDpi().catch(() => 0);
+    if (origem && !dentroDoAlcance(sec.alcance,
+        distanciaQuadrados(origem.position, alvo.position, dpi))) {
+      await atualizarCombate((c) => registrarLog(c,
+        `Efeito secundário de ${fila.talentoNome}: `
+        + `${alvo.name || "Token"} fora do alcance `
+        + `${rotuloAlcance(sec.alcance)} — não aplicou`,
+        soMestreDoToken(alvo))).catch(() => null);
+      return true;
+    }
+  }
+  if (sec.atributo !== "sem-teste" && !jaTestou) {
+    estado.testeAtual = true;
+    fila.grauAtual = null;
+    fila.resolvendoTeste = false;
+    await abrirPopupRolagem({
+      tokenId: alvo.id, tipoRolagem: "teste",
+      atributo: sec.atributo, macroContexto: fila.id,
+    }, { testeMacro: true, custoJaPago: true });
+    return false;
+  }
+  await aplicarCondicaoCasas(alvo, sec).catch(() => undefined);
+  if (sec.danoFaces) {
+    await rolarDanoLigadoMacro(
+      { faces: sec.danoFaces, dados: 1 }, alvo, false, true);
+  }
+  const declarados: string[] = [];
+  if (sec.extra === "mover") {
+    declarados.push(sec.alvoTipo === "si"
+      ? "se move 2q" : "é movido 2q");
+  } else if (sec.extra === "informacao") {
+    declarados.push(sec.informacao === "revelar"
+      ? "informação revelada por completo"
+      : "informação parcial revelada");
+  }
+  if (sec.bloqueiosGratuitos > 0) {
+    declarados.push(`fornece ${sec.bloqueiosGratuitos} `
+      + "bloqueio(s) gratuito(s) por turno");
+  }
+  if (declarados.length) {
+    await atualizarCombate((c) => registrarLog(c,
+      `Efeito secundário de ${fila.talentoNome}: `
+      + `${alvo.name || "Token"} ${declarados.join(" e ")} (declarado)`,
+      soMestreDoToken(alvo))).catch(() => null);
+  }
+  return true;
+}
+
 async function proximoAlvoMacro() {
   const fila = filaMacro;
   if (!fila) return;
@@ -2382,8 +2628,15 @@ async function proximoAlvoMacro() {
     return;
   }
   if (filaMacro === fila) {
-    filaMacro = null;
-    if (filaSustentacao.length) void abrirPerguntaSustentacao();
+    // Passo 7: efeito secundário ativado resolve depois do
+    // principal de todos os alvos (mockup aprovado).
+    if (fila.contextoCasas?.ativarSecundario
+        && fila.contextoCasas.casas.efeitoSecundario
+        && !fila.secundario) {
+      await iniciarEfeitoSecundario();
+      return;
+    }
+    await finalizarFilaMacro(fila);
   }
 }
 
@@ -2424,6 +2677,8 @@ async function resolverAlvosMacro() {
         ? [{ faces: selecao.contextoCasas.casas.danoFaces, dados: 1 }]
         : [],
     alvos: [...new Set(selecao.alvos)].slice(0, 50),
+    grausAlvos: [...new Set(selecao.alvos)].slice(0, 50)
+      .map(() => null),
     atual: 0, grauAtual: null,
     resolvendoTeste: false, resolvendoCritico: false,
   };
@@ -2523,6 +2778,9 @@ async function resultadoTesteMacro(total: number, cd: number) {
   const atualEsperado = fila.atual;
   const grau = grauMacro(total, cd);
   fila.grauAtual = grau;
+  if (!fila.secundario?.testeAtual && fila.grausAlvos) {
+    fila.grausAlvos[fila.atual] = grau;
+  }
   const alvoId = fila.alvos[fila.atual];
   const geracao = geracaoCena;
   try {
@@ -2533,6 +2791,28 @@ async function resultadoTesteMacro(total: number, cd: number) {
     const [alvo] = await OBR.scene.items.getItems<Item>([alvoId])
       .catch(() => [] as Item[]);
     if (filaMacro !== fila || fila.atual !== atualEsperado) return;
+    // Teste próprio do efeito secundário: falha aplica o
+    // sub-macro naquele alvo; sem iniciativa/crítico novos.
+    if (fila.secundario?.testeAtual) {
+      fila.secundario.testeAtual = false;
+      const alvoSec = fila.secundario.alvos[fila.secundario.atual];
+      const [tokenSec] = await OBR.scene.items.getItems<Item>(
+        [alvoSec]).catch(() => [] as Item[]);
+      if (filaMacro !== fila) return;
+      if (tokenSec && (grau === "falha" || grau === "falha-critica")) {
+        await aplicarEfeitoSecundarioAlvo(tokenSec, true);
+      } else if (tokenSec) {
+        await atualizarCombate((c) => registrarLog(c,
+          `${tokenSec.name || "Token"} teve sucesso no teste do `
+          + `efeito secundário de ${fila.talentoNome} — sem efeito`,
+          soMestreDoToken(tokenSec))).catch(() => null);
+      }
+      if (filaMacro !== fila) return;
+      fila.secundario.atual += 1;
+      fila.grauAtual = null;
+      await continuarEfeitoSecundario();
+      return;
+    }
     if (fila.contextoCasas && alvo) {
       // Iniciativa do AUTOR: alvo falhar mantém, alvo ter
       // sucesso entrega ao acabar PA/Passar (Mestre). Em
@@ -3290,6 +3570,7 @@ function resetarEstadoCena() {
   geracaoCena += 1;
   selecionandoAlvos = null;
   filaMacro = null;
+  ativarSecundarioPendente = null;
   filaSustentacao = [];
   balaoAtual = null;
   cartaoMacroTokenId = null;
@@ -3852,7 +4133,12 @@ OBR.onReady(() => {
         const ehAlvoMacro = !!contexto && filaMacro?.id === contexto
           && (filaMacro.alvos[filaMacro.atual] === tokenId
             || (!!filaMacro.contextoItem
-              && filaMacro.origemId === tokenId));
+              && filaMacro.origemId === tokenId)
+            // Teste próprio do efeito secundário: alvo do
+            // sub-macro, custo já pago, sem iniciativa nova.
+            || (!!filaMacro.secundario?.testeAtual
+              && filaMacro.secundario.alvos[
+                filaMacro.secundario.atual] === tokenId));
         const quem = await quemAtual();
         const autorizado = ehAlvoMacro || podeAcessarFicha(
           token, donoIdDoToken(token), quem, tipoFichaCru(token));
@@ -4100,6 +4386,30 @@ OBR.onReady(() => {
         void usarTalento(dados.tokenId, dados.talentoId)
           .catch((erro) => console.error(
             "Degraus: talento não usou", erro));
+      }
+      return;
+    }
+    if (tipo === "macro-ativar-secundario") {
+      const resposta = (evento.data as { resposta?: unknown } | null)
+        ?.resposta;
+      const pendente = ativarSecundarioPendente;
+      ativarSecundarioPendente = null;
+      void OBR.popover.close(POPOVER_MACRO_CRITICO)
+        .catch(() => undefined);
+      if (pendente && (resposta === "sim" || resposta === "nao")) {
+        void usarTalento(pendente.tokenId, pendente.talentoId,
+          resposta === "sim").catch((erro) => console.error(
+            "Degraus: talento não usou", erro));
+      }
+      return;
+    }
+    if (tipo === "macro-secundario-pergunta") {
+      const resposta = (evento.data as { resposta?: unknown } | null)
+        ?.resposta;
+      if (resposta === "sim" || resposta === "nao") {
+        void respostaPerguntaSecundario(resposta === "sim")
+          .catch((erro) => console.error(
+            "Degraus: efeito secundário não resolveu", erro));
       }
       return;
     }

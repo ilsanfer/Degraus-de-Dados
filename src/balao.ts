@@ -15,7 +15,7 @@ import { escaparHtml } from "./texto";
 const parametros = new URLSearchParams(location.search);
 const modo = parametros.get("modo") ?? "balao";
 const tokenId = parametros.get("token") ?? "";
-const titulo = parametros.get("titulo") ?? "Talento";
+const titulo = parametros.get("titulo") ?? parametros.get("nome") ?? "Talento";
 const texto = parametros.get("texto") ?? "";
 const frase = parametros.get("frase") ?? "";
 const usarRotulo = parametros.get("usar") ?? "";
@@ -23,6 +23,9 @@ const talentoId = parametros.get("talento") ?? "";
 /** Sem saldo/acima do teto (macros flutuantes v4): o cartão
  *  abre mesmo apagado, explica o motivo e trava o Usar. */
 const motivo = parametros.get("motivo") ?? "";
+/** Efeito secundário como gatilho no cartão (mockup aprovado):
+ *  fora da frase principal, subtalento/upgrade opcional. */
+const gatilho = parametros.get("gatilho") ?? "";
 const equipId = parametros.get("equip") ?? "";
 const app = document.getElementById("app")!;
 
@@ -40,6 +43,12 @@ function desenharBalao() {
     <button class="balao-fechar" data-fechar aria-label="Fechar cartão">×</button>
     ${frase ? `<div class="cartao-frase">${escapar(frase)}</div>` : ""}
     <div class="balao-texto">${corpo}</div>
+    ${gatilho ? `<div class="cartao-gatilho">
+      <span class="cartao-gatilho-rotulo">⚡ Gatilho · efeito secundário</span>
+      <p>${escapar(gatilho)}</p>
+      <p class="cartao-gatilho-nota">Subtalento/upgrade: nem sempre ativa.
+        Ao clicar em Usar, pergunta se ativa.</p>
+    </div>` : ""}
     ${motivo ? `<div class="cartao-motivo">Indisponível agora — ${
       escapar(motivo)}. O macro volta quando houver saldo.</div>` : ""}
     ${usarRotulo && talentoId
@@ -183,6 +192,9 @@ function desenharDefesa() {
     Number(parametros.get("gratuitosRestantes")) || 0;
   const podeBloquear = parametros.get("podeBloquear") === "1";
   const motivo = parametros.get("motivo") ?? "";
+/** Efeito secundário como gatilho no cartão (mockup aprovado):
+ *  fora da frase principal, subtalento/upgrade opcional. */
+const gatilho = parametros.get("gatilho") ?? "";
   app.innerHTML = `<div class="balao-talento balao-barra" role="dialog"
       aria-label="Defesa do ataque">
     <div class="balao-nome">🛡 Defesa · ${escapar(nome)}</div>
@@ -209,8 +221,41 @@ function desenharDefesa() {
     }));
 }
 
+/** Perguntas do efeito secundário (mockup aprovado): ao
+ *  clicar em Usar, "Ativar efeito secundário?"; condicional
+ *  de ficção, "a condição se cumpriu?" na resolução. */
+function desenharPerguntaSecundario() {
+  const ativar = modo === "ativar";
+  app.innerHTML = `<div class="balao-talento balao-barra" role="dialog"
+      aria-label="${ativar ? "Ativar efeito secundário"
+        : "Condição do efeito secundário"}">
+    <div class="balao-nome">⚡ ${escapar(titulo)}</div>
+    <div class="balao-texto">${escapar(texto)}</div>
+    <div class="balao-acoes">
+      ${ativar ? `<button data-secundario="cancelar">Cancelar</button>
+      <button data-secundario="nao">Não ativar</button>
+      <button class="balao-principal" data-secundario="sim">Ativar</button>`
+      : `<button data-secundario="nao">Não</button>
+      <button class="balao-principal" data-secundario="sim">Aplicar</button>`}
+    </div>
+  </div>`;
+  app.querySelectorAll<HTMLButtonElement>("[data-secundario]")
+    .forEach((b) => b.addEventListener("click", () => {
+      app.querySelectorAll<HTMLButtonElement>("[data-secundario]")
+        .forEach((outro) => { outro.disabled = true; });
+      void enviar({
+        tipo: ativar ? "macro-ativar-secundario"
+          : "macro-secundario-pergunta",
+        resposta: b.dataset.secundario,
+      });
+    }));
+}
+
 function desenhar() {
-  if (modo === "defesa") desenharDefesa();
+  if (modo === "ativar" || modo === "perguntar") {
+    desenharPerguntaSecundario();
+  }
+  else if (modo === "defesa") desenharDefesa();
   else if (modo === "sustentar") desenharSustentar();
   else if (modo === "alvos") desenharAlvos();
   else if (modo === "critico") desenharCritico();

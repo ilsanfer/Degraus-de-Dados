@@ -315,4 +315,13 @@ textarea.ficha-campo.notas { min-height:56px; }
 .chip-condicao button { background:transparent; border:0; color:#fff;
   cursor:pointer; font-weight:800; }
 
+.linha-segunda { display:flex; flex-wrap:wrap; align-items:end; gap:8px;
+  margin-top:10px; padding-top:10px;
+  border-top:1px dashed rgba(255,255,255,.18); }
+.linha-segunda .e { font-size:14px; font-weight:800; color:#9d8cff;
+  padding-bottom:4px; }
+.mini-bloco-segunda { margin:8px 0 0 14px;
+  border-left:3px solid #9d8cff; background:rgba(157,140,255,.12);
+  border-radius:0 10px 10px 0; padding:8px 10px; }
+.mini-bloco-segunda .casas-grade { margin-top:0; }
 .casas-resumo { margin-top:8px; }

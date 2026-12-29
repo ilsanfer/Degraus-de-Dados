@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 48 48">
+  <defs>
+    <mask id="corte">
+      <rect width="48" height="48" fill="#fff"/>
+      <path d="M13 22 L24.5 43.5 H1.5 Z" fill="#000" stroke="#000" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M33 0 L46.5 9.8 L41.4 25.8 H24.6 L19.5 9.8 Z" fill="#000" stroke="#000" stroke-width="4" stroke-linejoin="round"/>
+    </mask>
+    <mask id="facetas">
+      <rect width="48" height="48" fill="#fff"/>
+      <path d="M13 36 L13 24 M13 36 L4 42 M13 36 L22 42" stroke="#000" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M33 20 L27.3 15.9 L29.5 9.2 H36.5 L38.7 15.9 Z" fill="#000"/>
+    </mask>
+  </defs>
+  <path d="M2 45 H13 V37 H23 V29 H33 V21 H44" fill="none" stroke="#fff" stroke-width="4.5" opacity=".38" mask="url(#corte)"/>
+  <g fill="#fff" mask="url(#facetas)">
+    <path d="M13 23 L23.5 42.5 H2.5 Z"/>
+    <path d="M33 1.2 L45.4 10.2 L40.7 24.7 H25.3 L20.6 10.2 Z"/>
+  </g>
+</svg>
