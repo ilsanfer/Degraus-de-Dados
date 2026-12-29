@@ -141,8 +141,13 @@ export function lerArquivoBiblioteca(textoArquivo: string): EntradaBiblioteca[] 
   return normalizarBiblioteca(bruto);
 }
 
-const assinaturaEntrada = (e: EntradaBiblioteca) =>
-  JSON.stringify([e.nome, compactarFicha(e.ficha), e.recursos, e.imagem]);
+const assinaturaEntrada = (e: EntradaBiblioteca) => {
+  // id/tokenId mudam na ida-e-volta pelo drive do Owlbear; fora
+  // da assinatura, senão guardar+carregar duplica tudo (v0.16.6).
+  const ficha = { ...compactarFicha(e.ficha) } as Record<string, unknown>;
+  delete ficha.id; delete ficha.tokenId;
+  return JSON.stringify([e.nome, ficha, e.recursos, e.imagem]);
+};
 
 /**
  * Importar várias bibliotecas montando um bestiário: entradas
@@ -262,6 +267,8 @@ export function prepararInvocacao(
         (e) => ({ ...e, id: novoId("equipamento") })),
       notas: entrada.ficha.notas.map(
         (n) => ({ ...n, id: novoId("nota") })),
+      condicoes: (entrada.ficha.condicoes ?? []).map(
+        (c) => ({ ...c, id: novoId("condicao") })),
       atributos: { ...entrada.ficha.atributos },
       riquezas: { ...entrada.ficha.riquezas },
       rp: { ...entrada.ficha.rp },

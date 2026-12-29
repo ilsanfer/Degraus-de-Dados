@@ -135,7 +135,11 @@ document.addEventListener("keydown", (e) => {
       { tipo: "popup-rolagem-cancelar", macroContexto },
       { destination: "LOCAL" }).catch(() => undefined);
   }
-  if (e.key === "Enter") void menu.rolar();
+  if (e.key === "Enter") {
+    const alvo = e.target as HTMLElement | null;
+    if (alvo?.closest("input,button,select,textarea")) return;
+    void menu.rolar();
+  }
 });
 
 OBR.onReady(menu.desenhar);

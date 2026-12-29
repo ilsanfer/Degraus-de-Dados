@@ -2191,6 +2191,7 @@ function ligarBiblioteca(
     redesenharBastidores();
   });
   on("[data-bib-exportar]", () => {
+    suprimirBlurPainel();
     const visiveis = filtrarBiblioteca(
       garantirBiblioteca(), quem, "", "tudo");
     const blob = new Blob([serializarBiblioteca(visiveis)],

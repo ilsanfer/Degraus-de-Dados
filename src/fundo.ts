@@ -177,11 +177,11 @@ function descritoresIndicadores(
   for (const seg of segmentosArcosAcoes(r)) {
     const papel = seg.recurso === "pa" ? "pa-arco" : "par-arco";
     itens.push(arco(papel, seg.inicio, seg.fim, ESTILO_ARCO_RECURSO.trilha, espessura,
-      sig(`${papel}${seg.indice}-trilha`), raio, [],
+      sig(`${papel}${seg.indice}-trilha-${r.paMax}/${r.parMax}`), raio, [],
       ESTILO_ARCO_RECURSO.opacidadeTrilha, ESTILO_ARCO_RECURSO.camadaTrilha));
     if (seg.aceso) {
       itens.push(arco(papel, seg.inicio, seg.fim, seg.cor, espessura,
-        sig(`${papel}${seg.indice}-aceso`), raio, [],
+        sig(`${papel}${seg.indice}-aceso-${r.paMax}/${r.parMax}`), raio, [],
         ESTILO_ARCO_RECURSO.opacidadeValor, ESTILO_ARCO_RECURSO.camadaValor));
     }
   }
@@ -371,7 +371,7 @@ function podeComandarToken(
 let balaoAtual: { tokenId: string; publico: boolean } | null = null;
 async function abrirBalaoHtml(
   token: Item, titulo: string, texto: string,
-  talentoId = "",
+  talentoId = "", fecharFicha = true,
 ) {
   // Cartão no canto inferior esquerdo (v0.15.0, aprovado pelo
   // Mestre: melhor que sobre o token). Sem perseguir token/zoom:
@@ -391,7 +391,7 @@ async function abrirBalaoHtml(
   });
   // Janela de macro no canto esquerdo fecha a ficha (Mestre):
   // usar o macro sem o painel disputando a mesa.
-  await fecharPainelInterno().catch(() => undefined);
+  if (fecharFicha) await fecharPainelInterno().catch(() => undefined);
   await OBR.popover.open({
     id: POPOVER_BALAO,
     url: `/Degraus-de-Dados/balao.html?v=${VERSAO}&${params}`,
@@ -432,7 +432,7 @@ async function mostrarBalaoTalento(
   }
   if (!titulo.trim() && !texto.trim()) return;
   balaoAtual = { tokenId, publico };
-  await abrirBalaoHtml(token, titulo.trim() || "Talento", texto, talentoId);
+  await abrirBalaoHtml(token, titulo.trim() || "Talento", texto, talentoId, !remoto);
   if (!remoto && publico) {
     void OBR.broadcast.sendMessage(CANAL_ROLAGEM,
       { tipo: "balao-talento", tokenId, talentoId,
@@ -907,6 +907,7 @@ async function abrirPainelSerializado(
 
 function fecharPainelInterno(): Promise<void> {
   return enfileirarPainel(async () => {
+    if (!camada.painelAberto) return;
     camada = painelFechou(camada);
     ultimaTransicaoPainelEm = Date.now();
     await OBR.action.close().catch(() => undefined);
@@ -1481,13 +1482,13 @@ async function prepararFilaCasas(
       if (!fichaAlvo || !fichaOrigem) return true;
       return casas.alvoTipo === "aliados"
         ? fichaAlvo.tipo !== fichaOrigem.tipo || alvo.id === origem.id
-        : fichaAlvo.tipo !== "ameaca";
+        : fichaAlvo.tipo === fichaOrigem.tipo;
     });
     if (invalido || alvos.length !== alvosIds.length) {
       await OBR.notification.show(
         casas.alvoTipo === "aliados"
           ? "Alvos aliados precisam ser outros tokens do mesmo lado."
-          : "Alvos precisam ser ameaças.", "WARNING")
+          : "Alvos precisam ser do lado oposto.", "WARNING")
         .catch(() => undefined);
       return false;
     }
@@ -1954,7 +1955,10 @@ async function proximoAlvoMacro() {
       custoJaPago: !!fila.contextoCasas });
     return;
   }
-  if (filaMacro === fila) filaMacro = null;
+  if (filaMacro === fila) {
+    filaMacro = null;
+    if (filaSustentacao.length) void abrirPerguntaSustentacao();
+  }
 }
 
 async function resolverAlvosMacro() {
@@ -2562,6 +2566,9 @@ let filaSustentacao: ItemSustentacao[] = [];
 const sustentacoesPerguntadas = new Set<string>();
 
 async function abrirPerguntaSustentacao() {
+  // Mesmo popover da defesa/crítico: com fila ativa, espera —
+  // sobrescrever travava a fila (auditoria 2026-12-28).
+  if (filaMacro) return;
   const item = filaSustentacao[0];
   if (!item) {
     await OBR.popover.close(POPOVER_MACRO_CRITICO).catch(() => undefined);
@@ -2599,6 +2606,8 @@ async function aplicarDecisaoSustentacao(
   const condicao = fichaAlvo?.condicoes.find(
     (c) => c.id === item.condicaoId);
   if (!condicao || condicao.duracao !== "sustentado") return;
+  if (condicao.autorId && condicao.autorId !== item.autorId) return;
+  if (condicao.ultimaSustentacaoRevisao === item.revisao) return;
   let sustentou = false;
   if (sustentar) {
     await OBR.scene.items.updateItems<Item>([autor.id], (rascunhos) => {
@@ -2867,9 +2876,16 @@ OBR.onReady(() => {
   // Ferramenta ativa manda no topo da roda (v0.14.2): listener
   // registrado já, e a primeira abertura já nasce no topo certo
   // para a ferramenta que estiver ativa ao entrar.
-  OBR.tool.onToolChange((id) => aoMudarFerramenta(id));
+  let ferramentaMudou = false;
+  OBR.tool.onToolChange((id) => {
+    ferramentaMudou = true; aoMudarFerramenta(id);
+  });
   void OBR.tool.getActiveTool()
-    .then((id) => { topoBandeirasAtual = topoBandeirasParaFerramenta(id); })
+    .then((id) => {
+      if (!ferramentaMudou) {
+        topoBandeirasAtual = topoBandeirasParaFerramenta(id);
+      }
+    })
     .catch(() => undefined)
     .then(() => abrirBandeiras())
     .catch(() => undefined);
@@ -3001,7 +3017,10 @@ OBR.onReady(() => {
               return !!fichaOrigemSel
                 && fichaI.tipo === fichaOrigemSel.tipo;
             }
-            if (tipoAlvo === "ameacas") return fichaI.tipo === "ameaca";
+            if (tipoAlvo === "ameacas") {
+              return !!fichaOrigemSel
+                && fichaI.tipo !== fichaOrigemSel.tipo;
+            }
             return true;
           });
           if (validos.length !== candidatos.length) {
@@ -3189,7 +3208,15 @@ OBR.onReady(() => {
       const contexto = (evento.data as { macroContexto?: unknown } | null)
         ?.macroContexto;
       if (typeof contexto === "string" && contexto
-          && filaMacro?.id === contexto) filaMacro = null;
+          && filaMacro?.id === contexto) {
+        const origemId = filaMacro.origemId;
+        const origemNome = filaMacro.origemNome;
+        filaMacro = null;
+        // Cancelar não prende o turno: PA/PR esgotados passam.
+        void passarSeEsgotou(origemId, origemNome)
+          .catch(() => undefined);
+        if (filaSustentacao.length) void abrirPerguntaSustentacao();
+      }
       void (async () => {
         await OBR.modal.close(MODAL_POPUP_ROLAGEM).catch(() => undefined);
         await abrirPainelInterno();

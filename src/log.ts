@@ -56,7 +56,15 @@ function desenhar() {
   });
   if (aberto) {
     const lista = app.querySelector<HTMLElement>(".log-lista");
-    if (lista) lista.scrollTop = lista.scrollHeight;
+    // Só acompanha o fim quem já estava no fim; ler histórico
+    // não é interrompido a cada entrada nova (v0.16.6).
+    if (lista && lista.dataset.noFim !== "nao") {
+      lista.scrollTop = lista.scrollHeight;
+    }
+    lista?.addEventListener("scroll", () => {
+      lista.dataset.noFim = lista.scrollHeight - lista.scrollTop
+        - lista.clientHeight < 24 ? "sim" : "nao";
+    }, { passive: true });
   }
 }
 
