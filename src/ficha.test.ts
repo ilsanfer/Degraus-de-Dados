@@ -8,7 +8,8 @@ import {
   pmBase, podeAcessarFicha, prepararFichaParaGravar,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   pontosEvolucaoCriacao, pontosPorNivel, pvBase, recursosDaCriacao,
-  subirNivel, talentosNoNivel, tipoFichaCru,
+  aplicarCargaEfeito, consumirCargasAposTeste, efeitoLiquidoTeste,
+  normalizarCargasEfeito, subirNivel, talentosNoNivel, tipoFichaCru,
   tokenDadosSeguindoSelecao, tokenFichaSeguindoSelecao,
   type Atributos, type Ficha,
 } from "./ficha";
@@ -374,7 +375,7 @@ describe("metadados enxutos (varredura P9/P2, v0.12.4)", () => {
       versao: 1, id: "f9", tokenId: "t9", tipo: "ameaca",
       categoria: "elite", nivel: 3, xp: 4, ancestralidade: "Orc",
       origem: "", profissao: "Mercenário",
-      atributos: attrs({ FOR: 2, INT: -1 }), exaustao: 2, vantagem: false, desvantagem: true, condicoes: [], bloqueiosRestantes: { item: 1, talento: 0 },
+      atributos: attrs({ FOR: 2, INT: -1 }), exaustao: 2, vantagem: 2, desvantagem: 1, condicoes: [], bloqueiosRestantes: { item: 1, talento: 0 },
       talentos: [{ id: "tal1", nome: "Golpe", texto: "texto" },
         { id: "tal2", nome: "", texto: "" }],
       equipamentos: [{ id: "eq1", nome: "Espada", descricao: "" }],
@@ -488,5 +489,47 @@ describe("v0.13.1: Ameaça é só do mestre; ficha tem teto", () => {
       .toBeLessThanOrEqual(MAX_TEXTO_LONGO);
     expect(JSON.stringify(cortada.ficha).length)
       .toBeLessThanOrEqual(512 * 1024);
+  });
+});
+
+describe("cargas de vantagem/desvantagem (Mestre, 2026-12-29)", () => {
+  it("acumulam até +4 e coexistem; booleano antigo migra p/ 1", () => {
+    expect(normalizarCargasEfeito(true)).toBe(1);
+    expect(normalizarCargasEfeito(9)).toBe(4);
+    expect(normalizarCargasEfeito(-2)).toBe(0);
+    let f = { vantagem: 3, desvantagem: 1 };
+    f = aplicarCargaEfeito(f, "vantagem");
+    expect(f).toEqual({ vantagem: 4, desvantagem: 1 });
+    f = aplicarCargaEfeito(f, "vantagem");
+    expect(f.vantagem).toBe(4);
+    // Crítico impondo desvantagem de novo aumenta o valor.
+    f = aplicarCargaEfeito(f, "desvantagem");
+    expect(f).toEqual({ vantagem: 4, desvantagem: 2 });
+  });
+
+  it("menu aplica só a diferença: 2V+1D = vantagem, 1x1 anula", () => {
+    expect(efeitoLiquidoTeste(2, 1)).toBe("vantagem");
+    expect(efeitoLiquidoTeste(1, 2)).toBe("desvantagem");
+    expect(efeitoLiquidoTeste(2, 2)).toBeNull();
+    expect(efeitoLiquidoTeste(0, 0)).toBeNull();
+  });
+
+  it("Teste consome 1 do dominante; iguais reduzem juntos até sumir", () => {
+    expect(consumirCargasAposTeste({ vantagem: 2, desvantagem: 1 }))
+      .toEqual({ vantagem: 1, desvantagem: 1, consumiu: true });
+    expect(consumirCargasAposTeste({ vantagem: 1, desvantagem: 1 }))
+      .toEqual({ vantagem: 0, desvantagem: 0, consumiu: true });
+    expect(consumirCargasAposTeste({ vantagem: 0, desvantagem: 3 }))
+      .toEqual({ vantagem: 0, desvantagem: 2, consumiu: true });
+    expect(consumirCargasAposTeste({ vantagem: 0, desvantagem: 0 }))
+      .toEqual({ vantagem: 0, desvantagem: 0, consumiu: false });
+  });
+
+  it("ficha antiga com os dois booleanos mantém os dois lados", () => {
+    const f = normalizarFicha({
+      tipo: "jogador", vantagem: true, desvantagem: true,
+    });
+    expect(f?.vantagem).toBe(1);
+    expect(f?.desvantagem).toBe(1);
   });
 });

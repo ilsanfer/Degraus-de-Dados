@@ -5,6 +5,7 @@ import {
 import { espessuraArcoRecurso, raioRodaIndicativa } from "./recursos";
 import { nivelCondicao, type CondicaoAtiva, type GravidadeCondicao } from "./talentos";
 import { restantesBloqueios } from "./defesa";
+import { normalizarCargasEfeito } from "./ficha";
 
 /**
  * Selos de condições no token (mockup v9 aprovado pelo Mestre).
@@ -141,7 +142,8 @@ interface FichaBrutaSelos {
 export function temSelosCondicao(fichaBruta: unknown): boolean {
   if (!fichaBruta || typeof fichaBruta !== "object") return false;
   const f = fichaBruta as FichaBrutaSelos;
-  if (f.vantagem === true || f.desvantagem === true) return true;
+  if (normalizarCargasEfeito(f.vantagem) > 0
+    || normalizarCargasEfeito(f.desvantagem) > 0) return true;
   const restantes = restantesBloqueios(fichaBruta);
   if (restantes.item > 0 || restantes.talento > 0) return true;
   return Array.isArray(f.condicoes) && f.condicoes.some((c) =>
@@ -209,16 +211,21 @@ export function montarSelosCondicoes(fichaBruta: unknown): SeloCondicao[] {
     .map((selo, indice) => ({
       ...selo, hora: POSICOES_CONDICAO_HORAS[indice],
     }));
-  if (f.vantagem === true) {
+  // Cargas (teto 4): os dois selos coexistem no token, com o
+  // número exato acima de 1; a anulação pela diferença é só
+  // no menu de dados (Mestre, 2026-12-29).
+  const cargasVantagem = normalizarCargasEfeito(f.vantagem);
+  if (cargasVantagem > 0) {
     selos.push({
-      ...SELO_VANTAGEM, chave: SELO_VANTAGEM.id, nivel: 1,
-      hora: HORA_VANTAGEM,
+      ...SELO_VANTAGEM, chave: SELO_VANTAGEM.id,
+      nivel: cargasVantagem, hora: HORA_VANTAGEM,
     });
   }
-  if (f.desvantagem === true) {
+  const cargasDesvantagem = normalizarCargasEfeito(f.desvantagem);
+  if (cargasDesvantagem > 0) {
     selos.push({
-      ...SELO_DESVANTAGEM, chave: SELO_DESVANTAGEM.id, nivel: 1,
-      hora: HORA_DESVANTAGEM,
+      ...SELO_DESVANTAGEM, chave: SELO_DESVANTAGEM.id,
+      nivel: cargasDesvantagem, hora: HORA_DESVANTAGEM,
     });
   }
   return selos;

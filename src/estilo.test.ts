@@ -865,7 +865,7 @@ describe("0.0.19: crítico e dano aplicado", () => {
     expect(balao).toContain('data-escolha="desvantagem"');
     expect(balao).toContain("🔻 Desvantagem no alvo");
     expect(fundo).toContain("criticoDoAutor({");
-    expect(fundo).toContain("desvantagem: true");
+    expect(fundo).toContain('aplicarCargaEfeito(ficha, "desvantagem")');
     expect(painel).toContain("chip-desvantagem");
   });
   it("dano ligado aplica no PV do alvo que falhou", () => {

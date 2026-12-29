@@ -174,8 +174,8 @@ function parteImpressaoItem(
          // Só nome+gravidade na ordem de aplicação (a posição
          // do selo deriva dela); o resto da condição (fonte,
          // duração, autor) não desenha nada.
-         ficha.vantagem ? "vantagem" : "",
-         ficha.desvantagem ? "desvantagem" : "",
+         `vantagem:${ficha.vantagem ?? ""}`,
+         `desvantagem:${ficha.desvantagem ?? ""}`,
          ...(Array.isArray(ficha.condicoes)
            ? ficha.condicoes.slice(0, 30).map((c) => {
              const condicao = (c ?? {}) as Record<string, unknown>;

@@ -3,7 +3,9 @@ import "./estilo-condicoes-menu.css";
 import {
   donoIdDoToken, editarFichaToken, fichaDoToken, quemAtual,
 } from "./combate";
-import { novoId, podeAcessarFicha, type Ficha } from "./ficha";
+import {
+  aplicarCargaEfeito, novoId, podeAcessarFicha, type Ficha,
+} from "./ficha";
 import {
   CATALOGO_CONDICOES, aplicarCondicaoManual, removerCondicao,
 } from "./selos-condicoes";
@@ -86,13 +88,13 @@ function desenharToken(
     <div class="cond-chips">${chips
       || `<span class="sub">Sem condições.</span>`}
       ${ficha.vantagem
-        ? `<span class="cond-chip vantagem">🔺 Vantagem</span>` : ""}
+        ? `<span class="cond-chip vantagem">🔺 Vantagem ×${ficha.vantagem}</span>` : ""}
       ${ficha.desvantagem
-        ? `<span class="cond-chip desvantagem">🔻 Desvantagem</span>` : ""}
+        ? `<span class="cond-chip desvantagem">🔻 Desvantagem ×${ficha.desvantagem}</span>` : ""}
     </div>
     <div class="cond-linha">
-      <button data-vantagem class="${ficha.vantagem ? "on" : ""}">🔺 Vantagem</button>
-      <button data-desvantagem class="${ficha.desvantagem ? "on" : ""}">🔻 Desvantagem</button>
+      <button data-vantagem class="${ficha.vantagem ? "on" : ""}" title="Soma +1 contador (teto 4)">🔺 Vantagem${ficha.vantagem ? ` ×${ficha.vantagem}` : ""} +</button>
+      <button data-desvantagem class="${ficha.desvantagem ? "on" : ""}" title="Soma +1 contador (teto 4)">🔻 Desvantagem${ficha.desvantagem ? ` ×${ficha.desvantagem}` : ""} +</button>
     </div>
     <button class="cond-expandir" data-expandir aria-expanded="${expandido}">
       ${expandido ? "▾" : "▸"} Aplicar condição</button>
@@ -167,15 +169,12 @@ function desenharToken(
       }));
     }));
   app.querySelector("[data-vantagem]")?.addEventListener("click", () => {
-    void gravar((f) => ({
-      ...f, vantagem: !f.vantagem,
-      desvantagem: f.vantagem ? f.desvantagem : false,
-    }));
+    // Soma +1 carga (teto 4), sem apagar o outro lado.
+    void gravar((f) => ({ ...f, ...aplicarCargaEfeito(f, "vantagem") }));
   });
   app.querySelector("[data-desvantagem]")?.addEventListener("click", () => {
     void gravar((f) => ({
-      ...f, desvantagem: !f.desvantagem,
-      vantagem: f.desvantagem ? f.vantagem : false,
+      ...f, ...aplicarCargaEfeito(f, "desvantagem"),
     }));
   });
 }

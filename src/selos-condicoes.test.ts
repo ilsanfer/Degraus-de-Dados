@@ -144,7 +144,19 @@ describe("ordem, posições e reorganização ao sair", () => {
     expect(temSelosCondicao(null)).toBe(false);
     expect(temSelosCondicao({ condicoes: [] })).toBe(false);
     expect(temSelosCondicao({ vantagem: true })).toBe(true);
+    expect(temSelosCondicao({ vantagem: 2, desvantagem: 1 })).toBe(true);
     expect(temSelosCondicao(ficha([{ nome: "Lento" }]))).toBe(true);
+  });
+
+  it("cargas coexistem no token com número exato (teto 4)", () => {
+    const selos = montarSelosCondicoes(
+      ficha([], { vantagem: 2, desvantagem: 1 }));
+    expect(selos.map((s) => [s.id, s.nivel, s.hora])).toEqual([
+      ["vantagem", 2, 3], ["desvantagem", 1, 9],
+    ]);
+    const teto = montarSelosCondicoes(
+      ficha([], { vantagem: 9, desvantagem: 0 }));
+    expect(teto[0].nivel).toBe(4);
   });
 
   it("transbordo: 10ª distinta vai às 12h; acima disso não sobrepõe", () => {

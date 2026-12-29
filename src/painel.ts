@@ -40,7 +40,8 @@ import {
   MAX_EQUIPAMENTOS, MAX_NOTAS, MAX_TALENTOS, MAX_TEXTO_CURTO,
   MAX_TEXTO_LONGO, atributoRestritoCriacao, atributosCriacaoValidos,
   atributosParesAte,
-  cdAtributo, compactarFicha, criacaoPermitidaParaPapel, fichaDaCriacao,
+  aplicarCargaEfeito, cdAtributo, compactarFicha,
+  criacaoPermitidaParaPapel, efeitoLiquidoTeste, fichaDaCriacao,
   nivelParAoSubir, novoId, podeAcessarFicha,
   podeSomarAtributoCriacao, podeSubirNivel, podeTirarAtributoCriacao,
   tokenDadosSeguindoSelecao, tokenFichaSeguindoSelecao,
@@ -975,10 +976,10 @@ function desenharFicha(tokens: Map<string, Item>, quem: Quem, selecao: string[] 
       const conteudo = subguiaFicha === "jogo"
         ? `<div class="ficha-cartao"><div class="linha-espaco">
             <strong>Estados ativos</strong><span class="chip">Exaustão ${ficha.exaustao}</span>${
-            ficha.vantagem ? `<span class="chip chip-vantagem">🔺 Vantagem${
+            ficha.vantagem ? `<span class="chip chip-vantagem">🔺 Vantagem ×${ficha.vantagem}${
               editavel ? ` <button data-vantagem-remover aria-label="Remover vantagem">×</button>` : ""
             }</span>` : ""}${
-            ficha.desvantagem ? `<span class="chip chip-desvantagem">🔻 Desvantagem${
+            ficha.desvantagem ? `<span class="chip chip-desvantagem">🔻 Desvantagem ×${ficha.desvantagem}${
               editavel ? ` <button data-desvantagem-remover aria-label="Remover desvantagem">×</button>` : ""
             }</span>` : ""}${(ficha.condicoes ?? []).map((c) =>
             `<span class="chip chip-condicao" title="${escapar(c.fonte)} · ${escapar(rotuloDuracao(c.duracao))}">${escapar(c.nome)}${editavel ? ` <button data-condicao-remover="${c.id}" aria-label="Remover condição">×</button>` : ""}</span>`).join("")}</div></div>
@@ -1499,9 +1500,9 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
   on("[data-talento-cima]", (el) => moverTalento(el.dataset.talentoCima!, -1));
   on("[data-talento-baixo]", (el) => moverTalento(el.dataset.talentoBaixo!, 1));
   on("[data-vantagem-remover]", () =>
-    salvarFicha((f) => ({ ficha: { ...f, vantagem: false } })));
+    salvarFicha((f) => ({ ficha: { ...f, vantagem: 0 } })));
   on("[data-desvantagem-remover]", () =>
-    salvarFicha((f) => ({ ficha: { ...f, desvantagem: false } })));
+    salvarFicha((f) => ({ ficha: { ...f, desvantagem: 0 } })));
   // 💬 acende assim que houver nome ou texto digitado (evento
   // input), sem exigir clicar fora para salvar primeiro.
   const atualizarBotaoMostrar = (id: string) => {
@@ -1995,8 +1996,8 @@ function condicoesBastidorHtml(token: Item, ficha: Ficha): string {
   return `<div class="bastidor-condicoes">
     <div class="bastidor-cond-chips">${chips
       || `<span class="sub">Sem condições.</span>`}
-      ${ficha.vantagem ? `<span class="chip chip-vantagem">🔺 Vantagem</span>` : ""}
-      ${ficha.desvantagem ? `<span class="chip chip-desvantagem">🔻 Desvantagem</span>` : ""}
+      ${ficha.vantagem ? `<span class="chip chip-vantagem">🔺 Vantagem ×${ficha.vantagem}</span>` : ""}
+      ${ficha.desvantagem ? `<span class="chip chip-desvantagem">🔻 Desvantagem ×${ficha.desvantagem}</span>` : ""}
     </div>
     <div class="bastidor-cond-linha">
       <select data-bastidor-cond-escolha aria-label="Condição">
@@ -2020,9 +2021,11 @@ function condicoesBastidorHtml(token: Item, ficha: Ficha): string {
     </div>
     <div class="bastidor-cond-linha">
       <button class="controle ${ficha.vantagem ? "on" : ""}"
-        data-bastidor-vantagem="${token.id}">🔺 Vantagem</button>
+        data-bastidor-vantagem="${token.id}"
+        title="Soma +1 contador (teto 4)">🔺 Vantagem${ficha.vantagem ? ` ×${ficha.vantagem}` : ""} +</button>
       <button class="controle ${ficha.desvantagem ? "on" : ""}"
-        data-bastidor-desvantagem="${token.id}">🔻 Desvantagem</button>
+        data-bastidor-desvantagem="${token.id}"
+        title="Soma +1 contador (teto 4)">🔻 Desvantagem${ficha.desvantagem ? ` ×${ficha.desvantagem}` : ""} +</button>
     </div>
   </div>`;
 }
@@ -2178,7 +2181,7 @@ function ligarBastidores(
   }
   // Condições manuais (sem macro): abrir/fechar o editor do
   // token, aplicar do catálogo/personalizada, remover pelo x e
-  // alternar vantagem/desvantagem. Escrita pela mesma
+  // somar carga de vantagem/desvantagem. Escrita pela mesma
   // editarFichaToken da ficha — permissão revalidada na hora
   // (mestre em tudo, jogador só nos tokens que acessa).
   secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-condicoes]")
@@ -2238,16 +2241,15 @@ function ligarBastidores(
     }));
   secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-vantagem]")
     .forEach((b) => b.addEventListener("click", () => {
+      // Soma +1 carga (teto 4), sem apagar o outro lado.
       void gravarCondicoes(b.dataset.bastidorVantagem!, (f) => ({
-        ...f, vantagem: !f.vantagem,
-        desvantagem: f.vantagem ? f.desvantagem : false,
+        ...f, ...aplicarCargaEfeito(f, "vantagem"),
       }));
     }));
   secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-desvantagem]")
     .forEach((b) => b.addEventListener("click", () => {
       void gravarCondicoes(b.dataset.bastidorDesvantagem!, (f) => ({
-        ...f, desvantagem: !f.desvantagem,
-        vantagem: f.desvantagem ? f.vantagem : false,
+        ...f, ...aplicarCargaEfeito(f, "desvantagem"),
       }));
     }));
   // Atribuir dono (v0.13.8; Ameaça também na v0.14.1): só o
@@ -2693,13 +2695,15 @@ function desenharDados(
               saldo: saldos[custoRecurso] }
           : null,
         soMestre: !token.visible || ficha.tipo === "ameaca",
-        efeitoTeste: ficha.vantagem ? "vantagem" as const
-          : ficha.desvantagem ? "desvantagem" as const : null,
+        efeitoTeste: efeitoLiquidoTeste(ficha.vantagem, ficha.desvantagem),
+        cargasTeste: {
+          vantagem: ficha.vantagem, desvantagem: ficha.desvantagem,
+        },
       };
       const assinatura = JSON.stringify([
         token.id, externo.nome, externo.valores,
         [...externo.riquezasFicha], externo.custo, externo.soMestre,
-        externo.efeitoTeste,
+        externo.efeitoTeste, externo.cargasTeste,
       ]);
       if (menuDados && menuDadosTokenId === token.id) {
         // Mesmo token: só atualiza o externo se mudou — tipo,

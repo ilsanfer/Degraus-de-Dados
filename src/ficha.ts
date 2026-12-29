@@ -93,8 +93,11 @@ export interface Ficha {
   profissao: string;
   atributos: Atributos;
   exaustao: number;
-  /** 🔺 Vantagem marcada: sucesso crítico do macro (0.0.19). */
-  vantagem: boolean;
+  /** 🔺 Cargas de vantagem (Mestre, 2026-12-29): acumulam
+   *  até 4, coexistem com desvantagem no token e se anulam
+   *  pela diferença no menu de dados; cada Teste rolado
+   *  consome 1 do lado dominante (iguais reduzem juntos). */
+  vantagem: number;
   /** Condições aplicadas por talentos (v0.15.0). */
   condicoes: CondicaoAtiva[];
   /** Bloqueios gratuitos restantes neste ciclo (v1.10):
@@ -102,8 +105,8 @@ export interface Ficha {
    *  início do turno do defensor. null = cheio (capacidade
    *  derivada de itens/talentos, ver src/defesa.ts). */
   bloqueiosRestantes: RestantesBloqueios | null;
-  /** Desvantagem marcada: falha crítica do macro (0.0.19). */
-  desvantagem: boolean;
+  /** 🔻 Cargas de desvantagem: idem vantagem, teto 4. */
+  desvantagem: number;
   talentos: Talento[];
   equipamentos: Equipamento[];
   riquezas: Record<number, DadoRiqueza>;
@@ -200,6 +203,63 @@ export function tipoFichaCru(bruto: unknown): TipoFicha | null {
   return tipo === "jogador" || tipo === "ameaca" ? tipo : null;
 }
 
+
+/* ---- Vantagem/desvantagem como cargas (Mestre, 2026-12-29) ---- */
+
+/** Teto de cargas de cada lado: acumulam só até +4. */
+export const MAX_CARGAS_EFEITO = 4;
+
+/** Ficha antiga guardava booleano: true migra para 1 carga.
+ *  Número fora da faixa é preso em 0..4. */
+export function normalizarCargasEfeito(bruto: unknown): number {
+  if (bruto === true) return 1;
+  const n = typeof bruto === "number" ? Math.floor(bruto) : 0;
+  return Number.isFinite(n)
+    ? Math.max(0, Math.min(MAX_CARGAS_EFEITO, n)) : 0;
+}
+
+/** Diferença que o menu de dados aplica: os dois lados se
+ *  anulam e só o saldo desloca o par um degrau (magnitude
+ *  fixa; a carga é duração, não intensidade). 2V+1D = vantagem. */
+export function efeitoLiquidoTeste(
+  vantagem: number, desvantagem: number,
+): "vantagem" | "desvantagem" | null {
+  const saldo = normalizarCargasEfeito(vantagem)
+    - normalizarCargasEfeito(desvantagem);
+  return saldo > 0 ? "vantagem" : saldo < 0 ? "desvantagem" : null;
+}
+
+/** Aplicar soma +1 carga no lado (teto 4) SEM apagar o outro:
+ *  os dois selos coexistem no token. */
+export function aplicarCargaEfeito(
+  ficha: { vantagem: number; desvantagem: number },
+  efeito: "vantagem" | "desvantagem",
+): { vantagem: number; desvantagem: number } {
+  return {
+    vantagem: normalizarCargasEfeito(
+      ficha.vantagem + (efeito === "vantagem" ? 1 : 0)),
+    desvantagem: normalizarCargasEfeito(
+      ficha.desvantagem + (efeito === "desvantagem" ? 1 : 0)),
+  };
+}
+
+/**
+ * Depois de um Teste rolado com as cargas, elas reduzem até
+ * sumir do token: consome 1 do lado dominante (o que aplicou
+ * a diferença); lados iguais se anulam e reduzem juntos.
+ * Sem cargas, nada muda. Comum/Dano/Riqueza não chamam isto.
+ */
+export function consumirCargasAposTeste(
+  ficha: { vantagem: number; desvantagem: number },
+): { vantagem: number; desvantagem: number; consumiu: boolean } {
+  const v = normalizarCargasEfeito(ficha.vantagem);
+  const d = normalizarCargasEfeito(ficha.desvantagem);
+  if (v === 0 && d === 0) return { vantagem: 0, desvantagem: 0, consumiu: false };
+  if (v > d) return { vantagem: v - 1, desvantagem: d, consumiu: true };
+  if (d > v) return { vantagem: v, desvantagem: d - 1, consumiu: true };
+  return { vantagem: v - 1, desvantagem: d - 1, consumiu: true };
+}
+
 /**
  * Ficha compacta para gravar (varredura P9, v0.12.4): omite campos
  * vazios/padrão que a normalização repõe na leitura — strings
@@ -227,12 +287,12 @@ export function compactarFicha(f: Ficha): Record<string, unknown> {
   }
   if (Object.keys(atributos).length) saida.atributos = atributos;
   if (f.exaustao) saida.exaustao = f.exaustao;
-  if (f.vantagem) saida.vantagem = true;
+  if (f.vantagem) saida.vantagem = f.vantagem;
   if (f.condicoes?.length) saida.condicoes = f.condicoes;
   if (f.bloqueiosRestantes) {
     saida.bloqueiosRestantes = f.bloqueiosRestantes;
   }
-  if (f.desvantagem) saida.desvantagem = true;
+  if (f.desvantagem) saida.desvantagem = f.desvantagem;
   if (f.talentos.length) {
     saida.talentos = f.talentos.map((t) => ({
       id: t.id,
@@ -358,12 +418,12 @@ export function normalizarFicha(bruto: unknown): Ficha | null {
     profissao: texto(f.profissao, "", MAX_TEXTO_CURTO),
     atributos,
     exaustao: inteiro(f.exaustao, 0, 0, 99),
-    vantagem: f.vantagem === true && f.desvantagem !== true,
+    vantagem: normalizarCargasEfeito(f.vantagem),
     condicoes: normalizarCondicoes(
       (f as { condicoes?: unknown }).condicoes),
     bloqueiosRestantes: normalizarRestantesBloqueios(
       (f as { bloqueiosRestantes?: unknown }).bloqueiosRestantes),
-    desvantagem: f.desvantagem === true,
+    desvantagem: normalizarCargasEfeito(f.desvantagem),
     talentos: Array.isArray(f.talentos)
       ? f.talentos.slice(0, MAX_TALENTOS).map((t) => ({
         id: texto(t?.id, "", MAX_TEXTO_CURTO) || novoId("talento"),
@@ -546,8 +606,8 @@ export function fichaDaCriacao(e: EscolhasCriacao): Ficha {
     profissao: e.profissao,
     atributos: { ...e.atributos },
     exaustao: 0,
-    vantagem: false,
-    desvantagem: false,
+    vantagem: 0,
+    desvantagem: 0,
     condicoes: [],
     bloqueiosRestantes: null,
     talentos: Array.from(

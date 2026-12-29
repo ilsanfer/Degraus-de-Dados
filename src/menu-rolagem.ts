@@ -83,6 +83,10 @@ export interface ConfigMenuRolagem {
   /** Vantagem/desvantagem na ficha: o par padrão do Teste já
    *  nasce deslocado um degrau na escada (2d10/2d6). */
   efeitoTeste: "vantagem" | "desvantagem" | null;
+  /** Cargas brutas dos dois lados (teto 4): coexistem no
+   *  token; no menu se anulam e só a diferença (efeitoTeste)
+   *  desloca o par. Cada Teste rolado consome 1 do dominante. */
+  cargasTeste?: { vantagem: number; desvantagem: number };
   cdInicial: number;
   /** Custo do Teste: 1 PA no próprio turno; fora dele PR
    *  primeiro, depois PA. Null = sem PR e sem PA. */
@@ -313,7 +317,20 @@ export function montarMenuRolagem(
           ? "clique adiciona dado de dano · clique direito tira um"
           : dadosAtuais().length === 1
             ? "clique troca o dado"
-            : "clique troca um dos dois · de novo no mesmo forma o par"}${pedeTeste && config.efeitoTeste
+            : "clique troca um dos dois · de novo no mesmo forma o par"}${pedeTeste
+        && (config.cargasTeste?.vantagem || config.cargasTeste?.desvantagem)
+        ? ` · ${[
+            config.cargasTeste.vantagem
+              ? `🔺 Vantagem ×${config.cargasTeste.vantagem}` : "",
+            config.cargasTeste.desvantagem
+              ? `🔻 Desvantagem ×${config.cargasTeste.desvantagem}` : "",
+          ].filter(Boolean).join(" · ")}: `
+          + (config.efeitoTeste
+            ? `diferença aplica ${config.efeitoTeste}, par um degrau `
+              + `${config.efeitoTeste === "vantagem" ? "acima" : "abaixo"}`
+            : "se anulam, sem deslocar o par")
+          + " · consome 1 ao rolar o Teste"
+        : pedeTeste && config.efeitoTeste
         ? ` · ${config.efeitoTeste}: par um degrau `
           + `${config.efeitoTeste === "vantagem" ? "acima" : "abaixo"}`
         : ""}</div>`}

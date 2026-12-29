@@ -69,7 +69,9 @@ import {
   quemEscolheDefesa, restantesBloqueios, totalRestantes,
 } from "./defesa";
 import {
-  compactarFicha, detectarCopiasFicha, fichasPrecisamTratarCopias,
+  aplicarCargaEfeito, compactarFicha, consumirCargasAposTeste,
+  detectarCopiasFicha, efeitoLiquidoTeste,
+  fichasPrecisamTratarCopias,
   normalizarFicha, novoId, podeAcessarFicha, tipoFichaCru,
   tokenFichaSeguindoSelecao, type Ficha,
 } from "./ficha";
@@ -1544,8 +1546,14 @@ async function abrirPopupRolagem(pedido: PedidoPopup,
       params.set("atributo", pedido.atributo);
     }
     params.set("tipo", tipoPedido);
-    if (ficha?.vantagem) params.set("efeito", "vantagem");
-    else if (ficha?.desvantagem) params.set("efeito", "desvantagem");
+    // Cargas coexistem; o menu aplica só a diferença.
+    const efeitoLiquido = ficha
+      ? efeitoLiquidoTeste(ficha.vantagem, ficha.desvantagem) : null;
+    if (efeitoLiquido) params.set("efeito", efeitoLiquido);
+    if (ficha?.vantagem) params.set("vantagem", String(ficha.vantagem));
+    if (ficha?.desvantagem) {
+      params.set("desvantagem", String(ficha.desvantagem));
+    }
     if (Number(pedido.cd) > 0) {
       params.set("cd", String(Math.min(99, Math.round(Number(pedido.cd)))));
     }
@@ -2037,7 +2045,7 @@ async function aplicarCondicaoCasas(
     ? `${fila.talentoNome} · efeito secundário` : fila.talentoNome;
   const nome = casas.condicao === "sem" ? "" : nomeCondicaoCasas(casas);
   const combate = await lerCombate().catch(() => null);
-  let aplicouEfeito = false;
+  let cargasEfeito = 0;
   let aplicouCondicao = false;
   await OBR.scene.items.updateItems<Item>([alvo.id], (rascunhos) => {
     for (const rascunho of rascunhos) {
@@ -2045,10 +2053,9 @@ async function aplicarCondicaoCasas(
       if (!ficha) return;
       let nova = ficha;
       if (casas.efeito !== "nenhum") {
-        nova = { ...nova,
-          vantagem: casas.efeito === "vantagem",
-          desvantagem: casas.efeito === "desvantagem" };
-        aplicouEfeito = true;
+        // Soma +1 carga (teto 4) sem apagar o lado oposto.
+        nova = { ...nova, ...aplicarCargaEfeito(nova, casas.efeito) };
+        cargasEfeito = nova[casas.efeito];
       }
       if (nome && casas.duracao !== "instantanea") {
         const gravidade = casas.condicao === "personalizada"
@@ -2074,9 +2081,10 @@ async function aplicarCondicaoCasas(
       }
     }
   }).catch(() => undefined);
-  if (aplicouEfeito) {
+  if (cargasEfeito > 0 && casas.efeito !== "nenhum") {
     await atualizarCombate((c) => registrarLog(c,
-      `${alvo.name || "Token"} ficou com ${casas.efeito} (${rotuloFonte})`,
+      `${alvo.name || "Token"} ficou com ${casas.efeito} `
+      + `×${cargasEfeito} (${rotuloFonte})`,
       soMestreDoToken(alvo))).catch(() => null);
   }
   if (nome && (aplicouCondicao || casas.duracao === "instantanea")) {
@@ -2877,20 +2885,24 @@ async function escolhaCriticoMacro(escolha: string) {
     if (alvo && escolha === "desvantagem") {
       // Escrita direta na ficha relida: desvantagem é no ALVO,
       // mesmo com o autor sendo jogador de outra ficha.
-      let marcou = false;
+      let cargasDesvantagem = 0;
       await OBR.scene.items.updateItems<Item>([alvoId], (rascunhos) => {
         for (const rascunho of rascunhos) {
           const ficha = normalizarFicha(rascunho.metadata[CHAVE_FICHA]);
           if (!ficha) return;
+          // Impor desvantagem ACUMULA +1 (teto 4); se já tiver,
+          // aumenta o valor — vantagem existente não é apagada.
+          const cargas = aplicarCargaEfeito(ficha, "desvantagem");
           rascunho.metadata[CHAVE_FICHA] = compactarFicha(
-            { ...ficha, vantagem: false, desvantagem: true });
-          marcou = true;
+            { ...ficha, ...cargas });
+          cargasDesvantagem = cargas.desvantagem;
         }
       }).catch(() => undefined);
-      if (marcou) {
+      if (cargasDesvantagem > 0) {
         await atualizarCombate((c) => registrarLog(c,
           `${fila.origemNome} escolheu o crítico: `
-          + `${alvo.name || "Token"} ficou com 🔻 Desvantagem`
+          + `${alvo.name || "Token"} ficou com 🔻 Desvantagem `
+          + `×${cargasDesvantagem}`
           + `${fila.talentoNome ? ` (${fila.talentoNome})` : ""}`,
           soMestreDoToken(alvo))).catch(() => null);
       }
@@ -4113,7 +4125,7 @@ OBR.onReady(() => {
         ? dados.entrada.slice(0, 600) : "";
       // Prefixo [mestre] injetado não vira verdade: privacidade
       // é derivada do token fresco, aqui no fundo (P0 6).
-      const entrada = entradaBruta.replace(/^\[mestre\]\s*/i, "");
+      let entrada = entradaBruta.replace(/^\[mestre\]\s*/i, "");
       void (async () => {
         const geracao = geracaoCena;
         // Rolagem livre (guia Dados): só log público genérico —
@@ -4161,6 +4173,37 @@ OBR.onReady(() => {
             .catch(() => false);
         }
         if (geracao !== geracaoCena) return;
+        // Teste rolado consome as cargas de vantagem/desvantagem
+        // de quem rolou (autor no item, alvo na esquiva/casas):
+        // 1 do lado dominante, iguais reduzem juntos, até sumir
+        // do token. Comum/Dano/Riqueza não consomem (conta=false).
+        if (conta && custoAplicado) {
+          let notaCargas = "";
+          await OBR.scene.items.updateItems<Item>([tokenId],
+            (rascunhos) => {
+              for (const rascunho of rascunhos) {
+                const ficha = normalizarFicha(
+                  rascunho.metadata[CHAVE_FICHA]);
+                if (!ficha) return;
+                const depois = consumirCargasAposTeste(ficha);
+                if (!depois.consumiu) return;
+                rascunho.metadata[CHAVE_FICHA] = compactarFicha({
+                  ...ficha, vantagem: depois.vantagem,
+                  desvantagem: depois.desvantagem,
+                });
+                const partes = [
+                  ficha.vantagem || depois.vantagem
+                    ? `🔺 Vantagem ${ficha.vantagem}→${depois.vantagem}`
+                    : "",
+                  ficha.desvantagem || depois.desvantagem
+                    ? `🔻 Desvantagem ${ficha.desvantagem}→${depois.desvantagem}`
+                    : "",
+                ].filter(Boolean);
+                notaCargas = ` · ${partes.join(" · ")}`;
+              }
+            }).catch(() => undefined);
+          if (notaCargas && entrada) entrada += notaCargas;
+        }
         await atualizarCombate((c) => {
           const comTeste = conta && custoAplicado && !ehCasas
             ? registrarTesteTurno(c, tokenId, total >= cd) ?? c : c;

@@ -13,7 +13,7 @@ const ficha = (p: Partial<Ficha> = {}): Ficha => ({
   versao: 1, id: "f1", tokenId: "t1", tipo: "jogador", categoria: null,
   nivel: 4, xp: 0, ancestralidade: "", origem: "", profissao: "",
   atributos: { FOR: 2, DES: 4, INT: 3, VON: 2 }, exaustao: 0,
-  vantagem: false, desvantagem: false, condicoes: [],
+  vantagem: 0, desvantagem: 0, condicoes: [],
   talentos: [
     { id: "tal1", nome: "Corte Preciso", texto: "",
       casas: { ...CASAS_PADRAO, alvoTipo: "ameacas", atributo: "DES",
