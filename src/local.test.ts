@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   planejarReconciliacaoLocal,
-  podeApagarIndicadorAntigo, podeVerIndicadores,
+  podeApagarIndicadorAntigo, podeVerIndicadores, podeVerStatusESelos,
   type ItemIndicadorLocal,
 } from "./local";
 
@@ -49,6 +49,45 @@ describe("visibilidade dos indicadores locais por papel", () => {
       euId: "jogador1" })).toBe(false);
     expect(podeVerIndicadores({ ...base, tokenVisivel: false,
       euId: "jogador1" })).toBe(false);
+  });
+});
+
+describe("status e selos públicos (mockup v9)", () => {
+  it("jogador vê status/selos de Ameaça visível; números exatos, não", () => {
+    const ameaca = {
+      papel: "PLAYER" as const, tokenVisivel: true,
+      tipoFicha: "ameaca", grupo: "ameacas", donoId: null,
+      euId: "jogador1",
+    };
+    expect(podeVerStatusESelos(ameaca)).toBe(true);
+    expect(podeVerIndicadores(ameaca)).toBe(false);
+  });
+
+  it("token oculto: jogador não vê nada, nem dono atribuído; mestre vê", () => {
+    const oculto = {
+      papel: "PLAYER" as const, tokenVisivel: false,
+      tipoFicha: "ameaca", grupo: "ameacas", donoId: "jogador1",
+      euId: "jogador1",
+    };
+    expect(podeVerStatusESelos(oculto)).toBe(false);
+    expect(podeVerStatusESelos({ ...oculto, papel: "GM" })).toBe(true);
+    expect(podeVerStatusESelos({
+      papel: "PLAYER", tokenVisivel: true, tipoFicha: "jogador",
+    })).toBe(true);
+  });
+
+  it("saída de selo reorganiza no plano local: atualiza e apaga o extra", () => {
+    // 4 selos (fundo) -> sai o 2º: os seguintes mudam de
+    // assinatura (posição nova) e o 4º item local é apagado.
+    const existentes = [6, 5, 7, 4].map((hora, i) =>
+      item(`e${i}`, "t1", "condicao-selo", `selo-${i}-${hora}h`, "SHAPE"));
+    const desejados = [6, 5, 7].map((hora, i) =>
+      item(`n${i}`, "t1", "condicao-selo",
+        `selo-${[0, 2, 3][i]}-${hora}h`, "SHAPE"));
+    const plano = planejarReconciliacaoLocal(desejados, existentes);
+    expect(plano.apagar).toEqual(["e3"]);
+    expect([...plano.atualizar.keys()].sort()).toEqual(["e1", "e2"]);
+    expect(plano.adicionar).toEqual([]);
   });
 });
 

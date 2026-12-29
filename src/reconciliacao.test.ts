@@ -27,6 +27,12 @@ describe("limpeza de indicadores antigos", () => {
       expect(marcaObsoleta({ tokenId: "t1", papel, assinatura: "v5" })).toBe(false);
     }
   });
+  it("papéis dos selos de condições não são obsoletos (mockup v9)", () => {
+    for (const papel of ["condicao-selo", "condicao-glifo",
+      "condicao-numero-fundo", "condicao-numero"]) {
+      expect(marcaObsoleta({ tokenId: "t1", papel, assinatura: "v15" })).toBe(false);
+    }
+  });
 });
 
 describe("auditoria v0.3.6", () => {
@@ -138,6 +144,43 @@ describe("v0.11.0: impressão barata e relevância de evento", () => {
     (atributoMudou.metadata as Record<string, unknown>)[
       "com.degraus-de-dados.recursos/ficha"] = f;
     expect(impressaoItens([atributoMudou], CHAVE)).not.toBe(antes);
+  });
+
+  it("condição/vantagem mudam a impressão (selos redesenham); fonte não", () => {
+    const antes = impressaoItens([token()], CHAVE);
+    const comCondicao = (condicoes: unknown, extra = {}) => {
+      const t = token();
+      (t.metadata as Record<string, unknown>)[
+        "com.degraus-de-dados.recursos/ficha"] = {
+        ...ficha("texto um"), condicoes, ...extra,
+      };
+      return t;
+    };
+    const sangrando = comCondicao([
+      { id: "c1", nome: "Sangrando", gravidade: "media", fonte: "Garra" },
+    ]);
+    expect(impressaoItens([sangrando], CHAVE)).not.toBe(antes);
+    // Só a fonte mudou: selo igual, sem reconciliar à toa.
+    const outraFonte = comCondicao([
+      { id: "c1", nome: "Sangrando", gravidade: "media", fonte: "Faca" },
+    ]);
+    expect(impressaoItens([outraFonte], CHAVE))
+      .toBe(impressaoItens([sangrando], CHAVE));
+    // Nível, ordem de aplicação e vantagem/desvantagem mudam.
+    expect(impressaoItens([comCondicao([
+      { nome: "Sangrando", gravidade: "grave" },
+    ])], CHAVE)).not.toBe(impressaoItens([sangrando], CHAVE));
+    expect(impressaoItens([comCondicao([
+      { nome: "Cego", gravidade: "leve" },
+      { nome: "Sangrando", gravidade: "media" },
+    ])], CHAVE)).not.toBe(impressaoItens([comCondicao([
+      { nome: "Sangrando", gravidade: "media" },
+      { nome: "Cego", gravidade: "leve" },
+    ])], CHAVE));
+    expect(impressaoItens([comCondicao([], { vantagem: true })], CHAVE))
+      .not.toBe(antes);
+    expect(impressaoItens([comCondicao([], { desvantagem: true })], CHAVE))
+      .not.toBe(antes);
   });
 
   it("ficha aberta entra inteira: texto editado aparece para o painel", () => {

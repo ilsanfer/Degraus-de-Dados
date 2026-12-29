@@ -726,17 +726,18 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
       .map((p) => p.tokenId)).toEqual(["a1"]);
   });
   it("0.0.21: tamanho exato sem rolagem; 1 token encolhe a barra", () => {
-    // 1 bandeira 54×92; largura = controles em ícones (224+20),
-    // altura = soma exata do CSS (título+fileira+controles+msg).
+    // Opção A (Mestre): 1 bandeira 27×46 em todas as telas;
+    // largura = controles em ícones, altura = soma exata do
+    // CSS (título+fileira+controles+msg).
     expect(tamanhoBarraBandeiras(1, false, 1280)).toEqual({
-      largura: 210, altura: 163, larguraBandeira: 54,
-      alturaBandeira: 92, espaco: 10,
+      largura: 210, altura: 117, larguraBandeira: 27,
+      alturaBandeira: 46, espaco: 10,
     });
     expect(tamanhoBarraBandeiras(3, false, 1280).largura).toBe(210);
-    expect(tamanhoBarraBandeiras(6, false, 1280).largura)
-      .toBe(6 * 54 + 5 * 10 + 20);
+    expect(tamanhoBarraBandeiras(8, false, 1280).largura)
+      .toBe(8 * 27 + 7 * 10 + 20);
     // Opções na linha superior (v0.13.4): abrir não muda altura.
-    expect(tamanhoBarraBandeiras(3, true, 1280).altura).toBe(163);
+    expect(tamanhoBarraBandeiras(3, true, 1280).altura).toBe(117);
     expect(tamanhoBarraBandeiras(0, false, 1280).largura).toBe(240);
     // Estado vazio (v0.14.2): sem mensagem e sem fileira, a
     // altura é só controles+frase+mensagem — controles
@@ -750,10 +751,10 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
     // linha, opções colapsadas atrás do ☰ — mesma altura do
     // combate e largura mínima que comporta a fileira inteira.
     const t = tamanhoBarraBandeiras(4, false, 1280, 230, true);
-    expect(t.largura).toBe(4 * 54 + 3 * 10 + 20);
-    expect(t.altura).toBe(92 + 71);
+    expect(t.largura).toBe(250);
+    expect(t.altura).toBe(46 + 71);
     expect(tamanhoBarraBandeiras(4, true, 1280, 230, true).altura)
-      .toBe(92 + 71);
+      .toBe(46 + 71);
     expect(tamanhoBarraBandeiras(1, false, 1280, 230, true).largura)
       .toBe(250);
     expect(TOPO_BANDEIRAS).toBe(0);
@@ -800,14 +801,14 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
     // a fileira, nada além.
     expect(tamanhoBarraBandeiras(0, false, 1280).altura).toBe(65);
     expect(tamanhoBarraBandeiras(5, false, 1280, 230, true).altura)
-      .toBe(92 + 6 + 65);
+      .toBe(46 + 6 + 65);
   });
   it("v0.13.4: opções na linha superior, contidas sem tocar nas bordas", () => {
     // Linha superior com ícones das opções (~340px estimados):
     // o popover alarga só até caber a linha, sem fileira larga.
     const larga = tamanhoBarraBandeiras(4, true, 1280, 340, true);
     expect(larga.largura).toBe(340 + 20);
-    expect(larga.altura).toBe(163);
+    expect(larga.altura).toBe(117);
     // Pedido exagerado não invade as margens de 120 por lado.
     const estreita = tamanhoBarraBandeiras(20, true, 800, 760 + 22, true);
     expect(estreita.largura).toBeLessThanOrEqual(800 - 240);
@@ -815,15 +816,30 @@ describe("0.0.20: roda de bandeiras da iniciativa", () => {
       + 19 * estreita.espaco;
     expect(fileira + 20).toBeLessThanOrEqual(estreita.largura);
   });
+  it("opção A no celular: 12 ameaças cabem sem rolagem", () => {
+    // Sistema para 4, máximo 6 jogadores: ameaças no máximo
+    // o dobro (12). Celular de 390px usa quase toda a largura.
+    const t = tamanhoBarraBandeiras(12, false, 390);
+    expect(t.largura).toBeLessThanOrEqual(390 - 16);
+    const fileira = 12 * t.larguraBandeira + 11 * t.espaco;
+    expect(fileira + 20).toBeLessThanOrEqual(t.largura);
+    expect(t.larguraBandeira).toBeGreaterThanOrEqual(20);
+    // Desktop: 12 bandeiras no tamanho cheio da opção A.
+    const d = tamanhoBarraBandeiras(12, false, 1280);
+    expect(d.larguraBandeira).toBe(27);
+    expect(d.alturaBandeira).toBe(46);
+  });
   it("0.0.21: muitas bandeiras encolhem e cabem na largura segura", () => {
-    for (const [qtd, tela] of [[20, 1280], [30, 800], [8, 600]] as const) {
+    for (const [qtd, tela] of [[30, 1280], [30, 800], [20, 600]] as const) {
       const t = tamanhoBarraBandeiras(qtd, false, tela);
-      // Margem lateral de 120 de cada lado: não toca as bordas.
-      expect(t.largura).toBeLessThanOrEqual(tela - 240);
+      // Margem lateral: 120 de cada lado no desktop; celular
+      // usa quase toda a largura (8 de cada lado).
+      expect(t.largura).toBeLessThanOrEqual(
+        tela >= 700 ? tela - 240 : tela - 16);
       const fileira = qtd * t.larguraBandeira
         + (qtd - 1) * t.espaco;
       expect(fileira + 20).toBeLessThanOrEqual(t.largura);
-      expect(t.larguraBandeira).toBeLessThan(54);
+      expect(t.larguraBandeira).toBeLessThan(27);
       // Altura acompanha a bandeira encolhida, sem sobra.
       expect(t.altura).toBe(t.alturaBandeira + 71);
     }

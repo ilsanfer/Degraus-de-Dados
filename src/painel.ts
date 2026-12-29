@@ -14,12 +14,14 @@ import {
   type Recursos, type Recurso,
 } from "./recursos";
 import {
-  filtrarBiblioteca, gradeParaCenaAtual, gravarBibliotecaLocal,
-  lerArquivoBiblioteca,
-  lerBibliotecaLocal, mesclarBiblioteca, normalizarEntrada,
-  podeVerEntrada, prepararInvocacao, salvarEntrada,
+  MAX_ENTRADAS_BIBLIOTECA, filtrarBiblioteca, gradeParaCenaAtual,
+  gravarBibliotecaLocal, gravarResumoImportacao,
+  lerArquivoBibliotecaDetalhado, lerBibliotecaLocal,
+  lerResumoImportacao, mesclarBiblioteca, normalizarEntrada,
+  podeVerEntrada, prepararInvocacao, tentarSalvarEntrada,
   serializarBiblioteca,
   type EntradaBiblioteca, type FiltroBiblioteca,
+  type RecusadaIdentificada, type ResumoImportacaoBiblioteca,
 } from "./biblioteca";
 import {
   participanteDe, recursoCustoTeste, rotuloGrupo, type Combate,
@@ -56,14 +58,15 @@ import {
 import {
   contar, exporContadoresConsole, medir, medirAsync,
 } from "./contadores";
-import {
-  macrosDoTexto, rotuloMacro, segmentosTalento,
-} from "./macros";
 import { escaparHtml } from "./texto";
 import {
   CASAS_PADRAO, contaCasas, faixaDoNivel, fraseCasas, podeSalvarCasas,
   rotuloAcaoCasas, rotuloDuracao, type CasasTalento,
+  type GravidadeCondicao,
 } from "./talentos";
+import {
+  CATALOGO_CONDICOES, aplicarCondicaoManual, removerCondicao,
+} from "./selos-condicoes";
 
 /**
  * Painel do plugin (popover customizado hidePaper aberto pelo fundo
@@ -250,6 +253,14 @@ let mensagemFicha = "";
 const casasAbertas = new Set<string>();
 const casasRascunho = new Map<string, CasasTalento>();
 let buscaBastidores = "";
+/** Editor de condições manuais aberto nos Bastidores > Tokens
+ *  (um token por vez) e a escolha em curso, que sobrevive a
+ *  redesenhos: condição do catálogo ou personalizada escrita,
+ *  gravidade leve/média/grave. */
+let condicoesBastidorAbertoId: string | null = null;
+let condicaoManualEscolha = CATALOGO_CONDICOES[0].id;
+let condicaoManualNome = "";
+let condicaoManualGravidade: GravidadeCondicao = "leve";
 /** Bastidores (v0.14.0): subguias Tokens | Biblioteca. A lista
  *  da biblioteca só é lida/montada ao abrir a subguia dela
  *  (performance): `entradasBiblioteca` null = ainda não lida. */
@@ -261,6 +272,10 @@ let mensagemBiblioteca = "";
 let editandoBibliotecaId: string | null = null;
 let apagandoBibliotecaId: string | null = null;
 let salvarPendenteBiblioteca: EntradaBiblioteca | null = null;
+/** Resumo persistente da última importação (undefined = ainda
+ *  não lido do aparelho; null = nenhum/dispensado). */
+let resumoImportacao: ResumoImportacaoBiblioteca | null | undefined;
+let recusadasAbertas = false;
 /**
  * Rolador nativo (v0.13.0): resultado nasce local e
  * pronto; os dados 3D rolam sobre a mesa (modal do fundo, física
@@ -593,33 +608,16 @@ function recursosFichaHtml(tokenId: string, r: Recursos, editavel: boolean) {
   </div>`;
 }
 
-/** Chips de macro no corpo do texto (0.0.18): clicáveis na ficha
- *  e no balão; o marcador legível continua no texto editável. */
-function chipsTalentoHtml(texto: string, talentoId: string) {
-  const segmentos = segmentosTalento(texto);
-  if (!segmentos.some((seg) => seg.tipo === "macro")) return "";
-  return `<div class="talento-texto-macros">${segmentos.map((seg) =>
-    seg.tipo === "texto" ? escapar(seg.texto)
-      : `<button class="macro-chip macro-${seg.macro.tipo}"
-          data-macro-executar="${talentoId}:${seg.indice}"
-          title="Executar macro">${escapar(rotuloMacro(seg.macro))}</button>`
-  ).join("")}</div>`;
-}
-
-
 /** Construtor de casas (v0.15.0): seletores na ordem da frase,
  *  N/teto/custo em linha discreta, selo só na construção.
  *  Acima do teto fica em rascunho vermelho e NÃO salva. */
-/** Casas em edição: rascunho, salvas ou padrão pré-preenchido
- *  dos chips legados — mesma base na tela, no Pronto e ao editar,
- *  para frase/seletores/conta nunca divergirem. */
+/** Casas em edição: rascunho, salvas ou padrão — mesma base
+ *  na tela, no Pronto e ao editar, para frase/seletores/conta
+ *  nunca divergirem. (Chips legados removidos: o texto do
+ *  talento não pré-preenche nem executa macro nenhum.) */
 function casasAtuais(t: Ficha["talentos"][number], ficha: Ficha): CasasTalento {
   return casasRascunho.get(t.id) ?? t.casas ?? {
     ...CASAS_PADRAO, nivel: ficha.nivel,
-    atributo: macrosDoTexto(t.texto).find((m) => m.tipo === "teste")
-      ?.atributo ?? CASAS_PADRAO.atributo,
-    danoFaces: macrosDoTexto(t.texto).find((m) => m.tipo === "dano")
-      ?.faces ?? CASAS_PADRAO.danoFaces,
   };
 }
 
@@ -672,6 +670,7 @@ function casasTalentoHtml(
       ${sel("danoFaces", "se falhar", [["0", "sem dano"], ...DEGRAUS.map((d) => [String(d), `dano d${d}`] as [string, string])], String(atual.danoFaces))}
       ${sel("condicao", "condição", [["sem", "sem condição"], ["leve", "leve"], ["media", "média"], ["grave", "grave"], ["personalizada", "personalizada"]], atual.condicao)}
       ${sel("efeito", "efeito", [["nenhum", "sem efeito"], ["vantagem", "vantagem"], ["desvantagem", "desvantagem"]], atual.efeito)}
+      ${sel("bloqueiosGratuitos", "bloqueio gratuito", [["0", "não fornece"], ["1", "fornece 1/turno · +1 PM"], ["2", "fornece 2/turno · +2 PM"]], String(atual.bloqueiosGratuitos ?? 0))}
       ${sel("ajustePm", "PM", Array.from({ length: 11 }, (_, i) => { const v = i - 5; return [String(v), v === 0 ? "0 PM" : `${v > 0 ? "+" : "−"}${Math.abs(v)} PM`] as [string, string]; }), String(atual.ajustePm))}
       ${sel("duracao", "duração", [["instantanea", "instantânea"], ["proximo-turno", "início do próximo turno"], ["sustentado", "sustentado"]], atual.duracao)}
       ${atual.duracao === "sustentado"
@@ -689,7 +688,7 @@ function casasTalentoHtml(
     </div>` : ""}
     <p class="casas-frase">${escapar(fraseCasas(t.nome, atual))}</p>
     <p class="casas-conta">Conta aberta: dano ${conta.dano} + condição ${conta.condicao}
-      + alcance ${conta.alcance} + alvos extras ${conta.alvos} + efeito ${conta.efeito} ${conta.ajuste >= 0 ? "+" : "−"} PM ${Math.abs(conta.ajuste)} = <b>${conta.custo} PM</b>
+      + alcance ${conta.alcance} + alvos extras ${conta.alvos} + efeito ${conta.efeito} + bloqueio gratuito ${conta.bloqueios} ${conta.ajuste >= 0 ? "+" : "−"} PM ${Math.abs(conta.ajuste)} = <b>${conta.custo} PM</b>
       · teto ${faixaDoNivel(atual.nivel)}: ${conta.teto} PM
       <span class="selo-teto ${conta.dentroDoTeto ? "ok" : "acima"}">${
         conta.dentroDoTeto ? "✓ dentro do teto" : "⚠ acima do teto"}</span></p>
@@ -734,7 +733,6 @@ function talentosHtml(ficha: Ficha, editavel: boolean) {
     <textarea class="ficha-campo" data-talento-texto="${t.id}"
       maxlength="${MAX_TEXTO_LONGO}"
       placeholder="Texto editável do talento" ${dis}>${escapar(t.texto)}</textarea>
-    ${chipsTalentoHtml(t.texto, t.id)}
     ${casasTalentoHtml(t, ficha, editavel)}
   </div>`).join("");
 }
@@ -759,6 +757,9 @@ function itensHtml(ficha: Ficha, editavel: boolean) {
     return `<div class="ficha-cartao"><div class="linha-espaco">
     <input class="ficha-campo" data-equip-nome="${e.id}" value="${escapar(e.nome)}"
       maxlength="${MAX_TEXTO_CURTO}" ${dis} />
+    ${e.macro ? `<button class="iconbtn" data-equip-mostrar="${e.id}"
+      title="Abrir cartão do item no canto inferior esquerdo (fecha a ficha)"
+      aria-label="Abrir cartão do item">💬</button>` : ""}
     <button class="iconbtn" data-equip-excluir="${e.id}" ${dis} aria-label="Excluir equipamento">×</button>
   </div>
   <textarea class="ficha-campo" data-equip-descricao="${e.id}"
@@ -771,8 +772,8 @@ function itensHtml(ficha: Ficha, editavel: boolean) {
       ["medio", "médio (até 12q)"], ["longo", "longo (até 18q)"]], m.alcance)}
     ${selItem("danoFaces", "dano", dadosOpcoes, String(m.danoFaces))}
     ${selItem("bloqueioFaces", "bloqueio", dadosOpcoes, String(m.bloqueioFaces))}
-    ${selItem("bloqueiosGratuitos", "bloq. gratuitos",
-      [["0", "0"], ["1", "1/turno"], ["2", "2/turno"]],
+    ${selItem("bloqueiosGratuitos", "bloq. gratuitos (escudo)",
+      [["0", "sem escudo"], ["1", "escudo leve · 1/turno"], ["2", "escudo pesado · 2/turno"]],
       String(m.bloqueiosGratuitos))}
   </div>
   <div class="casas-acoes">
@@ -1324,6 +1325,9 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
     const novas: CasasTalento = { ...base };
     if (campo === "nivel") novas.nivel = Number(valor) || 1;
     else if (campo === "danoFaces") novas.danoFaces = Number(valor) || 0;
+    else if (campo === "bloqueiosGratuitos") {
+      novas.bloqueiosGratuitos = Math.max(0, Math.min(2, Number(valor) || 0));
+    }
     else if (campo === "ajustePm") {
       novas.ajustePm = Math.max(-5, Math.min(5, Number(valor) || 0));
     } else if (campo === "alvoNumero") {
@@ -1374,27 +1378,10 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
   });
   on("[data-talento-cima]", (el) => moverTalento(el.dataset.talentoCima!, -1));
   on("[data-talento-baixo]", (el) => moverTalento(el.dataset.talentoBaixo!, 1));
-  /* Chips legados no texto do talento continuam clicáveis
-   * (executam pelo fundo); criar macro novo é pelo construtor
-   * de casas — o botão antigo de macro saiu na v0.15.1. */
   on("[data-vantagem-remover]", () =>
     salvarFicha((f) => ({ ficha: { ...f, vantagem: false } })));
   on("[data-desvantagem-remover]", () =>
     salvarFicha((f) => ({ ficha: { ...f, desvantagem: false } })));
-  on("[data-macro-executar]", async (el) => {
-    (el as HTMLButtonElement).disabled = true; // sem clique duplo
-    const [talentoId, indiceTexto] = el.dataset.macroExecutar!.split(":");
-    const texto = secao.querySelector<HTMLTextAreaElement>(
-      `[data-talento-texto="${talentoId}"]`)?.value ?? "";
-    const macros = macrosDoTexto(texto);
-    const macro = macros[Number(indiceTexto)];
-    if (!macro) return;
-    await OBR.broadcast.sendMessage(CANAL_UI, {
-      tipo: "macro-executar", tokenId, macro, indice: Number(indiceTexto),
-      macros, talentoNome: secao.querySelector<HTMLInputElement>(
-        `[data-talento-nome="${talentoId}"]`)?.value ?? "",
-    }, { destination: "LOCAL" }).catch(() => undefined);
-  });
   // 💬 acende assim que houver nome ou texto digitado (evento
   // input), sem exigir clicar fora para salvar primeiro.
   const atualizarBotaoMostrar = (id: string) => {
@@ -1471,6 +1458,13 @@ function ligarFicha(tokens: Map<string, Item>, quem: Quem) {
         }) },
       })).then(() => redesenharFichaForcado(true));
     }));
+  // Cartão do item igual ao do talento/flutuante: o fundo abre
+  // no canto inferior esquerdo e fecha a ficha (mockup v4).
+  on("[data-equip-mostrar]", async (el) => {
+    await OBR.broadcast.sendMessage(CANAL_UI, {
+      tipo: "item-balao", tokenId, equipId: el.dataset.equipMostrar!,
+    }, { destination: "LOCAL" }).catch(() => undefined);
+  });
   on("[data-equip-usar]", async (el) => {
     (el as HTMLButtonElement).disabled = true;
     const [equipId, acao] = el.dataset.equipUsar!.split(":");
@@ -1607,6 +1601,22 @@ function garantirBiblioteca(): EntradaBiblioteca[] {
   }
   return entradasBiblioteca;
 }
+function garantirResumoImportacao(): ResumoImportacaoBiblioteca | null {
+  if (resumoImportacao === undefined) {
+    resumoImportacao = lerResumoImportacao(armazenamentoLocal());
+  }
+  return resumoImportacao;
+}
+function definirResumoImportacao(
+  resumo: ResumoImportacaoBiblioteca | null,
+) {
+  resumoImportacao = resumo;
+  recusadasAbertas = false;
+  gravarResumoImportacao(armazenamentoLocal(), resumo);
+}
+const MENSAGEM_LIMITE_BIBLIOTECA =
+  `Biblioteca cheia (${MAX_ENTRADAS_BIBLIOTECA} fichas): `
+  + "não salvou. Apague alguma ficha antes de salvar outra.";
 function persistirBiblioteca(): boolean {
   const ok = gravarBibliotecaLocal(
     armazenamentoLocal(), entradasBiblioteca ?? []);
@@ -1630,11 +1640,10 @@ function entradaDoToken(token: Item, quem: Quem): EntradaBiblioteca | null {
     id: novoId("biblioteca"),
     nome: token.name || "Token",
     ficha,
-    recursos: {
-      ...recursos,
-      donoId: ficha.tipo === "ameaca" ? null
-        : quem.papel === "PLAYER" ? quem.id : recursos.donoId,
-    },
+    // Dono como está no token (inclusive Ameaça de jogador):
+    // salvar/invocar não troca dono; quem muda é o mestre
+    // nos Bastidores.
+    recursos: { ...recursos, donoId: recursos.donoId },
     imagem: isImage(token) ? token.image : null,
     grade: isImage(token) ? token.grid : null,
     escala: token.scale,
@@ -1738,6 +1747,38 @@ function editorBibliotecaHtml(entrada: EntradaBiblioteca) {
   </div>`;
 }
 
+/** Resumo persistente da importação: fica até dispensar, com
+ *  as recusadas identificadas atrás de "Ver recusadas". */
+function resumoImportacaoHtml(): string {
+  const resumo = garantirResumoImportacao();
+  if (!resumo) return "";
+  const recusada = (r: RecusadaIdentificada) => `<li>${
+    escapar(r.origem)}${r.posicao ? ` · registro ${r.posicao}` : ""}${
+    r.nome ? ` · “${escapar(r.nome)}”` : ""}${
+    r.id ? ` · id ${escapar(r.id)}` : ""} — ${escapar(r.motivo)}</li>`;
+  return `<div class="ficha-cartao bib-resumo">
+    <div class="linha-espaco"><strong>Última importação</strong>
+      <button class="controle" data-bib-resumo-dispensar>Dispensar</button>
+    </div>
+    ${resumo.linhas.map((l) =>
+      `<p class="ficha-dica">${escapar(l)}</p>`).join("")}
+    ${resumo.totalRecusadas ? `<div class="ficha-acoes">
+      <button class="controle" data-bib-resumo-recusadas
+        aria-expanded="${recusadasAbertas}">${recusadasAbertas
+          ? "Esconder recusadas"
+          : `Ver recusadas (${resumo.totalRecusadas})`}</button>
+    </div>` : ""}
+    ${recusadasAbertas && resumo.recusadas.length
+      ? `<ul class="bib-recusadas">${resumo.recusadas
+          .map(recusada).join("")}</ul>${
+          resumo.totalRecusadas > resumo.recusadas.length
+            ? `<p class="ficha-dica">…e mais ${
+              resumo.totalRecusadas - resumo.recusadas.length} `
+              + "recusada(s) além das listadas.</p>" : ""}`
+      : ""}
+  </div>`;
+}
+
 function bibliotecaHtml(
   tokens: Map<string, Item>, quem: Quem, selecao: string[] | undefined,
 ): string {
@@ -1804,15 +1845,66 @@ function bibliotecaHtml(
       <input type="file" id="bib-arquivos" accept=".json,application/json"
         multiple hidden />
     </div>
-    <p class="ficha-dica">${visiveis.length} de ${entradas.length} ficha(s)
-      neste aparelho. Importe várias bibliotecas para montar um bestiário;
+    <p class="ficha-dica">${visiveis.length} de ${entradas.length}
+      ficha(s) neste aparelho (limite ${MAX_ENTRADAS_BIBLIOTECA}).
+      Importe várias bibliotecas para montar um bestiário;
       invocar aparece como salvou${quem.papel === "GM"
         ? "; Ameaça surge invisível" : ""}.</p>
     ${mensagemBiblioteca
       ? `<div class="mensagem">${escapar(mensagemBiblioteca)}</div>` : ""}
+    ${resumoImportacaoHtml()}
     <div id="lista-biblioteca">${lista
       || `<p class="vazio grande">Nenhuma ficha aqui ainda. Salve a do
         token selecionado, importe um arquivo ou carregue do Owlbear.</p>`}</div>`;
+}
+
+
+/**
+ * Editor de condições sem macro (Bastidores > Tokens): lista as
+ * condições ativas do token com x para remover, seletor do
+ * catálogo de selos (12) ou personalizada escrita, gravidade
+ * (nível do selo: leve 1, média 2, grave 3 — aplicar de novo
+ * acumula e o selo mostra o número) e vantagem/desvantagem.
+ * Grava na mesma lista da ficha que o macro usa, duração
+ * manual: selo no token e chip na ficha aparecem na hora.
+ */
+function condicoesBastidorHtml(token: Item, ficha: Ficha): string {
+  if (condicoesBastidorAbertoId !== token.id) return "";
+  const rotuloGravidade: Record<GravidadeCondicao, string> = {
+    leve: "leve", media: "média", grave: "grave",
+  };
+  const chips = (ficha.condicoes ?? []).map((c) =>
+    `<span class="chip chip-condicao" title="${escapar(c.fonte)} · ${escapar(rotuloDuracao(c.duracao))}">${escapar(c.nome)} · ${rotuloGravidade[c.gravidade]} <button data-bastidor-cond-remover="${token.id}" data-cond-id="${escapar(c.id)}" aria-label="Remover ${escapar(c.nome)}">×</button></span>`).join("");
+  return `<div class="bastidor-condicoes">
+    <div class="bastidor-cond-chips">${chips
+      || `<span class="sub">Sem condições.</span>`}
+      ${ficha.vantagem ? `<span class="chip chip-vantagem">⭐ Vantagem</span>` : ""}
+      ${ficha.desvantagem ? `<span class="chip chip-desvantagem">🔻 Desvantagem</span>` : ""}
+    </div>
+    <div class="bastidor-cond-linha">
+      <select data-bastidor-cond-escolha aria-label="Condição">
+        ${CATALOGO_CONDICOES.map((c) =>
+          `<option value="${c.id}" ${condicaoManualEscolha === c.id ? "selected" : ""}>${c.nome}</option>`).join("")}
+        <option value="personalizada" ${condicaoManualEscolha === "personalizada" ? "selected" : ""}>Personalizada…</option>
+      </select>
+      ${condicaoManualEscolha === "personalizada"
+        ? `<input data-bastidor-cond-nome maxlength="${MAX_TEXTO_CURTO}"
+            placeholder="Nome da condição" autocomplete="off"
+            value="${escapar(condicaoManualNome)}" />` : ""}
+      <select data-bastidor-cond-gravidade aria-label="Gravidade">
+        ${(["leve", "media", "grave"] as GravidadeCondicao[]).map((g) =>
+          `<option value="${g}" ${condicaoManualGravidade === g ? "selected" : ""}>${rotuloGravidade[g]}</option>`).join("")}
+      </select>
+      <button class="controle principal"
+        data-bastidor-cond-aplicar="${token.id}">Aplicar</button>
+    </div>
+    <div class="bastidor-cond-linha">
+      <button class="controle ${ficha.vantagem ? "on" : ""}"
+        data-bastidor-vantagem="${token.id}">⭐ Vantagem</button>
+      <button class="controle ${ficha.desvantagem ? "on" : ""}"
+        data-bastidor-desvantagem="${token.id}">🔻 Desvantagem</button>
+    </div>
+  </div>`;
 }
 
 function desenharBastidores(
@@ -1874,7 +1966,7 @@ function desenharBastidores(
                 `<option value="${escapar(j.id)}" ${dono === j.id ? "selected" : ""}>${escapar(j.name)}</option>`).join("")}
             </select>
           </label>`;
-      return `<div class="bastidor-linha">
+      return `<div class="bastidor-item"><div class="bastidor-linha">
         <button class="bastidor-abrir" data-bastidor-token="${t.id}">
         ${retrato(t, t.name || "Token")}
         <span class="bastidor-textos">
@@ -1888,10 +1980,13 @@ function desenharBastidores(
           ${recursos ? `<span class="sub">PV ${recursos.pv}/${recursos.pvMax} · PM ${recursos.pm}/${recursos.pmMax} · PA ${recursos.pa}/${recursos.paMax} · PR ${recursos.par}/${recursos.parMax}</span>` : ""}
         </span>
         </button>
-        ${ficha ? "" : `<button class="controle principal"
+        ${ficha ? `<button class="controle"
+          data-bastidor-condicoes="${t.id}"
+          aria-expanded="${condicoesBastidorAbertoId === t.id}">Condições</button>`
+        : `<button class="controle principal"
           data-bastidor-criar="${t.id}">Criar ficha</button>`}
         ${seletorDono}
-      </div>`;
+      </div>${ficha ? condicoesBastidorHtml(t, ficha) : ""}</div>`;
     }).join("");
   const html = `<div class="bastidores">${cabecalho}
     <input class="ficha-campo" id="busca-bastidores" placeholder="Buscar token…"
@@ -1961,6 +2056,77 @@ function ligarBastidores(
   if (subguiaBastidores === "biblioteca") {
     ligarBiblioteca(secao, tokens, quem, selecao);
   }
+  // Condições manuais (sem macro): abrir/fechar o editor do
+  // token, aplicar do catálogo/personalizada, remover pelo x e
+  // alternar vantagem/desvantagem. Escrita pela mesma
+  // editarFichaToken da ficha — permissão revalidada na hora
+  // (mestre em tudo, jogador só nos tokens que acessa).
+  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-condicoes]")
+    .forEach((b) => b.addEventListener("click", () => {
+      const id = b.dataset.bastidorCondicoes!;
+      condicoesBastidorAbertoId =
+        condicoesBastidorAbertoId === id ? null : id;
+      redesenharBastidores();
+    }));
+  const gravarCondicoes = async (
+    tokenId: string,
+    mutacao: (f: Ficha) => Ficha,
+  ) => {
+    await editarFichaToken(tokenId,
+      (f) => (f ? { ficha: mutacao(f) } : null), quem)
+      .catch(() => ({ ok: false, truncou: false }));
+    redesenharBastidores();
+  };
+  secao.querySelector<HTMLSelectElement>("[data-bastidor-cond-escolha]")
+    ?.addEventListener("change", (e) => {
+      condicaoManualEscolha = (e.target as HTMLSelectElement).value;
+      redesenharBastidores();
+    });
+  secao.querySelector<HTMLInputElement>("[data-bastidor-cond-nome]")
+    ?.addEventListener("input", (e) => {
+      condicaoManualNome = (e.target as HTMLInputElement).value;
+    });
+  secao.querySelector<HTMLSelectElement>("[data-bastidor-cond-gravidade]")
+    ?.addEventListener("change", (e) => {
+      condicaoManualGravidade =
+        (e.target as HTMLSelectElement).value as GravidadeCondicao;
+    });
+  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-cond-aplicar]")
+    .forEach((b) => b.addEventListener("click", () => {
+      const nome = condicaoManualEscolha === "personalizada"
+        ? condicaoManualNome.trim()
+        : CATALOGO_CONDICOES.find(
+            (c) => c.id === condicaoManualEscolha)?.nome ?? "";
+      if (!nome) return;
+      void gravarCondicoes(b.dataset.bastidorCondAplicar!, (f) => ({
+        ...f,
+        condicoes: aplicarCondicaoManual(f.condicoes ?? [], {
+          id: novoId("condicao"), nome,
+          gravidade: condicaoManualGravidade,
+        }),
+      }));
+    }));
+  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-cond-remover]")
+    .forEach((b) => b.addEventListener("click", () => {
+      void gravarCondicoes(b.dataset.bastidorCondRemover!, (f) => ({
+        ...f,
+        condicoes: removerCondicao(f.condicoes ?? [], b.dataset.condId!),
+      }));
+    }));
+  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-vantagem]")
+    .forEach((b) => b.addEventListener("click", () => {
+      void gravarCondicoes(b.dataset.bastidorVantagem!, (f) => ({
+        ...f, vantagem: !f.vantagem,
+        desvantagem: f.vantagem ? f.desvantagem : false,
+      }));
+    }));
+  secao.querySelectorAll<HTMLButtonElement>("[data-bastidor-desvantagem]")
+    .forEach((b) => b.addEventListener("click", () => {
+      void gravarCondicoes(b.dataset.bastidorDesvantagem!, (f) => ({
+        ...f, desvantagem: !f.desvantagem,
+        vantagem: f.desvantagem ? f.vantagem : false,
+      }));
+    }));
   // Atribuir dono (v0.13.8; Ameaça também na v0.14.1): só o
   // mestre, só jogador da sala (ou manter o dono atual fora da
   // sala); grava no donoId dos recursos — a ficha segue o dono,
@@ -2014,9 +2180,15 @@ function ligarBiblioteca(
       salvarPendenteBiblioteca = entrada;
       mensagemBiblioteca = "";
     } else {
-      entradasBiblioteca = salvarEntrada(garantirBiblioteca(), entrada);
-      if (persistirBiblioteca()) {
-        mensagemBiblioteca = `“${entrada.nome}” guardada na biblioteca.`;
+      const resultado = tentarSalvarEntrada(garantirBiblioteca(), entrada);
+      if (!resultado.salvou) {
+        // Cheia: avisa o limite e não finge que guardou.
+        mensagemBiblioteca = MENSAGEM_LIMITE_BIBLIOTECA;
+      } else {
+        entradasBiblioteca = resultado.entradas;
+        if (persistirBiblioteca()) {
+          mensagemBiblioteca = `“${entrada.nome}” guardada na biblioteca.`;
+        }
       }
     }
     redesenharBastidores();
@@ -2027,22 +2199,44 @@ function ligarBiblioteca(
     const existente = garantirBiblioteca().find((e) =>
       podeVerEntrada(e, quem)
       && e.nome.trim().toLowerCase() === pendente.nome.trim().toLowerCase());
-    entradasBiblioteca = salvarEntrada(
+    const resultado = tentarSalvarEntrada(
       garantirBiblioteca(), pendente, existente?.id);
     salvarPendenteBiblioteca = null;
-    if (persistirBiblioteca()) {
-      mensagemBiblioteca = `“${pendente.nome}” substituída na biblioteca.`;
+    if (!resultado.salvou) {
+      mensagemBiblioteca = resultado.motivo === "limite"
+        ? MENSAGEM_LIMITE_BIBLIOTECA
+        : "A ficha guardada não foi encontrada para substituir.";
+    } else {
+      entradasBiblioteca = resultado.entradas;
+      if (persistirBiblioteca()) {
+        mensagemBiblioteca = `“${pendente.nome}” substituída na biblioteca.`;
+      }
     }
     redesenharBastidores();
   });
   on("[data-bib-salvar-copia]", () => {
     const pendente = salvarPendenteBiblioteca;
     if (!pendente) return;
-    entradasBiblioteca = salvarEntrada(garantirBiblioteca(), pendente);
-    salvarPendenteBiblioteca = null;
-    if (persistirBiblioteca()) {
-      mensagemBiblioteca = `Nova cópia de “${pendente.nome}” guardada.`;
+    const resultado = tentarSalvarEntrada(garantirBiblioteca(), pendente);
+    if (!resultado.salvou) {
+      // Mantém o cartão aberto: substituir ainda cabe, ou
+      // apagar alguma ficha e tentar a cópia de novo.
+      mensagemBiblioteca = MENSAGEM_LIMITE_BIBLIOTECA;
+    } else {
+      entradasBiblioteca = resultado.entradas;
+      salvarPendenteBiblioteca = null;
+      if (persistirBiblioteca()) {
+        mensagemBiblioteca = `Nova cópia de “${pendente.nome}” guardada.`;
+      }
     }
+    redesenharBastidores();
+  });
+  on("[data-bib-resumo-dispensar]", () => {
+    definirResumoImportacao(null);
+    redesenharBastidores();
+  });
+  on("[data-bib-resumo-recusadas]", () => {
+    recusadasAbertas = !recusadasAbertas;
     redesenharBastidores();
   });
   on("[data-bib-salvar-cancelar]", () => {
@@ -2057,7 +2251,7 @@ function ligarBiblioteca(
     const invocacao = prepararInvocacao(
       entrada, [...tokens.values()].map((t) => t.name || ""), quem);
     if (!invocacao) {
-      mensagemBiblioteca = "Você só invoca as suas fichas de Jogador.";
+      mensagemBiblioteca = "Você só invoca as suas fichas.";
       redesenharBastidores();
       return;
     }
@@ -2127,13 +2321,19 @@ function ligarBiblioteca(
         paMax: numeroCampo("paMax", entrada.recursos.paMax),
         par: numeroCampo("par", entrada.recursos.par),
         parMax: numeroCampo("parMax", entrada.recursos.parMax),
-        donoId: entrada.ficha.tipo === "ameaca" ? null
-          : quem.papel === "PLAYER" ? quem.id : entrada.recursos.donoId,
+        donoId: entrada.recursos.donoId,
       },
     });
     if (!editada) return;
-    entradasBiblioteca = salvarEntrada(
+    const resultado = tentarSalvarEntrada(
       garantirBiblioteca(), editada, entrada.id);
+    if (!resultado.salvou) {
+      mensagemBiblioteca =
+        "A ficha guardada não foi encontrada para atualizar.";
+      redesenharBastidores();
+      return;
+    }
+    entradasBiblioteca = resultado.entradas;
     editandoBibliotecaId = null;
     if (persistirBiblioteca()) {
       mensagemBiblioteca = `“${editada.nome}” atualizada na biblioteca.`;
@@ -2170,23 +2370,60 @@ function ligarBiblioteca(
   arquivos?.addEventListener("change", async () => {
     const listaArquivos = [...(arquivos.files ?? [])];
     if (!listaArquivos.length) return;
-    let adicionadas = 0;
-    let repetidas = 0;
-    let recusadas = 0;
+    // Conta fechando por arquivo e recusadas identificadas no
+    // resumo persistente: inválida, sem permissão e acima do
+    // limite entram na conta, nada some em silêncio.
+    const linhas: string[] = [];
+    const recusadas: RecusadaIdentificada[] = [];
+    let adicionadasTotal = 0;
     for (const arquivo of listaArquivos) {
-      if (arquivo.size > 20 * 1024 * 1024) { recusadas += 1; continue; }
-      const lidas = lerArquivoBiblioteca(await arquivo.text());
-      const permitidas = lidas.filter((e) => podeVerEntrada(e, quem));
-      recusadas += lidas.length - permitidas.length;
+      if (arquivo.size > 20 * 1024 * 1024) {
+        linhas.push(`${arquivo.name}: não importado — arquivo acima de 20 MB.`);
+        recusadas.push({ origem: arquivo.name, posicao: null,
+          nome: "", id: "", motivo: "arquivo acima de 20 MB" });
+        continue;
+      }
+      const leitura = lerArquivoBibliotecaDetalhado(await arquivo.text());
+      if (leitura.erroArquivo) {
+        linhas.push(`${arquivo.name}: não importado — ${leitura.erroArquivo}.`);
+        recusadas.push(...leitura.recusadas.map(
+          (r) => ({ ...r, origem: arquivo.name })));
+        continue;
+      }
+      const permitidas = leitura.entradas
+        .filter((e) => podeVerEntrada(e, quem));
+      const posicaoNoArquivo = (e: EntradaBiblioteca) =>
+        leitura.posicoes[leitura.entradas.indexOf(e)] ?? null;
+      const semPermissao = leitura.entradas
+        .filter((e) => !podeVerEntrada(e, quem))
+        .map((e) => ({ origem: arquivo.name,
+          posicao: posicaoNoArquivo(e),
+          nome: e.nome, id: e.id,
+          motivo: "sem permissão para esta ficha" }));
       const resultado = mesclarBiblioteca(garantirBiblioteca(), permitidas);
       entradasBiblioteca = resultado.entradas;
-      adicionadas += resultado.adicionadas;
-      repetidas += resultado.repetidas;
+      adicionadasTotal += resultado.adicionadas;
+      const recusadasArquivo = leitura.recusadas.length
+        + semPermissao.length + resultado.descartadasPorLimite.length;
+      linhas.push(`${arquivo.name}: ${resultado.adicionadas} nova(s), `
+        + `${resultado.repetidas} repetida(s), `
+        + `${recusadasArquivo} recusada(s) de ${leitura.total}.`);
+      recusadas.push(
+        ...leitura.recusadas.map((r) => ({ ...r, origem: arquivo.name })),
+        ...semPermissao,
+        ...resultado.descartadasPorLimite.map((r) => {
+          const entrada = permitidas.find((e) => e.id === r.id);
+          return { ...r, origem: arquivo.name,
+            posicao: entrada ? posicaoNoArquivo(entrada) : r.posicao };
+        }));
     }
+    definirResumoImportacao({
+      linhas, recusadas, totalRecusadas: recusadas.length,
+    });
     if (persistirBiblioteca()) {
-      mensagemBiblioteca = `Importação: ${adicionadas} ficha(s) nova(s)`
-        + (repetidas ? `, ${repetidas} repetida(s)` : "")
-        + (recusadas ? `, ${recusadas} recusada(s)` : "") + ".";
+      mensagemBiblioteca =
+        `Importação: ${adicionadasTotal} ficha(s) nova(s). `
+        + "Detalhes no resumo abaixo.";
     }
     redesenharBastidores();
   });
@@ -2246,15 +2483,39 @@ function ligarBiblioteca(
       if (!cenas.length) {
         mensagemBiblioteca = "Nenhuma cena escolhida.";
       } else {
-        const lidas = cenas[0].items
-          .map(entradaDoItemCena)
-          .filter((e): e is EntradaBiblioteca => !!e);
+        // Item sem ficha é mapa/cena, não recusada; item COM
+        // ficha que não normaliza, sem permissão ou acima do
+        // limite entra identificado no resumo persistente.
+        const recusadas: RecusadaIdentificada[] = [];
+        const lidas: EntradaBiblioteca[] = [];
+        cenas[0].items.forEach((item, indice) => {
+          const entrada = entradaDoItemCena(item);
+          if (entrada) { lidas.push(entrada); return; }
+          if (item.metadata[CHAVE_FICHA]) {
+            recusadas.push({ origem: "Owlbear", posicao: indice + 1,
+              nome: item.name || "", id: item.id,
+              motivo: "ficha inválida na cena guardada" });
+          }
+        });
         const permitidas = lidas.filter((e) => podeVerEntrada(e, quem));
+        recusadas.push(...lidas
+          .filter((e) => !podeVerEntrada(e, quem))
+          .map((e) => ({ origem: "Owlbear",
+            posicao: lidas.indexOf(e) + 1, nome: e.nome, id: e.id,
+            motivo: "sem permissão para esta ficha" })));
         const resultado = mesclarBiblioteca(garantirBiblioteca(), permitidas);
         entradasBiblioteca = resultado.entradas;
+        recusadas.push(...resultado.descartadasPorLimite.map(
+          (r) => ({ ...r, origem: "Owlbear" })));
+        definirResumoImportacao({
+          linhas: [`Owlbear: ${resultado.adicionadas} nova(s), `
+            + `${resultado.repetidas} repetida(s), `
+            + `${recusadas.length} recusada(s).`],
+          recusadas, totalRecusadas: recusadas.length,
+        });
         if (persistirBiblioteca()) {
           mensagemBiblioteca = `Do Owlbear: ${resultado.adicionadas} `
-            + `ficha(s) nova(s), ${resultado.repetidas} repetida(s).`;
+            + "ficha(s) nova(s). Detalhes no resumo abaixo.";
         }
       }
     } catch {
@@ -2572,6 +2833,9 @@ OBR.onReady(() => {
   });
   let ultimaImpressaoGrupo = "";
   OBR.party.onChange((jogadores) => {
+    // Dono saiu da mesa: o fundo atualiza a biblioteca local;
+    // reler na próxima abertura da subguia, sem cache velho.
+    entradasBiblioteca = null;
     jogadoresCache = jogadores.map(
       (j) => ({ id: j.id, name: j.name, role: j.role }));
     const impressao = impressaoGrupo(jogadores);
@@ -2584,6 +2848,9 @@ OBR.onReady(() => {
       cacheImpressaoPainel.limpar();
       // Cena nova: estado da cena anterior não vaza (P0 8/P1 22).
       criacao = null; subida = null; mensagemFicha = "";
+      // Cena mudou: fundo guardou os tokens de Jogador na
+      // biblioteca local — reler ao abrir a subguia.
+      entradasBiblioteca = null;
       mensagemBiblioteca = ""; editandoBibliotecaId = null;
       apagandoBibliotecaId = null; salvarPendenteBiblioteca = null;
       ultimoHtmlFicha = ""; ultimoHtmlBastidores = "";

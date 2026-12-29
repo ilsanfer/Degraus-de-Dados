@@ -6,12 +6,14 @@ import {
   ALTURA_PAINEL_INICIAL, ALTURA_PAINEL_MAXIMA, ALTURA_PAINEL_MINIMA,
   LARGURA_BARRA_RECURSO, LARGURA_PAINEL,
   VERSAO, alturaLog, ALTURA_LOG_ABERTO, ALTURA_LOG_FECHADO,
+  ALTURA_BALAO, FOLGA_SUPERIOR_JANELA_MACRO,
+  alturaJanelaMacroInferior,
   FOLGA_INFERIOR_LOG, FOLGA_SUPERIOR_LOG, LARGURA_LOG,
 } from "./constantes";
 
 describe("tamanho aprovado das barras", () => {
   it("barras um pouco maiores que a v0.3.4 (76×14), sem voltar ao cartão", () => {
-    expect(VERSAO).toBe("0.16.6");
+    expect(VERSAO).toBe("0.17.0");
     expect(LARGURA_BARRA_RECURSO).toBeGreaterThan(76);
     expect(LARGURA_BARRA_RECURSO).toBeLessThanOrEqual(92);
     expect(ALTURA_BARRA_RECURSO).toBeGreaterThan(14);
@@ -53,5 +55,30 @@ describe("0.0.10: log encolhido e afastado das interfaces", () => {
     // Em janela estreita/baixa o topo do log fica abaixo da folga.
     expect(alturaLog(600, true) + FOLGA_INFERIOR_LOG)
       .toBeLessThanOrEqual(600 - FOLGA_SUPERIOR_LOG + 112);
+  });
+});
+
+describe("janela inferior de macro aumenta sem truncar", () => {
+  it("curto fica no padrão; talento longo cresce", () => {
+    const curto = alturaJanelaMacroInferior(
+      { titulo: "Golpe", texto: "Causa dano.", temAcao: true }, 900);
+    expect(curto).toBe(ALTURA_BALAO);
+    const longo = alturaJanelaMacroInferior({
+      titulo: "Talento de nome bem comprido que quebra em linhas",
+      frase: "1 PA + 3 PM · alcance médio · até 2 ameaças · testa DES",
+      texto: "Texto longo do talento. ".repeat(30),
+      temAcao: true,
+    }, 900);
+    expect(longo).toBeGreaterThan(ALTURA_BALAO + 150);
+  });
+  it("teto é a tela menos as folgas (rolagem interna acima dele)", () => {
+    const gigante = alturaJanelaMacroInferior(
+      { titulo: "X", texto: "a".repeat(4000), temAcao: true }, 700);
+    expect(gigante).toBeLessThanOrEqual(
+      700 - FOLGA_INFERIOR_LOG - FOLGA_SUPERIOR_JANELA_MACRO);
+    expect(gigante).toBeGreaterThan(ALTURA_BALAO);
+    // Tela muito baixa: nunca abaixo do padrão.
+    expect(alturaJanelaMacroInferior(
+      { texto: "a".repeat(4000) }, 300)).toBe(ALTURA_BALAO);
   });
 });

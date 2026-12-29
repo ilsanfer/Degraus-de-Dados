@@ -30,14 +30,13 @@ export interface ContextoVisibilidade {
 }
 
 /**
- * Quem vê os indicadores (arcos + chevron) de um token NESTE cliente.
- *
- * - Mestre: vê todos, inclusive ocultos e ameaças (como hoje).
- * - Jogador: nunca vê indicador de token oculto, de ficha de
- *   ameaça nem de participante do grupo Ameaças — recurso de
- *   ameaça não vaza. Na versão sincronizada isso dependia do
- *   `visible` do item desenhado pelo mestre; aqui o indicador
- *   simplesmente não é criado no cliente do jogador.
+ * Quem vê os RECURSOS EXATOS de um token NESTE cliente (números
+ * das barrinhas do editor e acesso à ficha): mestre todos;
+ * jogador nunca os de token oculto, ficha de ameaça ou grupo
+ * Ameaças — salvo o dono explicitamente atribuído àquela
+ * Ameaça. O anel de status e os selos de condições são
+ * públicos (podeVerStatusESelos); o que esta função protege
+ * são os números.
  */
 export function podeVerIndicadores(ctx: ContextoVisibilidade): boolean {
   if (ctx.papel === "GM") return true;
@@ -46,6 +45,22 @@ export function podeVerIndicadores(ctx: ContextoVisibilidade): boolean {
     return !!ctx.donoId && ctx.donoId === ctx.euId;
   }
   return true;
+}
+
+/**
+ * Quem vê o ANEL DE STATUS e os SELOS DE CONDIÇÕES de um token
+ * NESTE cliente (mockup v9): status visível para mestre e
+ * jogador, inclusive olhando uma Ameaça visível — condição de
+ * Ameaça é pública, com o nível no selo. O que continua oculto
+ * do jogador são os recursos exatos (podeVerIndicadores) e o
+ * nome da condição personalizada (o selo é só o losango; o nome
+ * nem entra no item local, ver src/selos-condicoes.ts).
+ * Token oculto pelo mestre: jogador não vê nada, nem o dono
+ * atribuído — o item local simplesmente não é criado aqui.
+ */
+export function podeVerStatusESelos(ctx: ContextoVisibilidade): boolean {
+  if (ctx.papel === "GM") return true;
+  return ctx.tokenVisivel;
 }
 
 export interface ItemIndicadorLocal {

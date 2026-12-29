@@ -178,6 +178,23 @@ button.iconbtn:disabled { opacity:.35; cursor:default; }
 .bastidor-textos { display:flex; flex-direction:column; min-width:0; }
 .bastidor-textos .nome { font-size:13px; font-weight:700; overflow-wrap:anywhere; }
 .bastidor-textos .sub { font-size:11px; color:#cfc3ee; overflow-wrap:anywhere; }
+/* Condições manuais nos Bastidores: editor discreto sob a linha
+   do token, sem caixa pesada nem rolagem própria. */
+.bastidor-condicoes { padding:6px 8px 8px; margin:0 4px 4px;
+  background:rgba(255,255,255,.03); border:1px solid rgba(255,255,255,.10);
+  border-top:0; border-radius:0 0 10px 10px; }
+.bastidor-cond-chips { display:flex; flex-wrap:wrap; gap:4px;
+  align-items:center; font-size:11px; color:#cfc3ee; }
+.bastidor-cond-linha { display:flex; flex-wrap:wrap; gap:6px;
+  align-items:center; margin-top:6px; }
+.bastidor-cond-linha select, .bastidor-cond-linha input {
+  min-width:0; padding:4px; font:inherit; font-size:11px; color:#fff;
+  background:rgba(20,16,36,.75); border:1px solid rgba(255,255,255,.22);
+  border-radius:7px; }
+.bastidor-cond-linha select { flex:1 1 auto; }
+.bastidor-cond-linha input { flex:1 1 110px; }
+.bastidor-cond-linha button.controle.on {
+  background:rgba(91,62,168,.65); border-color:rgba(160,130,240,.7); }
 /* v0.10.0: RP, descrição e notas em lista */
 textarea.ficha-campo.rp { min-height:30px; margin-bottom:6px; }
 textarea.ficha-campo.notas { min-height:56px; }
@@ -234,16 +251,6 @@ textarea.ficha-campo.notas { min-height:56px; }
 .guia-dados-menu .forma-d4 { padding-top:11px; }
 .guia-dados-menu .popup-rotulo { width:52px; }
 
-/* Chips legados no talento: clicáveis no corpo do texto;
-   criar é pelo construtor de casas (v0.15.1). */
-.talento-texto-macros { font-size: 13px; line-height: 1.9; margin-top: 6px; }
-.macro-chip { display: inline-block; padding: 2px 10px; border-radius: 999px;
-  border: 0; font-size: 12px; font-weight: 800; color: #fff; cursor: pointer;
-  vertical-align: middle; }
-.macro-pm { background: #274b8f; }
-.macro-teste { background: #7a4b12; }
-.macro-dano { background: #8f2727; }
-.macro-comum { background: #3a3f4d; }
 .chip-vantagem { background: #1d5c38; color: #fff; }
 .chip-desvantagem { background: #6e2434; color: #fff; }
 .chip-vantagem button, .chip-desvantagem button { background: transparent; border: 0; color: #fff;
@@ -272,6 +279,12 @@ textarea.ficha-campo.notas { min-height:56px; }
   font:inherit; font-size:12px; color:#fff; text-align:center;
   background:rgba(20,16,36,.55);
   border:1px solid rgba(255,255,255,.22); border-radius:7px; }
+/* Resumo persistente da importação: conta por arquivo e
+   recusadas identificadas, dispensável. */
+.bib-resumo { margin-top:8px; }
+.bib-resumo .ficha-dica { margin:4px 0 0; overflow-wrap:anywhere; }
+.bib-recusadas { margin:6px 0 0; padding-left:16px; font-size:11px;
+  line-height:1.45; color:#ffd166; overflow-wrap:anywhere; }
 
 /* Casas do talento (v0.15.0): linha discreta N/teto/custo. */
 .casas-talento { margin-top:8px; border-top:1px solid rgba(255,255,255,.14);

@@ -64,7 +64,7 @@
 .log-flutuante .log-vazio { color:#cfc3ee; }
 
 /* Balão de talento (0.0.18): estilizado, persiste até o ×,
-   chips de macro clicáveis no corpo do texto. */
+   texto puro (chips legados removidos). */
 .balao-talento { position: relative; background: rgba(18,18,24,.92);
   border: 1px solid rgba(255,217,94,.55); border-radius: 14px;
   padding: 12px 14px; color: #f2f2f2; box-sizing: border-box;
@@ -77,30 +77,33 @@
   transform: translateX(-50%) rotate(45deg); }
 .balao-barra::after { display: none; }
 .balao-nome { font-weight: 800; font-size: 15px; color: #ffd95e;
-  padding-right: 26px; }
+  padding-right: 26px; overflow-wrap:anywhere; }
 .balao-fechar { position: absolute; right: 8px; top: 8px; width: 22px;
   height: 22px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35);
   background: transparent; color: #eee; cursor: pointer; line-height: 1; }
-.balao-texto { font-size: 13px; line-height: 1.45; margin-top: 4px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+/* Janela aumenta com o conteúdo (alturaJanelaMacroInferior);
+   rolagem só quando o teto da tela não comporta o texto —
+   talento longo nunca trunca cortado. */
+.balao-texto { font-size: 13px; line-height: 1.45; margin-top: 4px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overflow-wrap:anywhere; scrollbar-width:thin; }
 .balao-acoes { display: flex; gap: 8px; margin-top: 11px; }
 .balao-acoes button { flex: 1; padding: 9px 4px; border-radius: 10px;
   border: 1px solid rgba(255,255,255,.25); background: #2c303c; color: #eee;
   font-weight: 800; font-size: 13px; cursor: pointer; }
 .balao-acoes button:disabled { opacity: .45; cursor: default; }
 .balao-acoes .balao-principal { background: #ffd95e; color: #222; }
-.macro-chip { display: inline-block; padding: 2px 10px; border-radius: 999px;
-  border: 0; font-size: 12px; font-weight: 800; color: #fff; cursor: pointer;
-  vertical-align: middle; }
-.macro-pm { background: #274b8f; }
-.macro-teste { background: #7a4b12; }
-.macro-dano { background: #8f2727; }
-.macro-comum { background: #3a3f4d; }
 
 /* Cartão do talento no canto inferior esquerdo (v0.15.0):
    sem setinha de balão sobre o token. */
 .cartao-talento::after { display:none; }
-.cartao-frase { font-size:12px; margin-top:4px; }
+.cartao-frase { font-size:12px; margin-top:4px; overflow-wrap:anywhere; }
 .cartao-usar { width:100%; margin-top:10px; padding:9px 4px;
   border-radius:10px; border:0; background:#ffd95e; color:#222;
   font-weight:800; font-size:13px; cursor:pointer; }
 .cartao-usar:disabled { opacity:.45; cursor:default; }
+/* Sem saldo (macros flutuantes v4): motivo no cartão, Usar
+   travado; ações do item dividem a fileira do cartão. */
+.cartao-motivo { font-size:12px; line-height:1.4; color:#ffcf8a;
+  margin-top:8px; overflow-wrap:anywhere; }
+.cartao-acoes-item { flex-wrap:wrap; }
+.cartao-acoes-item button { flex:1 1 auto; }
+.cartao-talento .balao-texto { white-space:pre-line; }

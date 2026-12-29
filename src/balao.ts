@@ -1,14 +1,14 @@
 import OBR from "@owlbear-rodeo/sdk";
 import "./estilo-mesa.css";
 import { CANAL_UI } from "./constantes";
-import { macrosDoTexto, rotuloMacro, segmentosTalento } from "./macros";
 import { escaparHtml } from "./texto";
 
 /**
  * Balão de talento estilizado (0.0.18): popover HTML ancorado
  * sobre o token (o fundo calcula a posição de tela), persiste
- * até fechar no × — não some sozinho. Chips de macro no corpo
- * do texto são clicáveis aqui e na ficha. A barra de alvos e a
+ * até fechar no × — não some sozinho. O texto é só texto
+ * (chips legados removidos; macro é pelo Usar das casas).
+ * A barra de alvos e a
  * pergunta do crítico reusam este HTML em popovers próprios
  * (ids separados no fundo, revisão P0 11), um modo por vez.
  */
@@ -20,6 +20,10 @@ const texto = parametros.get("texto") ?? "";
 const frase = parametros.get("frase") ?? "";
 const usarRotulo = parametros.get("usar") ?? "";
 const talentoId = parametros.get("talento") ?? "";
+/** Sem saldo/acima do teto (macros flutuantes v4): o cartão
+ *  abre mesmo apagado, explica o motivo e trava o Usar. */
+const motivo = parametros.get("motivo") ?? "";
+const equipId = parametros.get("equip") ?? "";
 const app = document.getElementById("app")!;
 
 const escapar = escaparHtml;
@@ -29,20 +33,18 @@ const enviar = (dados: Record<string, unknown>) =>
     .catch(() => undefined);
 
 function desenharBalao() {
-  const macros = macrosDoTexto(texto);
-  const corpo = segmentosTalento(texto).map((seg) =>
-    seg.tipo === "texto" ? escapar(seg.texto)
-      : `<button class="macro-chip macro-${seg.macro.tipo}"
-          data-macro="${seg.indice}" title="Executar macro">${
-          escapar(rotuloMacro(seg.macro))}</button>`).join("");
+  const corpo = escapar(texto);
   app.innerHTML = `<div class="balao-talento cartao-talento" role="dialog"
       aria-label="Talento ${escapar(titulo)}">
     <div class="balao-nome">${escapar(titulo)}</div>
     <button class="balao-fechar" data-fechar aria-label="Fechar cartão">×</button>
     ${frase ? `<div class="cartao-frase">${escapar(frase)}</div>` : ""}
     <div class="balao-texto">${corpo}</div>
+    ${motivo ? `<div class="cartao-motivo">Indisponível agora — ${
+      escapar(motivo)}. O macro volta quando houver saldo.</div>` : ""}
     ${usarRotulo && talentoId
-      ? `<button class="cartao-usar" data-usar>${escapar(usarRotulo)}</button>` : ""}
+      ? `<button class="cartao-usar" data-usar ${
+        motivo ? "disabled" : ""}>${escapar(usarRotulo)}</button>` : ""}
   </div>`;
   app.querySelector<HTMLButtonElement>("[data-usar]")
     ?.addEventListener("click", (e) => {
@@ -51,13 +53,44 @@ function desenharBalao() {
     });
   app.querySelector("[data-fechar]")?.addEventListener("click", () =>
     void enviar({ tipo: "balao-fechar", tokenId }));
-  app.querySelectorAll<HTMLButtonElement>("[data-macro]").forEach((b) =>
-    b.addEventListener("click", () => {
-      b.disabled = true; // clique duplo não executa 2x (P0 7)
-      const indice = Number(b.dataset.macro);
+}
+
+/** Cartão do item (macros flutuantes v4 / ficha): mesmo cartão
+ *  inferior esquerdo do talento — descrição, ações do macro
+ *  com custo e motivo quando sem saldo. Usar manda a intenção
+ *  de sempre (item-macro-usar); quem executa é o fundo. */
+function desenharItem() {
+  const acoes = (["ataque", "dano", "bloqueio"] as const)
+    .map((acao) => ({
+      acao,
+      rotulo: parametros.get(`acao-${acao}`) ?? "",
+      motivo: parametros.get(`motivo-${acao}`) ?? "",
+    }))
+    .filter((a) => a.rotulo);
+  app.innerHTML = `<div class="balao-talento cartao-talento" role="dialog"
+      aria-label="Item ${escapar(titulo)}">
+    <div class="balao-nome">${escapar(titulo)}</div>
+    <button class="balao-fechar" data-fechar aria-label="Fechar cartão">×</button>
+    <div class="balao-texto">${escapar(texto)}</div>
+    ${motivo ? `<div class="cartao-motivo">Indisponível agora — ${
+      escapar(motivo)}.</div>` : ""}
+    <div class="balao-acoes cartao-acoes-item">
+      ${acoes.map((a) => `<button data-item-acao="${a.acao}" ${
+        a.motivo ? `disabled title="${escapar(a.motivo)}"` : ""
+      }>${escapar(a.rotulo)}${a.motivo
+        ? ` · ${escapar(a.motivo)}` : ""}</button>`).join("")}
+    </div>
+  </div>`;
+  app.querySelector("[data-fechar]")?.addEventListener("click", () =>
+    void enviar({ tipo: "balao-fechar", tokenId }));
+  app.querySelectorAll<HTMLButtonElement>("[data-item-acao]")
+    .forEach((b) => b.addEventListener("click", () => {
+      // Clique duplo não usa 2x: trava todas as ações do cartão.
+      app.querySelectorAll<HTMLButtonElement>("[data-item-acao]")
+        .forEach((outro) => { outro.disabled = true; });
       void enviar({
-        tipo: "macro-executar", tokenId, macro: macros[indice],
-        indice, macros, talentoNome: titulo,
+        tipo: "item-macro-usar", tokenId, equipId,
+        acao: b.dataset.itemAcao,
       });
     }));
 }
@@ -90,19 +123,21 @@ function desenharAlvos() {
 }
 
 function desenharCritico() {
-  const grau = parametros.get("grau") ?? "";
   const nome = parametros.get("nome") ?? "Token";
-  const sucesso = grau === "sucesso-critico";
+  const autor = parametros.get("autor") ?? "";
+  const temDano = parametros.get("temDano") !== "0";
+  // Crítico do AUTOR (Mestre): ele escolhe maximizar o dano
+  // ou desvantagem no alvo. Sem cancelar — a fila espera.
   app.innerHTML = `<div class="balao-talento balao-barra" role="dialog"
       aria-label="Escolha do crítico">
-    <div class="balao-nome" style="color:${sucesso ? "#90caf9" : "#ff8a80"}">
-      ${sucesso ? "SUCESSO CRÍTICO" : "FALHA CRÍTICA"} · ${escapar(nome)}</div>
+    <div class="balao-nome" style="color:#ffd54f">
+      CRÍTICO${autor ? ` · ${escapar(autor)}` : ""}</div>
+    <div class="balao-texto">${escapar(nome)}: maximizar o dano
+      ou desvantagem no alvo?</div>
     <div class="balao-acoes">
-      ${sucesso
-        ? `<button data-escolha="vantagem">⭐ Vantagem</button>`
-        : `<button data-escolha="desvantagem">🔻 Desvantagem</button>`}
-      <button data-escolha="maximizar">💥 Maximizar dano</button>
-      <button data-escolha="cancelar">Cancelar</button>
+      <button class="balao-principal" data-escolha="maximizar"
+        ${temDano ? "" : "disabled"}>💥 Maximizar dano</button>
+      <button data-escolha="desvantagem">🔻 Desvantagem no alvo</button>
     </div>
   </div>`;
   app.querySelectorAll<HTMLButtonElement>("[data-escolha]").forEach((b) =>
@@ -144,6 +179,8 @@ function desenharDefesa() {
   const ataque = parametros.get("ataque") ?? "Ataque";
   const faces = Number(parametros.get("bloqueioFaces")) || 0;
   const gratuito = parametros.get("gratuito") === "1";
+  const gratuitosRestantes =
+    Number(parametros.get("gratuitosRestantes")) || 0;
   const podeBloquear = parametros.get("podeBloquear") === "1";
   const motivo = parametros.get("motivo") ?? "";
   app.innerHTML = `<div class="balao-talento balao-barra" role="dialog"
@@ -156,7 +193,8 @@ function desenharDefesa() {
       <button data-defesa="esquiva">Esquiva</button>
       <button class="balao-principal" data-defesa="bloqueio"
         ${podeBloquear ? "" : "disabled"}>Bloqueio${faces
-          ? ` d${faces}` : ""}${gratuito ? " · grátis" : " · PR/PA"}</button>
+          ? ` d${faces}` : ""}${gratuito
+            ? ` · grátis (${gratuitosRestantes} restam)` : " · PR/PA"}</button>
     </div>
   </div>`;
   app.querySelectorAll<HTMLButtonElement>("[data-defesa]").forEach((b) =>
@@ -164,7 +202,10 @@ function desenharDefesa() {
       app.querySelectorAll<HTMLButtonElement>("[data-defesa]")
         .forEach((outro) => { outro.disabled = true; });
       void enviar({ tipo: "macro-defesa-escolha",
-        escolha: b.dataset.defesa });
+        escolha: b.dataset.defesa,
+        fila: parametros.get("fila") ?? undefined,
+        atual: parametros.get("atual") ?? undefined,
+        alvo: parametros.get("alvo") ?? undefined });
     }));
 }
 
@@ -173,6 +214,7 @@ function desenhar() {
   else if (modo === "sustentar") desenharSustentar();
   else if (modo === "alvos") desenharAlvos();
   else if (modo === "critico") desenharCritico();
+  else if (modo === "item") desenharItem();
   else desenharBalao();
 }
 

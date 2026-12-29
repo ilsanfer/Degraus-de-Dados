@@ -68,7 +68,7 @@ export const CHAVE_FICHA = `${ID}/ficha`;
 /** Balão de texto do talento mostrado sobre o token (v0.10.0). */
 export const CHAVE_BALAO = `${ID}/balao-talento`;
 
-export const VERSAO = "0.16.6";
+export const VERSAO = "0.17.0";
 
 /**
  * Editor sobre a roda indicativa interna do token (v0.8.1): PV no
@@ -136,8 +136,8 @@ export const MODAL_MESA = `${ID}/mesa-rolagem`;
 /** Popup condensado de rolagem (0.0.8): modal centralizado sobre
  *  todos os menus; abrir fecha painel e editores de quem rola. */
 export const MODAL_POPUP_ROLAGEM = `${ID}/popup-rolagem`;
-/** Balão de talento HTML (0.0.18): persiste até o ×, chips de
- *  macro clicáveis. Alvos do teste e pergunta do crítico têm
+/** Balão de talento HTML (0.0.18): persiste até o ×, texto
+ *  puro (chips legados removidos). Alvos e crítico têm
  *  popovers PRÓPRIOS (v0.13.1): dividir o mesmo id fazia um
  *  fechar/apagar o outro no meio do fluxo (revisão P0 11). */
 export const POPOVER_BALAO = `${ID}/balao-talento`;
@@ -145,6 +145,50 @@ export const POPOVER_MACRO_ALVOS = `${ID}/macro-alvos`;
 export const POPOVER_MACRO_CRITICO = `${ID}/macro-critico`;
 export const LARGURA_BALAO = 320;
 export const ALTURA_BALAO = 176;
+/** Folga superior da janela inferior: cresce para cima a
+ *  partir do canto, mas para antes do menu/ferramentas do topo. */
+export const FOLGA_SUPERIOR_JANELA_MACRO = 96;
+
+/**
+ * Altura da janela inferior de macro (cartão do talento/item e
+ * barras de alvos/defesa/crítico/sustentar): AUMENTA conforme
+ * o conteúdo — talento longo não trunca mais nos 176 fixos.
+ * Estima as linhas pela largura útil (320 − padding) e pela
+ * fonte de cada parte; teto é a tela menos as folgas inferior
+ * (zoom nativo) e superior (menu do topo) — só acima do teto
+ * o texto rola dentro da janela (CSS), nunca corta.
+ */
+export function alturaJanelaMacroInferior(
+  conteudo: {
+    titulo?: string; frase?: string; texto?: string;
+    motivo?: string; temAcao?: boolean;
+  },
+  alturaTela: number,
+): number {
+  const linhas = (texto: string | undefined, porLinha: number) =>
+    !texto ? 0
+      : texto.split("\n").reduce((total, trecho) =>
+        total + Math.max(1, Math.ceil(trecho.length / porLinha)), 0);
+  const necessaria = 24 // padding vertical do cartão
+    + linhas(conteudo.titulo, 34) * 20
+    + (conteudo.frase ? 4 + linhas(conteudo.frase, 46) * 17 : 0)
+    + (conteudo.texto ? 4 + linhas(conteudo.texto, 42) * 19 : 0)
+    + (conteudo.motivo ? 8 + linhas(conteudo.motivo, 46) * 17 : 0)
+    + (conteudo.temAcao ? 48 : 0);
+  const teto = Math.max(ALTURA_BALAO,
+    alturaTela - FOLGA_INFERIOR_LOG - FOLGA_SUPERIOR_JANELA_MACRO);
+  return Math.round(Math.max(ALTURA_BALAO, Math.min(necessaria, teto)));
+}
+/** Macros flutuantes (mockup v4): popover próprio no limite
+ *  esquerdo, abaixo do botão do plugin — repouso só
+ *  Talentos/Itens; aberto, só a lista de macros no mesmo
+ *  limite com ← Voltar por último. Tamanho exato medido pela
+ *  página (sem área transparente capturando clique do mapa);
+ *  nasce no tamanho do repouso. */
+export const POPOVER_FLUTUANTES = `${ID}/macros-flutuantes`;
+export const ESQUERDA_FLUTUANTES = 10;
+export const LARGURA_FLUTUANTES_INICIAL = 150;
+export const ALTURA_FLUTUANTES_INICIAL = 64;
 /** Largura da guia Dados (260 px): Ficha/Bastidores expandem
  *  para LARGURA_PAINEL_FICHA; a iniciativa vive nas bandeiras. */
 export const LARGURA_PAINEL = 260;
@@ -156,6 +200,22 @@ export const ALTURA_PAINEL_INICIAL = 380;
 export const ALTURA_PAINEL_MAXIMA = 640;
 /** Baixa o bastante para o painel colapsado mostrar só o topo. */
 export const ALTURA_PAINEL_MINIMA = 160;
+/**
+ * Selos de condições (mockup v9 aprovado): selo redondo pequeno,
+ * tangente ao limite interno do anel de status, sem sobrepor o
+ * anel. Diâmetro PADRÃO FIXO em proporção do token — não encolhe
+ * conforme os estados acumulam, em nenhum tamanho de token.
+ * 0,14 da largura dos limites ≈ 27/191 do diâmetro visível do
+ * mockup. Glifo ocupa 62% do diâmetro do selo (grade 24×24).
+ */
+export const FRACAO_DIAMETRO_SELO_CONDICAO = 0.14;
+export const FRACAO_GLIFO_SELO_CONDICAO = 0.62;
+export const COR_FUNDO_SELO_CONDICAO = "#14171d";
+export const COR_FUNDO_NUMERO_SELO_CONDICAO = "#101216";
+/** Condições no menu nativo do token (contextMenu expansível
+ *  com embed): ativas, vantagem/desvantagem e catálogo. */
+export const MENU_NATIVO_CONDICOES = `${ID}/condicoes`;
+export const ALTURA_MENU_CONDICOES = 340;
 /** Broadcast local (só neste cliente) entre painel/editor e o fundo. */
 export const CANAL_UI = `${ID}/ui`;
 /** Broadcast da rolagem pública para os outros painéis assistirem. */

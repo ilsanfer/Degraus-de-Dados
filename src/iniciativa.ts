@@ -346,9 +346,19 @@ export function participantesBandeiras(
     (p) => p.grupo === grupo && visivelParaMim(p.tokenId));
 }
 
-/** Bandeira menor do desenho aprovado: ~54×92 px. */
-export const LARGURA_BANDEIRA = 54;
-export const ALTURA_BANDEIRA = 92;
+/**
+ * Bandeira opção A (mockup aprovado pelo Mestre em
+ * 2026-12-29): metade do tamanho anterior, 27×46 px, para
+ * TODAS as telas — a queixa original não era só celular.
+ * Referências de jogos digitais (BG3, DOS2, Solasta, FEH)
+ * validam a faixa fina no topo: identificação pela imagem/
+ * letra, cor de borda do lado e posição; nome só do agindo,
+ * na frase abaixo da fileira (nome a ~5 px é ilegível).
+ * Sistema projetado para 4, no máximo 6 jogadores: ameaças
+ * no máximo o dobro (12), fileira cabe sem rolagem.
+ */
+export const LARGURA_BANDEIRA = 27;
+export const ALTURA_BANDEIRA = 46;
 export const ESPACO_BANDEIRAS = 10;
 /** Margens laterais seguras: largura contida longe do menu de
  *  ferramentas nativo. No topo (0.0.22, pedido do Mestre) as
@@ -443,8 +453,13 @@ export function tamanhoBarraBandeiras(
 ): TamanhoBarraBandeiras {
   // Largura segura nunca nasce da largura mínima pedida: pedido
   // maior que a tela é cortado pelo teto, não invade as bordas.
+  // Celular (<700 px): margem lateral de 120 por lado comeria
+  // a fileira inteira — a roda usa quase toda a largura e as
+  // bandeiras encolhem só o bastante para caber (12 ameaças).
+  const margemLateral = larguraTela >= 700
+    ? MARGEM_LATERAL_BANDEIRAS : 8;
   const segura = Math.max(LARGURA_MINIMA_CONTEUDO_BANDEIRAS + 20,
-    larguraTela - 2 * MARGEM_LATERAL_BANDEIRAS);
+    larguraTela - 2 * margemLateral);
   // Extras moram na linha dos controles (sem submenu desde a
   // v0.14.2): largura mínima estimada de quem desenha, dentro
   // da largura segura — sem alargar para uma fileira própria.

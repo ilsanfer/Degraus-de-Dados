@@ -44,6 +44,11 @@ export interface CasasTalento {
   duracao: DuracaoTalento;
   /** Vantagem/Desvantagem aplicada (+1 PM, tabela da pesquisa). */
   efeito: EfeitoTalento;
+  /** Bloqueios gratuitos por turno que o talento FORNECE ao
+   *  dono (v1.10): 0, 1 ou 2; cada um custa 1 PM na construção
+   *  (subir de categoria, +1 PM). Passivo: vale tendo o
+   *  talento na ficha, sem precisar usar o macro. */
+  bloqueiosGratuitos: number;
   /** Ajuste manual do custo final: + ou − PM sobre a conta.
    *  Só ele pode passar do teto pelo N (Mestre). */
   ajustePm: number;
@@ -81,7 +86,7 @@ export interface CondicaoAtiva {
 export const CASAS_PADRAO: CasasTalento = {
   nivel: 1, quando: "propria", alcance: "curto", alvoTipo: "si", alvoNumero: 1,
   atributo: "sem-teste", danoFaces: 0, condicao: "sem",
-  condicaoNome: "", gravidade: "leve", duracao: "instantanea", efeito: "nenhum", ajustePm: 0, sustentacaoPm: 0,
+  condicaoNome: "", gravidade: "leve", duracao: "instantanea", efeito: "nenhum", bloqueiosGratuitos: 0, ajustePm: 0, sustentacaoPm: 0,
   segundaParte: "nenhuma", segundaParteTexto: "",
 };
 
@@ -134,6 +139,7 @@ export function normalizarCasas(bruto: unknown): CasasTalento | null {
     condicaoNome: typeof c.condicaoNome === "string"
       ? c.condicaoNome.slice(0, 200) : "",
     gravidade, duracao, efeito,
+    bloqueiosGratuitos: inteiro(c.bloqueiosGratuitos, 0, 0, 2),
     ajustePm: inteiro(c.ajustePm, 0, -5, 5),
     sustentacaoPm: inteiro(c.sustentacaoPm, 0, 0, 5),
     segundaParte,
@@ -165,7 +171,7 @@ const PRECO_ALCANCE: Record<AlcanceTalento, number> =
 
 export interface ContaTalento {
   dano: number; condicao: number; alcance: number; alvos: number;
-  efeito: number; segundaParte: number; ajuste: number;
+  efeito: number; bloqueios: number; segundaParte: number; ajuste: number;
   custo: number; teto: number; dentroDoTeto: boolean;
 }
 
@@ -180,6 +186,9 @@ export function contaCasas(casas: CasasTalento): ContaTalento {
   const alcance = emSi ? 0 : PRECO_ALCANCE[casas.alcance];
   const alvos = emSi ? 0 : Math.max(0, casas.alvoNumero - 1);
   const efeito = casas.efeito === "nenhum" ? 0 : 1;
+  // Bloqueio gratuito fornecido (v1.10): 1 PM na construção
+  // por bloqueio; subir de categoria (1 -> 2), +1 PM.
+  const bloqueios = inteiro(casas.bloqueiosGratuitos, 0, 0, 2);
   // Segunda parte (Cap. 3): secundária conta como efeito no
   // preço — do terceiro efeito em diante, +2 PM; condicional
   // custa +1 PM; atenuante/risco não desconta (0).
@@ -190,10 +199,10 @@ export function contaCasas(casas: CasasTalento): ContaTalento {
     : casas.segundaParte === "condicional" ? 1 : 0;
   const ajuste = inteiro(casas.ajustePm, 0, -5, 5);
   const custoBase = Math.max(0,
-    dano + condicao + alcance + alvos + efeito + segundaParte);
+    dano + condicao + alcance + alvos + efeito + bloqueios + segundaParte);
   const custo = Math.max(0, custoBase + ajuste);
   const teto = tetoDoNivel(casas.nivel);
-  return { dano, condicao, alcance, alvos, efeito, segundaParte, ajuste,
+  return { dano, condicao, alcance, alvos, efeito, bloqueios, segundaParte, ajuste,
     custo, teto,
     // Ajuste PM é a única exceção ao teto (Mestre): a conta
     // sem o ajuste positivo precisa caber; o excesso dele passa.
@@ -251,7 +260,10 @@ export function fraseCasas(nome: string, casas: CasasTalento): string {
   const principal = cabeca + quem + (efeitos.length
     ? semTeste ? `: ${efeitos.join(" e ")}`
       : `; se falhar, ${efeitos.join(" e ")}`
-    : semTeste ? ": nenhum efeito" : "; se falhar, nenhum efeito");
+    : semTeste ? ": nenhum efeito" : "; se falhar, nenhum efeito")
+    + (casas.bloqueiosGratuitos > 0
+      ? `; fornece ${casas.bloqueiosGratuitos} bloqueio(s) gratuito(s) por turno`
+      : "");
   if (casas.segundaParte === "nenhuma") return principal + ".";
   const texto = casas.segundaParteTexto.trim();
   const rotulo = casas.segundaParte === "secundaria"

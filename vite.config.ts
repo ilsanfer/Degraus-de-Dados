@@ -16,6 +16,8 @@ export default defineConfig({
         rolagem: resolve(__dirname, "rolagem.html"),
         balao: resolve(__dirname, "balao.html"),
         bandeiras: resolve(__dirname, "bandeiras.html"),
+        macros: resolve(__dirname, "macros.html"),
+        condicoes: resolve(__dirname, "condicoes.html"),
       },
     },
   },

@@ -3,6 +3,10 @@ import {
   normalizarCasas, normalizarCondicoes,
   type CasasTalento, type CondicaoAtiva,
 } from "./talentos";
+import {
+  normalizarRestantesBloqueios, type RestantesBloqueios,
+} from "./defesa";
+export type { RestantesBloqueios } from "./defesa";
 export type { CasasTalento, CondicaoAtiva } from "./talentos";
 
 /**
@@ -24,7 +28,7 @@ export type Atributos = Record<Atributo, number>;
 
 export interface Talento {
   id: string; nome: string; texto: string;
-  /** Casas do construtor (v0.15.0); ausente = legado (chips). */
+  /** Casas do construtor (v0.15.0); ausente = sem macro. */
   casas?: CasasTalento;
 }
 /** Macro de item (Mestre): ataque, dano e bloqueio. */
@@ -53,7 +57,8 @@ export function normalizarMacroItem(bruto: unknown): MacroItem | undefined {
     bloqueiosGratuitos: inteiro(m.bloqueiosGratuitos, 0, 0, 2),
   };
   return macro.ataque !== "sem" || macro.danoFaces
-    || macro.bloqueioFaces ? macro : undefined;
+    || macro.bloqueioFaces || macro.bloqueiosGratuitos
+    ? macro : undefined;
 }
 export interface Nota { id: string; titulo: string; texto: string }
 /** Caixa de RP abaixo de cada característica (exceto dono). */
@@ -92,6 +97,11 @@ export interface Ficha {
   vantagem: boolean;
   /** Condições aplicadas por talentos (v0.15.0). */
   condicoes: CondicaoAtiva[];
+  /** Bloqueios gratuitos restantes neste ciclo (v1.10):
+   *  item (escudo) e talento separados para o selo; renova no
+   *  início do turno do defensor. null = cheio (capacidade
+   *  derivada de itens/talentos, ver src/defesa.ts). */
+  bloqueiosRestantes: RestantesBloqueios | null;
   /** Desvantagem marcada: falha crítica do macro (0.0.19). */
   desvantagem: boolean;
   talentos: Talento[];
@@ -219,6 +229,9 @@ export function compactarFicha(f: Ficha): Record<string, unknown> {
   if (f.exaustao) saida.exaustao = f.exaustao;
   if (f.vantagem) saida.vantagem = true;
   if (f.condicoes?.length) saida.condicoes = f.condicoes;
+  if (f.bloqueiosRestantes) {
+    saida.bloqueiosRestantes = f.bloqueiosRestantes;
+  }
   if (f.desvantagem) saida.desvantagem = true;
   if (f.talentos.length) {
     saida.talentos = f.talentos.map((t) => ({
@@ -348,6 +361,8 @@ export function normalizarFicha(bruto: unknown): Ficha | null {
     vantagem: f.vantagem === true && f.desvantagem !== true,
     condicoes: normalizarCondicoes(
       (f as { condicoes?: unknown }).condicoes),
+    bloqueiosRestantes: normalizarRestantesBloqueios(
+      (f as { bloqueiosRestantes?: unknown }).bloqueiosRestantes),
     desvantagem: f.desvantagem === true,
     talentos: Array.isArray(f.talentos)
       ? f.talentos.slice(0, MAX_TALENTOS).map((t) => ({
@@ -534,6 +549,7 @@ export function fichaDaCriacao(e: EscolhasCriacao): Ficha {
     vantagem: false,
     desvantagem: false,
     condicoes: [],
+    bloqueiosRestantes: null,
     talentos: Array.from(
       { length: talentosNoNivel(e.tipo, e.categoria, e.nivel) },
       () => ({ id: novoId("talento"), nome: "", texto: "" })),

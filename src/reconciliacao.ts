@@ -8,6 +8,13 @@ export const PAPEIS_INDICADOR = new Set([
   "morte-filtro",
   "iniciativa-chevron",
   "iniciativa-chevron-halo",
+  // Selos de condições (mockup v9): fundo/anel liso, glifo,
+  // cápsula do mini-selo e número. Papéis repetidos por selo;
+  // a reconciliação local casa pela ordem (saída reorganiza).
+  "condicao-selo",
+  "condicao-glifo",
+  "condicao-numero-fundo",
+  "condicao-numero",
 ]);
 
 export interface MarcaIndicador {
@@ -83,7 +90,8 @@ export function criarCombinadorImpressao(): {
  *   id, camada, nome, visível, escala, rotação, retrato, recursos
  *   (números + dono) e os campos pequenos da ficha que aparecem
  *   fora dela (identidade, tipo/categoria, N/XP, identidade
- *   ancestralidade/origem/profissão, atributos, exaustão).
+ *   ancestralidade/origem/profissão, atributos, exaustão,
+ *   condições/vantagem/desvantagem dos selos).
  *   POSIÇÃO fica fora de propósito: mover/arrastar token não muda
  *   desenho nenhum (anexo acompanha; pílulas do editor são
  *   reancoradas por checagem própria no fundo) e era o que fazia
@@ -159,7 +167,22 @@ function parteImpressaoItem(
          ficha.ancestralidade ?? "", ficha.origem ?? "",
          ficha.profissao ?? "", atributos.FOR ?? "", atributos.DES ?? "",
          atributos.INT ?? "", atributos.VON ?? "",
-         ficha.exaustao ?? ""].join(",")
+         ficha.exaustao ?? "",
+         // Selos de condições (mockup v9): condição aplicada/
+         // removida, nível e vantagem/desvantagem redesenham os
+         // selos locais — sem isto a mudança não reconciliava.
+         // Só nome+gravidade na ordem de aplicação (a posição
+         // do selo deriva dela); o resto da condição (fonte,
+         // duração, autor) não desenha nada.
+         ficha.vantagem ? "vantagem" : "",
+         ficha.desvantagem ? "desvantagem" : "",
+         ...(Array.isArray(ficha.condicoes)
+           ? ficha.condicoes.slice(0, 30).map((c) => {
+             const condicao = (c ?? {}) as Record<string, unknown>;
+             return `${condicao.nome ?? ""}:${condicao.gravidade ?? ""}`;
+           })
+           : []),
+        ].join(",")
       : "",
     // Ficha aberta no painel: só ela entra inteira, para edição
     // de texto de outro cliente aparecer sem serializar todas.

@@ -18,8 +18,13 @@ import { normalizar, type Recursos } from "./recursos";
  * salvou, decisão do Mestre) + modelo do token (imagem só pelo
  * endereço, grade, escala, rotação). Invocar cria cópia
  * independente: id de ficha e ids internos novos, nome numerado
- * se já houver igual na cena, Ameaça invisível por padrão e sem
- * dono; jogador só vê/invoca as próprias fichas de Jogador.
+ * se já houver igual na cena, Ameaça invisível por padrão e com
+ * o DONO SALVO (inclusive Ameaça atribuída a jogador; trocar o
+ * dono é nos Bastidores, pelo mestre). Jogador vê/invoca as
+ * próprias (qualquer tipo) e as de Jogador sem dono.
+ * Token de Jogador com dono atualiza a biblioteca local quando
+ * o dono sai da mesa ou a cena muda (ver fundo.ts): a ficha
+ * como está no token substitui a entrada correspondente.
  */
 
 export interface ImagemModelo {
@@ -81,9 +86,9 @@ export function normalizarEntrada(bruto: unknown): EntradaBiblioteca | null {
   if (!ficha) return null;
   const preparada = prepararFichaParaGravar(ficha);
   if (!preparada) return null;
+  // Dono salvo vale para qualquer tipo, inclusive Ameaça
+  // atribuída a jogador pelo mestre (Bastidores).
   const recursos = normalizar(e.recursos);
-  // Ameaça nunca tem dono jogador (mesma trava da ficha em cena).
-  if (preparada.ficha.tipo === "ameaca") recursos.donoId = null;
   return {
     id: typeof e.id === "string" && e.id ? e.id.slice(0, 200) : novoId("biblioteca"),
     nome: (typeof e.nome === "string" ? e.nome : "").trim().slice(0, 200)
@@ -114,6 +119,106 @@ export function normalizarBiblioteca(bruto: unknown): EntradaBiblioteca[] {
   return entradas;
 }
 
+/**
+ * Recusada identificada (pesquisa de importação): posição no
+ * arquivo, nome/id quando existem e motivo curto — a conta da
+ * importação fecha e nada some em silêncio. `posicao` null =
+ * o arquivo inteiro foi recusado.
+ */
+export interface RecusadaBiblioteca {
+  posicao: number | null;
+  nome: string;
+  id: string;
+  motivo: string;
+}
+
+export interface LeituraArquivoBiblioteca {
+  entradas: EntradaBiblioteca[];
+  /** Posição de cada entrada válida no arquivo (1-based),
+   *  alinhada com `entradas` — recusada por permissão/limite
+   *  mantém a posição real no arquivo. */
+  posicoes: number[];
+  recusadas: RecusadaBiblioteca[];
+  /** Total de registros no arquivo (0 se nem deu para ler). */
+  total: number;
+  /** Motivo quando o arquivo inteiro não entrou. */
+  erroArquivo: string | null;
+}
+
+const textoCurto = (v: unknown) =>
+  typeof v === "string" ? v.trim().slice(0, 200) : "";
+
+function motivoEntradaInvalida(bruto: unknown): string {
+  if (!bruto || typeof bruto !== "object") {
+    return "registro não é uma ficha";
+  }
+  const e = bruto as Partial<EntradaBiblioteca>;
+  if (!e.ficha || typeof e.ficha !== "object") {
+    return "ficha ausente";
+  }
+  if (!normalizarFicha(e.ficha)) return "ficha inválida";
+  return "ficha grande demais para guardar";
+}
+
+/**
+ * Leitura detalhada do arquivo importado: válidas entram,
+ * inválidas voltam identificadas e o excedente do limite de
+ * 1.000 por arquivo conta como recusada — nunca "0 novas"
+ * sem dizer se o arquivo estava vazio, corrompido ou inválido.
+ */
+export function lerArquivoBibliotecaDetalhado(
+  textoArquivo: string,
+): LeituraArquivoBiblioteca {
+  let bruto: unknown;
+  try { bruto = JSON.parse(textoArquivo); } catch {
+    return { entradas: [], posicoes: [], total: 0,
+      erroArquivo: "arquivo não é JSON válido",
+      recusadas: [{ posicao: null, nome: "", id: "",
+        motivo: "arquivo não é JSON válido" }] };
+  }
+  if (bruto && typeof bruto === "object" && !Array.isArray(bruto)) {
+    const formato = (bruto as { formato?: unknown }).formato;
+    if (formato !== undefined && formato !== FORMATO_BIBLIOTECA) {
+      return { entradas: [], posicoes: [], total: 0,
+        erroArquivo: "formato de outro sistema",
+        recusadas: [{ posicao: null, nome: "", id: "",
+          motivo: "formato de outro sistema" }] };
+    }
+  }
+  const lista = Array.isArray(bruto)
+    ? bruto
+    : bruto && typeof bruto === "object"
+      && Array.isArray((bruto as { entradas?: unknown }).entradas)
+      ? (bruto as { entradas: unknown[] }).entradas : null;
+  if (!lista) {
+    return { entradas: [], posicoes: [], total: 0,
+      erroArquivo: "arquivo sem lista de fichas",
+      recusadas: [{ posicao: null, nome: "", id: "",
+        motivo: "arquivo sem lista de fichas" }] };
+  }
+  const entradas: EntradaBiblioteca[] = [];
+  const posicoes: number[] = [];
+  const recusadas: RecusadaBiblioteca[] = [];
+  lista.forEach((item, indice) => {
+    const identificacao = {
+      posicao: indice + 1,
+      nome: textoCurto((item as { nome?: unknown })?.nome),
+      id: textoCurto((item as { id?: unknown })?.id),
+    };
+    if (indice >= MAX_ENTRADAS_BIBLIOTECA) {
+      recusadas.push({ ...identificacao,
+        motivo: `acima do limite de ${MAX_ENTRADAS_BIBLIOTECA} fichas por arquivo` });
+      return;
+    }
+    const entrada = normalizarEntrada(item);
+    if (entrada) { entradas.push(entrada); posicoes.push(indice + 1); }
+    else recusadas.push({ ...identificacao,
+      motivo: motivoEntradaInvalida(item) });
+  });
+  return { entradas, posicoes, recusadas, total: lista.length,
+    erroArquivo: null };
+}
+
 /** Arquivo exportável: ficha compactada, recursos como salvos. */
 export function serializarBiblioteca(
   entradas: EntradaBiblioteca[], exportadoEm = new Date().toISOString(),
@@ -132,13 +237,7 @@ export function serializarBiblioteca(
 }
 
 export function lerArquivoBiblioteca(textoArquivo: string): EntradaBiblioteca[] {
-  let bruto: unknown;
-  try { bruto = JSON.parse(textoArquivo); } catch { return []; }
-  if (bruto && typeof bruto === "object" && !Array.isArray(bruto)) {
-    const formato = (bruto as { formato?: unknown }).formato;
-    if (formato !== undefined && formato !== FORMATO_BIBLIOTECA) return [];
-  }
-  return normalizarBiblioteca(bruto);
+  return lerArquivoBibliotecaDetalhado(textoArquivo).entradas;
 }
 
 const assinaturaEntrada = (e: EntradaBiblioteca) => {
@@ -156,38 +255,50 @@ const assinaturaEntrada = (e: EntradaBiblioteca) => {
  */
 export function mesclarBiblioteca(
   atuais: EntradaBiblioteca[], novas: EntradaBiblioteca[],
-): { entradas: EntradaBiblioteca[]; adicionadas: number; repetidas: number } {
+): { entradas: EntradaBiblioteca[]; adicionadas: number;
+     repetidas: number; descartadasPorLimite: RecusadaBiblioteca[] } {
   const entradas = [...atuais];
   const assinaturas = new Set(entradas.map(assinaturaEntrada));
   const ids = new Set(entradas.map((e) => e.id));
   let adicionadas = 0;
   let repetidas = 0;
-  for (const nova of novas) {
-    if (entradas.length >= MAX_ENTRADAS_BIBLIOTECA) break;
+  const descartadasPorLimite: RecusadaBiblioteca[] = [];
+  novas.forEach((nova, indice) => {
     const assinatura = assinaturaEntrada(nova);
-    if (assinaturas.has(assinatura)) { repetidas += 1; continue; }
+    if (assinaturas.has(assinatura)) { repetidas += 1; return; }
+    // Biblioteca cheia não descarta em silêncio: cada ficha
+    // que não coube volta identificada para o resumo.
+    if (entradas.length >= MAX_ENTRADAS_BIBLIOTECA) {
+      descartadasPorLimite.push({
+        posicao: indice + 1, nome: nova.nome, id: nova.id,
+        motivo: `biblioteca cheia (${MAX_ENTRADAS_BIBLIOTECA} fichas): apague alguma antes`,
+      });
+      return;
+    }
     const entrada = ids.has(nova.id)
       ? { ...nova, id: novoId("biblioteca") } : nova;
     entradas.push(entrada);
     ids.add(entrada.id);
     assinaturas.add(assinatura);
     adicionadas += 1;
-  }
-  return { entradas, adicionadas, repetidas };
+  });
+  return { entradas, adicionadas, repetidas, descartadasPorLimite };
 }
 
 export type FiltroBiblioteca = "tudo" | "jogadores" | "ameacas" | "chefes";
 
-/** Permissão: mestre tudo; jogador só as próprias de Jogador
- *  (dono ele ou sem dono definido — importada dele). */
+/** Permissão: mestre tudo; jogador as próprias (dono ele,
+ *  qualquer tipo — Ameaça atribuída não some mais para ele) e
+ *  as de Jogador sem dono (importada dele; invocar mantém sem
+ *  dono até o mestre atribuir nos Bastidores). */
 export function podeVerEntrada(
   entrada: EntradaBiblioteca,
   quem: { id: string; papel: "GM" | "PLAYER" },
 ): boolean {
   if (quem.papel === "GM") return true;
+  if (entrada.recursos.donoId === quem.id) return true;
   return entrada.ficha.tipo === "jogador"
-    && (entrada.recursos.donoId === null
-      || entrada.recursos.donoId === quem.id);
+    && entrada.recursos.donoId === null;
 }
 
 export function filtrarBiblioteca(
@@ -222,12 +333,35 @@ export function salvarEntrada(
   nova: EntradaBiblioteca,
   substituirId?: string,
 ): EntradaBiblioteca[] {
+  return tentarSalvarEntrada(entradas, nova, substituirId).entradas;
+}
+
+/**
+ * Salvar avisando o limite (Mestre): biblioteca cheia NÃO
+ * salva ficha nova nem finge sucesso — quem chama avisa que
+ * precisa apagar alguma antes. Substituir guardada sempre
+ * cabe (não cresce a lista).
+ */
+export function tentarSalvarEntrada(
+  entradas: EntradaBiblioteca[],
+  nova: EntradaBiblioteca,
+  substituirId?: string,
+): { entradas: EntradaBiblioteca[]; salvou: boolean;
+     motivo: "limite" | "nao-encontrada" | null } {
   if (substituirId) {
-    return entradas.map((e) => e.id === substituirId
-      ? { ...nova, id: substituirId } : e);
+    if (!entradas.some((e) => e.id === substituirId)) {
+      return { entradas, salvou: false, motivo: "nao-encontrada" };
+    }
+    return {
+      entradas: entradas.map((e) => e.id === substituirId
+        ? { ...nova, id: substituirId } : e),
+      salvou: true, motivo: null,
+    };
   }
-  if (entradas.length >= MAX_ENTRADAS_BIBLIOTECA) return entradas;
-  return [...entradas, nova];
+  if (entradas.length >= MAX_ENTRADAS_BIBLIOTECA) {
+    return { entradas, salvou: false, motivo: "limite" };
+  }
+  return { entradas: [...entradas, nova], salvou: true, motivo: null };
 }
 
 export interface Invocacao {
@@ -240,8 +374,9 @@ export interface Invocacao {
 /**
  * Preparar a invocação: aparece COMO SALVOU (recursos atuais
  * guardados, não cheios), cópia independente (ids novos), nome
- * numerado se já houver igual na cena, Ameaça invisível e sem
- * dono; jogador invocando vira o dono do próprio token.
+ * numerado se já houver igual na cena, Ameaça invisível e com
+ * o DONO SALVO na entrada — quem invoca não vira dono nem
+ * perde a atribuição; mudar o dono é nos Bastidores (mestre).
  */
 export function prepararInvocacao(
   entrada: EntradaBiblioteca,
@@ -275,11 +410,58 @@ export function prepararInvocacao(
     },
     recursos: normalizar({
       ...entrada.recursos,
-      donoId: ameaca ? null
-        : quem.papel === "PLAYER" ? quem.id
-        : entrada.recursos.donoId,
+      donoId: entrada.recursos.donoId,
     }),
   };
+}
+
+const nomeBaseBiblioteca = (nome: string) =>
+  nome.trim().toLowerCase().replace(/\s+\d+$/, "");
+
+/**
+ * Token de Jogador atualiza a biblioteca (dono saiu da mesa ou
+ * cena mudou): cada retrato do token (ficha+recursos como
+ * estão) substitui a entrada correspondente — mesmo id de
+ * ficha/token, ou mesmo nome-base + dono (invocada numerada) —
+ * mantendo o id da entrada; sem correspondente, entra como
+ * nova (a ficha do jogador não se perde). Só Jogador COM dono:
+ * sem dono não há de quem guardar, Ameaça não se guarda sozinha.
+ */
+export function atualizarBibliotecaComTokensJogador(
+  entradas: EntradaBiblioteca[],
+  retratos: EntradaBiblioteca[],
+): { entradas: EntradaBiblioteca[]; atualizadas: number;
+     adicionadas: number; descartadasPorLimite: number } {
+  let resultado = [...entradas];
+  let atualizadas = 0;
+  let adicionadas = 0;
+  let descartadasPorLimite = 0;
+  for (const retrato of retratos) {
+    if (retrato.ficha.tipo !== "jogador"
+        || !retrato.recursos.donoId) continue;
+    const indice = resultado.findIndex((e) =>
+      e.ficha.tipo === "jogador"
+      && e.recursos.donoId === retrato.recursos.donoId
+      && ((retrato.ficha.id && e.ficha.id === retrato.ficha.id)
+        || (retrato.ficha.tokenId
+          && e.ficha.tokenId === retrato.ficha.tokenId)
+        || nomeBaseBiblioteca(e.nome)
+          === nomeBaseBiblioteca(retrato.nome)));
+    if (indice >= 0) {
+      resultado = resultado.map((e, i) => i === indice
+        ? { ...retrato, id: e.id } : e);
+      atualizadas += 1;
+    } else if (resultado.length < MAX_ENTRADAS_BIBLIOTECA) {
+      resultado = [...resultado, retrato];
+      adicionadas += 1;
+    } else {
+      // Cheia: o retrato novo não entra, mas quem chama sabe
+      // e avisa — nada some em silêncio.
+      descartadasPorLimite += 1;
+    }
+  }
+  return { entradas: resultado, atualizadas, adicionadas,
+    descartadasPorLimite };
 }
 
 /**
@@ -352,4 +534,75 @@ export function gravarBibliotecaLocal(
       CHAVE_BIBLIOTECA_LOCAL, serializarBiblioteca(entradas));
     return true;
   } catch { return false; }
+}
+
+/**
+ * Resumo persistente da última importação/carregamento
+ * (pesquisa): notificação passageira sozinha é fraca — o
+ * resumo fica na subguia Biblioteca, com "ver recusadas"
+ * identificadas, até o Mestre dispensar. Guardado no
+ * aparelho junto da biblioteca; lista de recusadas com teto
+ * para não pesar (o total continua na conta das linhas).
+ */
+export interface RecusadaIdentificada extends RecusadaBiblioteca {
+  origem: string;
+}
+export interface ResumoImportacaoBiblioteca {
+  linhas: string[];
+  recusadas: RecusadaIdentificada[];
+  totalRecusadas: number;
+}
+export const CHAVE_RESUMO_IMPORTACAO =
+  "com.degraus-de-dados.recursos/biblioteca-resumo-importacao-v1";
+export const MAX_RECUSADAS_RESUMO = 200;
+
+export function normalizarResumoImportacao(
+  bruto: unknown,
+): ResumoImportacaoBiblioteca | null {
+  if (!bruto || typeof bruto !== "object") return null;
+  const r = bruto as Partial<ResumoImportacaoBiblioteca>;
+  if (!Array.isArray(r.linhas) || !r.linhas.length) return null;
+  const recusadas = (Array.isArray(r.recusadas) ? r.recusadas : [])
+    .filter((x): x is RecusadaIdentificada =>
+      !!x && typeof x === "object"
+      && typeof (x as RecusadaIdentificada).motivo === "string")
+    .slice(0, MAX_RECUSADAS_RESUMO)
+    .map((x) => ({
+      posicao: typeof x.posicao === "number" ? x.posicao : null,
+      nome: textoCurto(x.nome), id: textoCurto(x.id),
+      motivo: x.motivo.slice(0, 300),
+      origem: textoCurto(x.origem) || "importação",
+    }));
+  return {
+    linhas: r.linhas.filter((l): l is string => typeof l === "string")
+      .slice(0, 50).map((l) => l.slice(0, 400)),
+    recusadas,
+    totalRecusadas: Math.max(recusadas.length,
+      Math.round(Number(r.totalRecusadas)) || 0),
+  };
+}
+
+export function lerResumoImportacao(
+  armazenamento: ArmazenamentoBiblioteca | null | undefined,
+): ResumoImportacaoBiblioteca | null {
+  if (!armazenamento) return null;
+  try {
+    const textoLocal = armazenamento.getItem(CHAVE_RESUMO_IMPORTACAO);
+    return textoLocal
+      ? normalizarResumoImportacao(JSON.parse(textoLocal)) : null;
+  } catch { return null; }
+}
+
+export function gravarResumoImportacao(
+  armazenamento: ArmazenamentoBiblioteca | null | undefined,
+  resumo: ResumoImportacaoBiblioteca | null,
+): void {
+  if (!armazenamento) return;
+  try {
+    armazenamento.setItem(CHAVE_RESUMO_IMPORTACAO,
+      resumo ? JSON.stringify({
+        ...resumo,
+        recusadas: resumo.recusadas.slice(0, MAX_RECUSADAS_RESUMO),
+      }) : "");
+  } catch { /* resumo é aviso: falhar aqui não perde ficha */ }
 }

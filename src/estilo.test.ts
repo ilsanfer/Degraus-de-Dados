@@ -140,10 +140,20 @@ describe("guias Ficha | Bastidores | Dados (iniciativa nas bandeiras)", () => {
     expect(fundo).toContain("OBR.action.setWidth(");
     expect(css).toContain(".guia-conteudo[hidden] { display:none; }");
   });
-  it("sem menu de contexto do token (v0.13.9); token na ficha só imagem", () => {
-    // Mestre removeu as opções obsoletas: iniciativa/Passar/opções
-    // na roda, ficha no painel, recursos nas barrinhas.
-    expect(fundo).not.toContain("contextMenu");
+  it("menu nativo do token só com Condições expansível; ficha só imagem", () => {
+    // Opções obsoletas fora (iniciativa na roda, ficha no painel,
+    // recursos nas barrinhas); volta só Condições, embed expansível.
+    expect(fundo).toContain("OBR.contextMenu.create({");
+    expect(fundo).toContain('label: "Condições"');
+    expect(fundo).toContain("condicoes.html?v=${VERSAO}");
+    expect(fundo).toContain("ALTURA_MENU_CONDICOES");
+    const menu = readFileSync(
+      new URL("./condicoes-menu.ts", import.meta.url), "utf8");
+    for (const trecho of ["data-expandir", "CATALOGO_CONDICOES",
+      "aplicarCondicaoManual", "removerCondicao",
+      "podeAcessarFicha", "data-vantagem", "data-desvantagem"]) {
+      expect(menu).toContain(trecho);
+    }
     for (const rotulo of ["Adicionar à iniciativa", "Abrir ficha",
       "Opções do plugin", "Recursos (PV/PM/PA/PR)"]) {
       expect(fundo).not.toContain(rotulo);
@@ -616,9 +626,11 @@ describe("0.0.10: log afastado, sem botão Teste, teste consome PA", () => {
     expect(fundo).toContain("com ${selecao.talentoNome");
     // Janela de macro fecha a ficha automaticamente.
     expect(fundo).toContain("Janela de macro no canto esquerdo fecha a ficha");
-    // Tamanho padronizado em balão/barra/sustentação, sem rolagem.
-    expect(fundo).toContain("width: LARGURA_BALAO, height: ALTURA_BALAO");
-    expect(fundo).not.toContain("height: modo === \"alvos\" ? 150");
+    // Janela inferior aumenta com o conteúdo (talento longo não
+    // trunca); rolagem interna só acima do teto da tela.
+    expect(fundo).toContain("alturaJanelaMacroInferior({");
+    expect(fundo).not.toContain("height: ALTURA_BALAO");
+    expect(cssMesa).toContain("overflow-y: auto");
     expect(cssMesa).toContain("height: 100vh; overflow: hidden");
     // Alvo clicado não permanece selecionado.
     expect(fundo).toContain("OBR.player.deselect(selecao)");
@@ -757,7 +769,7 @@ describe("0.0.16: token oculto e chevron com halo", () => {
     expect(bandeiras).toContain('aria-label="Oculto para os jogadores"');
     expect(bandeiras).toContain('<line x1="2" x2="22" y1="2" y2="22"/>');
     expect(bandeiras).not.toContain("👁‍🗨");
-    expect(cssBandeiras).toMatch(/\.bandeira \.oculto svg \{ width:calc\(var\(--bw\) \* \.26\);/);
+    expect(cssBandeiras).toMatch(/\.bandeira \.oculto svg \{ width:max\(10px, calc\(var\(--bw\) \* \.26\)\);/);
   });
   it("indicadores de oculto só no cliente do mestre", () => {
     // Local por cliente: jogador nem cria arco/chevron/halo de
@@ -771,14 +783,14 @@ describe("0.0.18: macros completos", () => {
   const painel = readFileSync(new URL("./painel.ts", import.meta.url), "utf8");
   const fundo = readFileSync(new URL("./fundo.ts", import.meta.url), "utf8");
   const balao = readFileSync(new URL("./balao.ts", import.meta.url), "utf8");
-  it("chips legados clicáveis, sem botão + Macro antigo (v0.15.1)", () => {
+  it("chips legados removidos por completo; macro só por casas", () => {
+    expect(painel).toContain("data-casas-abrir");
     for (const trecho of ["data-macro-executar", "segmentosTalento",
-      "data-casas-abrir"]) {
-      expect(painel).toContain(trecho);
-    }
-    for (const trecho of ["data-macro-menu", "data-macro-inserir",
-      "+ Macro"]) {
+      "macrosDoTexto", "macro-chip", "data-macro-menu",
+      "data-macro-inserir", "+ Macro"]) {
       expect(painel).not.toContain(trecho);
+      expect(fundo).not.toContain(trecho);
+      expect(balao).not.toContain(trecho);
     }
     // Pronto clicável dentro do teto mesmo sem casas salvas, e
     // Colapsar sempre disponível (bugs da captura, v0.15.2).
@@ -795,22 +807,24 @@ describe("0.0.18: macros completos", () => {
     expect(bloco.match(/redesenharFichaForcado\(true\)/g)).toHaveLength(2);
     expect(bloco).not.toContain("redesenharFichaForcado();");
   });
-  it("balão persiste até o × com chips clicáveis", () => {
+  it("balão persiste até o ×, texto puro sem chips", () => {
     expect(balao).toContain("data-fechar");
-    expect(balao).toContain("macro-executar");
+    expect(balao).not.toContain("macro-executar");
     expect(balao).toContain("balao-fechar");
+    expect(balao).toContain("const corpo = escapar(texto);");
   });
   it("teste pergunta alvo clicando nos tokens, um de cada vez", () => {
     expect(fundo).toContain("selecionandoAlvos");
     expect(fundo).toContain("proximoAlvoMacro");
     expect(balao).toContain("macro-alvos-resolver");
   });
-  it("dano ligado e crítico pergunta vantagem/maximizar", () => {
-    expect(fundo).toContain("danosLigadosAoTeste");
+  it("dano ligado e crítico do autor pergunta maximizar/desvantagem", () => {
     expect(fundo).toContain("rolarDanoLigadoMacro");
-    expect(fundo).toContain('vantagem: estado === "vantagem"');
-    expect(balao).toContain("⭐ Vantagem");
+    expect(fundo).toContain("criticoDoAutor");
+    expect(balao).toContain("🔻 Desvantagem no alvo");
     expect(balao).toContain("💥 Maximizar dano");
+    expect(balao).not.toContain('data-escolha="vantagem"');
+    expect(balao).not.toContain('data-escolha="cancelar"');
   });
 });
 
@@ -818,10 +832,11 @@ describe("0.0.19: crítico e dano aplicado", () => {
   const fundo = readFileSync(new URL("./fundo.ts", import.meta.url), "utf8");
   const balao = readFileSync(new URL("./balao.ts", import.meta.url), "utf8");
   const painel = readFileSync(new URL("./painel.ts", import.meta.url), "utf8");
-  it("falha crítica pergunta desvantagem, sucesso vantagem", () => {
+  it("crítico do autor: maximizar ou desvantagem no alvo", () => {
     expect(balao).toContain('data-escolha="desvantagem"');
-    expect(balao).toContain("🔻 Desvantagem");
-    expect(fundo).toContain("estadoDoCritico(grau)");
+    expect(balao).toContain("🔻 Desvantagem no alvo");
+    expect(fundo).toContain("criticoDoAutor({");
+    expect(fundo).toContain("desvantagem: true");
     expect(painel).toContain("chip-desvantagem");
   });
   it("dano ligado aplica no PV do alvo que falhou", () => {
@@ -839,7 +854,7 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
     expect(fundo).toContain(
       'anchorOrigin: { horizontal: "CENTER", vertical: "TOP" }');
     expect(cssBandeiras).toMatch(
-      /\.bandeiras-barra \{ --bw:54px; --bh:92px;/);
+      /\.bandeiras-barra \{ --bw:27px; --bh:46px;/);
     expect(cssBandeiras).toContain("width:var(--bw)");
     expect(cssBandeiras).toContain("height:var(--bh)");
     expect(cssBandeiras).toContain(
@@ -852,7 +867,7 @@ describe("0.0.20: roda de bandeiras desconectada do menu", () => {
     expect(cssBandeiras).toMatch(
       /\.bandeira\.agindo \{ transform:translateY\(6px\);/);
     expect(cssBandeiras).toMatch(
-      /\.bandeira\.agindo \{[^}]*border-top-color:#ffd95e;/);
+      /\.bandeira\.agindo::before \{ border-top-color:#ffd95e;/);
     expect(cssBandeiras).toMatch(/\.bandeira\.ja-agiu \{ opacity:\.38; \}/);
     // Sem intermitência, luz, sombra projetada nem timer de animação.
     expect(cssBandeiras).not.toContain("animation");
@@ -969,8 +984,9 @@ describe("v0.13.1: revisão — vazamentos, reentrância, robustez", () => {
     expect(fundo).toContain("resolvendoCritico");
     expect(fundo).toContain("POPOVER_MACRO_ALVOS");
     expect(fundo).toContain("POPOVER_MACRO_CRITICO");
-    expect(balao).toContain('data-escolha="cancelar"');
-    expect(fundo).toContain('escolha === "cancelar"');
+    expect(balao).toContain('data-escolha="maximizar"');
+    expect(balao).toContain('data-escolha="desvantagem"');
+    expect(balao).not.toContain('data-escolha="cancelar"');
   });
   it("reset de cena e listeners primeiro (P0 8/10)", () => {
     expect(fundo).toContain("function resetarEstadoCena()");
@@ -1038,6 +1054,15 @@ describe("v0.13.8: PAr vira PR; dono nos Bastidores", () => {
 
   it("mestre atribui dono nos Bastidores, em tudo (v0.14.1)", () => {
     expect(painel).toContain("data-bastidor-dono=");
+    // Condições sem macro nos Bastidores > Tokens: editor por
+    // token com catálogo/personalizada, aplicar e remover.
+    for (const trecho of [
+      "data-bastidor-condicoes=", "data-bastidor-cond-escolha",
+      "data-bastidor-cond-aplicar=", "data-bastidor-cond-remover=",
+      "data-bastidor-vantagem=", "data-bastidor-desvantagem=",
+      "aplicarCondicaoManual",
+    ]) expect(painel).toContain(trecho);
+    expect(css).toContain(".bastidor-condicoes");
     expect(painel).toContain('quem.papel !== "GM" ? ""');
     expect(painel).not.toContain("bastidor-dono-fixo");
     expect(painel).not.toContain("dono: mestre</span>");
@@ -1078,7 +1103,9 @@ describe("v0.14.2: painel fecha clicando fora; roda vazia sem mensagem", () => {
   it("painel nativo da ação fecha clicando fora; resto mantém", () => {
     // v0.16.3: sem popover duplicado nem sinal de vida.
     expect(fundo).not.toContain("disableClickAway: false");
-    expect(fundo.match(/disableClickAway: true/g)).toHaveLength(6);
+    // 7 com as macros flutuantes v4 (popover próprio, quem
+    // fecha é desselecionar/painel/combate, não clique-fora).
+    expect(fundo.match(/disableClickAway: true/g)).toHaveLength(7);
     expect(painel).not.toContain('"painel-fechou-nativo"');
     expect(painel).not.toContain('"painel-vivo"');
     expect(fundo).toContain("OBR.action.onOpenChange");
@@ -1126,5 +1153,37 @@ describe("v0.14.2: painel fecha clicando fora; roda vazia sem mensagem", () => {
     // Grupo do preparo sobrevive a recarga ao reposicionar.
     expect(fundo).toContain("&grupo=${grupoBandeirasAtual}");
     expect(bandeiras).toContain('get("grupo")');
+  });
+});
+
+describe("itens menores (2026-12-29): biblioteca, bandeiras, balão", () => {
+  it("biblioteca cheia avisa o limite e não finge sucesso", () => {
+    expect(painel).toContain("MENSAGEM_LIMITE_BIBLIOTECA");
+    expect(painel).toContain("não salvou. Apague alguma ficha antes");
+    expect(painel).toContain("tentarSalvarEntrada");
+    expect(painel).toContain("limite ${MAX_ENTRADAS_BIBLIOTECA}");
+  });
+  it("resumo persistente com ver recusadas identificadas", () => {
+    expect(painel).toContain("resumoImportacaoHtml");
+    expect(painel).toContain("Ver recusadas (");
+    expect(painel).toContain("data-bib-resumo-dispensar");
+    expect(painel).toContain("lerArquivoBibliotecaDetalhado");
+    expect(cssPainel).toContain(".bib-recusadas");
+  });
+  it("bandeira fina sem nome; nome só do agindo na frase", () => {
+    expect(bandeiras).not.toContain('class="nome"');
+    expect(bandeiras).not.toContain('class="estado"');
+    expect(bandeiras).toContain('class="agindo-nome"');
+    expect(bandeiras).toContain("visivelParaMim(agindoId)");
+    // Área de toque ampliada invisível ao redor da bandeira.
+    expect(cssBandeiras).toContain(".bandeira::after");
+    expect(cssBandeiras).toContain("left:calc(var(--gap) / -2)");
+  });
+  it("balão não cobre barra de alvos; barra fecha o cartão", () => {
+    expect(fundo).toContain(
+      "Balão não cobre a barra de alvos/defesa/crítico/sustentar");
+    expect(fundo).toContain(
+      "Barra de alvos/defesa/crítico manda no canto inferior");
+    expect(fundo).toContain("ehAtaqueComDefesa");
   });
 });

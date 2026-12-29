@@ -1,150 +1,20 @@
-import { DEGRAUS, aplicarPisoDano, type DadoRolado } from "./rolador";
-import type { Atributo } from "./ficha";
+import { aplicarPisoDano, type DadoRolado } from "./rolador";
 
 /**
- * Macros no corpo do texto do talento (0.0.18): o chip mora no
- * texto como marcador legível — [1 PM], [Teste FOR], [Dano d8],
- * [Dano 2d8 área se falhar], [Comum d8] — legado do botão antigo,
- * sem fórmula (criar novo é pelo construtor de casas). Na ficha e no balão o marcador
- * vira chip clicável; editar continua sendo editar o texto.
- * Dano com "se falhar"/"se falha crítica" fica LIGADO ao teste
- * anterior no mesmo texto: ao resolver o alvo, o dano ligado
- * rola nele. Lógica pura, sem SDK.
+ * Resolução de teste/dano dos macros por casas e de item.
+ * Os chips legados no texto do talento ([Teste FOR], [Dano d8],
+ * [1 PM]…) foram REMOVIDOS por completo: o texto do talento é
+ * só texto — marcador antigo não vira botão nem executa nada;
+ * macro é só pelo construtor de casas / macro de item.
+ * Lógica pura, sem SDK.
  */
 
-export type TipoMacro = "pm" | "teste" | "dano" | "comum";
-export type LigacaoDano = "falha" | "falha-critica";
-
-export interface Macro {
-  tipo: TipoMacro;
-  /** PM: quantidade a gastar. */
-  quantidade?: number;
-  /** Teste: atributo do alvo que rola. */
-  atributo?: Atributo;
-  /** Dano/Comum: faces e quantidade de dados. */
-  faces?: number;
-  dados?: number;
-  /** Dano: área (bruto, sem piso) ou alvo único (com piso). */
+/** Dano vinculado ao teste das casas/item: rola no alvo na
+ *  falha (e na falha crítica); área = bruto, alvo único = piso. */
+export interface DanoLigado {
+  faces: number;
+  dados: number;
   area?: boolean;
-  /** Dano ligado ao teste anterior: dispara nessa condição. */
-  ligacao?: LigacaoDano;
-}
-
-export type SegmentoTalento =
-  | { tipo: "texto"; texto: string }
-  | { tipo: "macro"; macro: Macro; indice: number };
-
-const ATRIBUTOS = ["FOR", "DES", "INT", "VON"];
-const facesValida = (f: number) =>
-  (DEGRAUS as readonly number[]).includes(f) ? f : null;
-
-// [1 PM] · [Teste FOR] · [Dano 2d8 área se falha crítica] · [Comum d8]
-const PADRAO_MACRO = new RegExp(
-  "\\[\\s*(?:"
-  + "(\\d{1,2})\\s*PM"
-  + "|Teste\\s+(FOR|DES|INT|VON)"
-  + "|(Dano|Comum)\\s+(?:(\\d{1,2})\\s*)?d(4|6|8|10|12)"
-  + "(\\s+área|\\s+area)?"
-  + "(\\s+se\\s+falha\\s+crítica|\\s+se\\s+falha\\s+critica|\\s+se\\s+falhar)?"
-  + ")\\s*\\]",
-  "gi",
-);
-
-function macroDoMatch(m: RegExpMatchArray): Macro | null {
-  if (m[1]) {
-    const quantidade = Math.min(99, Math.max(1, Number(m[1])));
-    return { tipo: "pm", quantidade };
-  }
-  if (m[2]) {
-    const atributo = m[2].toUpperCase();
-    return ATRIBUTOS.includes(atributo)
-      ? { tipo: "teste", atributo: atributo as Atributo } : null;
-  }
-  const faces = facesValida(Number(m[5]));
-  if (!faces) return null;
-  const dados = Math.min(12, Math.max(1, Number(m[4]) || 1));
-  if (m[3].toLowerCase() === "comum") return { tipo: "comum", faces, dados };
-  const ligacao: LigacaoDano | undefined = m[7]
-    ? (/cr[ií]tica/i.test(m[7]) ? "falha-critica" : "falha")
-    : undefined;
-  return { tipo: "dano", faces, dados, area: !!m[6], ligacao };
-}
-
-/** Quebra o texto do talento em texto e chips, na ordem. */
-export function segmentosTalento(texto: string): SegmentoTalento[] {
-  const segmentos: SegmentoTalento[] = [];
-  let ultimo = 0;
-  let indice = 0;
-  for (const m of texto.matchAll(PADRAO_MACRO)) {
-    const macro = macroDoMatch(m);
-    if (!macro || m.index === undefined) continue;
-    if (m.index > ultimo) {
-      segmentos.push({ tipo: "texto", texto: texto.slice(ultimo, m.index) });
-    }
-    segmentos.push({ tipo: "macro", macro, indice: indice++ });
-    ultimo = m.index + m[0].length;
-  }
-  if (ultimo < texto.length) {
-    segmentos.push({ tipo: "texto", texto: texto.slice(ultimo) });
-  }
-  return segmentos;
-}
-
-export const macrosDoTexto = (texto: string): Macro[] =>
-  segmentosTalento(texto)
-    .filter((s): s is Extract<SegmentoTalento, { tipo: "macro" }> =>
-      s.tipo === "macro")
-    .map((s) => s.macro);
-
-/** Marcador legível do chip legado no texto. */
-export function textoMacro(macro: Macro): string {
-  switch (macro.tipo) {
-    case "pm": return `[${macro.quantidade ?? 1} PM]`;
-    case "teste": return `[Teste ${macro.atributo ?? "FOR"}]`;
-    case "comum":
-      return `[Comum ${(macro.dados ?? 1) > 1 ? macro.dados : ""}d${macro.faces ?? 8}]`;
-    case "dano": {
-      const base = `[Dano ${(macro.dados ?? 1) > 1 ? macro.dados : ""}d${macro.faces ?? 8}`;
-      const area = macro.area ? " área" : "";
-      const ligacao = macro.ligacao === "falha" ? " se falhar"
-        : macro.ligacao === "falha-critica" ? " se falha crítica" : "";
-      return `${base}${area}${ligacao}]`;
-    }
-  }
-}
-
-/** Rótulo do chip clicável. */
-export function rotuloMacro(macro: Macro): string {
-  switch (macro.tipo) {
-    case "pm": return `${macro.quantidade ?? 1} PM`;
-    case "teste": return `🎯 Teste ${macro.atributo ?? "FOR"}`;
-    case "comum":
-      return `🎲 Comum ${(macro.dados ?? 1) > 1 ? macro.dados : ""}d${macro.faces ?? 8}`;
-    case "dano": {
-      const ligacao = macro.ligacao === "falha" ? " se falhar"
-        : macro.ligacao === "falha-critica" ? " se falha crítica" : "";
-      return `💥 Dano ${(macro.dados ?? 1) > 1 ? macro.dados : ""}d${macro.faces ?? 8}`
-        + `${macro.area ? " área" : ""}${ligacao}`;
-    }
-  }
-}
-
-/**
- * Danos ligados a um teste (pelo índice dele entre os macros):
- * os chips de dano com ligação que vêm depois dele, até o
- * próximo teste. Sem teste anterior, ligação não dispara.
- */
-export function danosLigadosAoTeste(
-  macros: Macro[], indiceTeste: number,
-): Macro[] {
-  const ligados: Macro[] = [];
-  for (let i = indiceTeste + 1; i < macros.length; i++) {
-    if (macros[i].tipo === "teste") break;
-    if (macros[i].tipo === "dano" && macros[i].ligacao) {
-      ligados.push(macros[i]);
-    }
-  }
-  return ligados;
 }
 
 export type GrauMacro =
@@ -159,29 +29,24 @@ export const ehCritico = (grau: GrauMacro) =>
   grau === "sucesso-critico" || grau === "falha-critica";
 
 /**
- * Qual dano ligado dispara para o grau, sem a pergunta do
- * crítico: falha → "se falhar"; falha crítica → o de falha
- * crítica, ou o de falha se não houver um específico.
- * Sucesso (crítico ou não) não dispara dano ligado sozinho —
- * no crítico quem decide é a pergunta vantagem/maximizar.
+ * Dano que dispara sozinho para o grau, sem a pergunta do
+ * crítico: falha/falha crítica rolam o dano ligado; sucesso
+ * (crítico ou não) não — no crítico quem decide é a pergunta
+ * vantagem/maximizar.
  */
 export function danoParaGrau(
-  ligados: Macro[], grau: GrauMacro,
-): Macro | null {
-  if (grau === "falha") {
-    return ligados.find((d) => d.ligacao === "falha") ?? null;
-  }
-  if (grau === "falha-critica") {
-    return ligados.find((d) => d.ligacao === "falha-critica")
-      ?? ligados.find((d) => d.ligacao === "falha") ?? null;
+  ligados: DanoLigado[], grau: GrauMacro,
+): DanoLigado | null {
+  if (grau === "falha" || grau === "falha-critica") {
+    return ligados[0] ?? null;
   }
   return null;
 }
 
 /** Dano que a opção "Maximizar dano" do crítico aplica. */
 export function danoParaMaximizar(
-  ligados: Macro[], grau: GrauMacro,
-): Macro | null {
+  ligados: DanoLigado[], grau: GrauMacro,
+): DanoLigado | null {
   return danoParaGrau(ligados, grau) ?? ligados[0] ?? null;
 }
 
@@ -202,44 +67,6 @@ export function maximizarDano(dados: DadoRolado[], emArea: boolean) {
   return { bruto, finalAntes, final: maximo, maximo,
     jaMaximo: finalAntes >= maximo };
 }
-
-/**
- * Valida macro vindo de broadcast (revisão P0 7/P2 33): forma e
- * números conferidos — quantidade NaN virava log "restam NaN",
- * dado fora dos degraus ou quantidade gigante travava a mesa.
- * Devolve macro limpo ou null.
- */
-export function macroValido(bruto: unknown): Macro | null {
-  if (!bruto || typeof bruto !== "object") return null;
-  const m = bruto as Partial<Macro>;
-  if (m.tipo === "pm") {
-    const quantidade = Number(m.quantidade ?? 1);
-    if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 99) {
-      return null;
-    }
-    return { tipo: "pm", quantidade };
-  }
-  if (m.tipo === "teste") {
-    return m.atributo && ATRIBUTOS.includes(m.atributo)
-      ? { tipo: "teste", atributo: m.atributo } : null;
-  }
-  if (m.tipo === "dano" || m.tipo === "comum") {
-    const faces = facesValida(Number(m.faces));
-    const dados = Number(m.dados ?? 1);
-    if (!faces || !Number.isInteger(dados) || dados < 1 || dados > 12) {
-      return null;
-    }
-    if (m.tipo === "comum") return { tipo: "comum", faces, dados };
-    const ligacao = m.ligacao === "falha" || m.ligacao === "falha-critica"
-      ? m.ligacao : undefined;
-    return { tipo: "dano", faces, dados, area: m.area === true, ligacao };
-  }
-  return null;
-}
-
-/** Seleção de dados do macro para o popup (ex.: "8:2"). */
-export const selecaoMacro = (macro: Macro): string =>
-  macro.faces ? `${macro.faces}:${macro.dados ?? 1}` : "";
 
 /** Fonte de Dado de Bloqueio nos itens do defensor. */
 export interface FonteBloqueio {

@@ -110,9 +110,18 @@ async function desenharUmaVez() {
   const podePassar = combate.fase === "combate" && !!agindoId
     && visivelParaMim(agindoId) && podeComandar(donoAgindo, quem);
 
+  // Nome só do agindo, na frase (opção A): bandeira fina não
+  // carrega nome legível; identificação é imagem/letra, cor
+  // do lado e posição. Agindo oculto não vaza nome a jogador.
+  const nomeAgindo = combate.fase === "combate" && agindoId
+    && visivelParaMim(agindoId)
+    ? tokens.get(agindoId)?.name || "" : "";
   const titulo = combate.fase === "combate"
     ? `⚔ <span class="dourado">${rotuloGrupo(grupo)}</span>`
       + ` · Rodada ${combate.rodada} · ${podemAgir}/${total}`
+      + (nomeAgindo
+        ? ` · <span class="agindo-nome">${escapar(nomeAgindo)}</span>`
+        : "")
     : combate.fase === "encerrado"
       ? `Encerrado (rodada ${combate.rodada}) · ${rotuloGrupo(grupo)}`
       : `Preparando · ${rotuloGrupo(grupo)} · ${total}`;
@@ -146,8 +155,9 @@ async function desenharUmaVez() {
         ? `<img class="fundo" src="${escapar(url)}" alt="" decoding="async" />`
         : `<span class="letra">${escapar(nome.slice(0, 1).toUpperCase())}</span>`)
       + (token && !token.visible ? ICONE_OCULTO : "")
-      + `<span class="nome">${escapar(nome)}</span>`
-      + `<span class="estado">${ROTULO_ESTADO[estado]}</span>`
+      // Sem nome/estado na bandeira fina (opção A): nome do
+      // agindo vai na frase; nome+estado de cada um seguem
+      // no title/aria-label.
       + (recursos
         ? `<span class="barras">`
           + `<span class="trilha pv"><i style="width:${Math.round(fracao(recursos.pv, recursos.pvMax) * 100)}%"></i></span>`
